@@ -200,6 +200,10 @@ fn normalise_keeps_non_ascii_and_key_order() {
 #[test]
 #[should_panic(expected = "no-such-fixture.json")]
 fn check_text_names_the_file_when_it_is_missing() {
+    // With UPDATE_FIXTURES set, check_text would write the file; never leave it behind.
+    if std::env::var_os("UPDATE_FIXTURES").is_some() {
+        panic!("no-such-fixture.json: not checked while UPDATE_FIXTURES is set");
+    }
     check_text("no-such-fixture.json", "{}\n");
 }
 
