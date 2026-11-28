@@ -25,13 +25,13 @@
       "place": 3,
       "place_to": 4,
       "field_size": 12,
-      "finished_at": 1793000060
+      "finished_at": 1761395000
     }
   ],
   "items": [
     {
       "match_id": "00000000-0000-4000-8000-000000000002",
-      "finished_at": 1793000080,
+      "finished_at": 1761400000,
       "teams": {
         "a": [
           "Ana",
@@ -56,18 +56,21 @@
       "score": {
         "sets": [
           {
-            "a": 6,
-            "b": 0,
-            "tiebreak": null
+            "a": 7,
+            "b": 6,
+            "tiebreak": [
+              7,
+              5
+            ]
           }
         ],
         "games": [
-          6,
-          0
+          7,
+          6
         ],
         "regulation_games": [
-          6,
-          0
+          7,
+          6
         ],
         "overtime": false,
         "timed": false
@@ -78,7 +81,7 @@
     },
     {
       "match_id": "00000000-0000-4000-8000-000000000005",
-      "finished_at": 1793000100,
+      "finished_at": 1761390000,
       "teams": {
         "a": [
           "Ana",
@@ -125,7 +128,7 @@
     },
     {
       "match_id": "00000000-0000-4000-8000-000000000006",
-      "finished_at": 1793000120,
+      "finished_at": 1761380000,
       "teams": {
         "a": [
           "Ana",

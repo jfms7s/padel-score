@@ -162,14 +162,23 @@ fn row_problems(path: &str, names: &[&str], files: &BTreeSet<String>) -> Vec<Str
     let Ok(source) = std::fs::read_to_string(repo_root().join(path)) else {
         return vec![format!("generator {path} does not exist")];
     };
+    // Comments do not count: the name must appear in code.
+    let code: String = source
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    // Adding a fixture with UPDATE_FIXTURES=1 runs this before the generators have written it, so
+    // the file-exists check would stop the run that creates the file.
+    let updating = std::env::var_os("UPDATE_FIXTURES").is_some();
     let mut problems = Vec::new();
     for name in names {
-        if !source.contains(&format!("\"{name}\"")) {
+        if !code.contains(&format!("\"{name}\"")) {
             problems.push(format!(
                 "{path} never mentions \"{name}\" as a string literal"
             ));
         }
-        if !files.contains(*name) {
+        if !updating && !files.contains(*name) {
             problems.push(format!(
                 "{path} claims {name}, which is not in the fixtures folder"
             ));

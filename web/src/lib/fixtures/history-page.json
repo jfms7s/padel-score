@@ -2,7 +2,7 @@
   "items": [
     {
       "match_id": "00000000-0000-4000-8000-000000000001",
-      "finished_at": 1793000020,
+      "finished_at": 1761400000,
       "teams": {
         "a": [
           "Ana",
@@ -27,18 +27,21 @@
       "score": {
         "sets": [
           {
-            "a": 6,
-            "b": 0,
-            "tiebreak": null
+            "a": 7,
+            "b": 6,
+            "tiebreak": [
+              7,
+              5
+            ]
           }
         ],
         "games": [
-          6,
-          0
+          7,
+          6
         ],
         "regulation_games": [
-          6,
-          0
+          7,
+          6
         ],
         "overtime": false,
         "timed": false
@@ -47,7 +50,7 @@
     },
     {
       "match_id": "00000000-0000-4000-8000-000000000005",
-      "finished_at": 1793000040,
+      "finished_at": 1761390000,
       "teams": {
         "a": [
           "Ana",
@@ -91,5 +94,5 @@
       "spectator_token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA2"
     }
   ],
-  "next": "2000.00000000-0000-4000-8000-000000000005"
+  "next": "1761390000.00000000-0000-4000-8000-000000000005"
 }

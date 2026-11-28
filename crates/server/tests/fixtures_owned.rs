@@ -23,9 +23,11 @@ use sqlx::SqlitePool;
 use support::fixtures::{check_json_clock, normalise_clock, pretty};
 use support::{app_from, as_session, fast_user, req, send_raw, state};
 
-const FIRST: i64 = 1_000;
-const SECOND: i64 = 2_000;
-const THIRD: i64 = 3_000;
+// Fixed finish times (epoch seconds), so the pinned values show as they are in the fixtures.
+const FIRST: i64 = 1_761_380_000;
+const SECOND: i64 = 1_761_390_000;
+const THIRD: i64 = 1_761_400_000;
+const PLACED: i64 = 1_761_395_000;
 
 /// The scenario: the app, Ana's session and the ids the assertions need.
 struct World {
@@ -121,14 +123,16 @@ async fn add_placing(pool: &SqlitePool, owner: &str, player: &str) {
          VALUES ('ev-1', ?, 'Sunday cup', 'tournament', '{}', 'finished', 'ev-1-view', 1, 1500, 2500)",
     )
     .bind(owner)
+    .bind(PLACED)
     .execute(pool)
     .await
     .unwrap();
     sqlx::query(
         "INSERT INTO placings (player_id, event_id, event_kind, place, place_to, field_size, \
-         finished_at) VALUES (?, 'ev-1', 'tournament', 3, 4, 12, 2500)",
+         finished_at) VALUES (?, 'ev-1', 'tournament', 3, 4, 12, ?)",
     )
     .bind(player)
+    .bind(PLACED)
     .execute(pool)
     .await
     .unwrap();
@@ -171,7 +175,15 @@ async fn world() -> (World, SqlitePool) {
 
     let slots = |a1: &str, a2: Option<&str>, b1: &str| json!({ "a": [a1, a2], "b": [b1, null] });
     let win = create_match(&w, false, slots(&ana_player, Some(&w.marta_id), &w.rui_id)).await;
-    play(&w, &win.scorer, points("a", 24)).await;
+    // 6-6 in games, then a tie-break won 7-5.
+    let mut won = Vec::new();
+    for _ in 0..6 {
+        won.extend(points("a", 4));
+        won.extend(points("b", 4));
+    }
+    won.extend(points("b", 5));
+    won.extend(points("a", 7));
+    play(&w, &win.scorer, won).await;
     let loss = create_match(&w, false, slots(&ana_player, None, &w.rui_id)).await;
     play(&w, &loss.scorer, points("b", 24)).await;
     let draw = create_match(&w, true, slots(&ana_player, None, &w.rui_id)).await;
@@ -269,11 +281,7 @@ async fn check_player_page(w: &World) {
     assert_eq!(outcomes, ["win", "loss", "draw"], "{raw}");
     assert_eq!(page["placings"].as_array().unwrap().len(), 1);
     assert!(page["next"].is_null());
-    check_json_clock(
-        "player-page.json",
-        &raw,
-        &["created_at", "linked_at", "finished_at"],
-    );
+    check_json_clock("player-page.json", &raw, &["created_at", "linked_at"]);
 }
 
 async fn check_history_page(w: &World) {
@@ -282,15 +290,18 @@ async fn check_history_page(w: &World) {
     let items = page["items"].as_array().unwrap();
     assert_eq!(items.len(), 2, "{raw}");
     assert!(items[0]["winner"].is_string());
+    assert!(
+        items[0]["score"]["sets"][0]["tiebreak"].is_array(),
+        "the win should end 7-6 with a tie-break: {raw}"
+    );
     assert!(items[0]["players"]["a"][0].is_string());
     let next = page["next"].as_str().unwrap().to_owned();
-    assert!(next.starts_with(&format!("{SECOND}.")), "{next}");
     let last = items[1]["match_id"].as_str().unwrap();
-    assert!(next.ends_with(last), "{next}");
+    assert_eq!(next, format!("{SECOND}.{last}"), "{next}");
     // The cursor carries the last match's id, which the normaliser cannot see: number it as
     // that match's placeholder.
     let hidden = raw.replace(&next, &format!("{SECOND}.CURSOR"));
-    let text = normalise_clock(&hidden, &["finished_at"]);
+    let text = normalise_clock(&hidden, &[]);
     let placeholder = parse(&text)["items"][1]["match_id"]
         .as_str()
         .unwrap()
