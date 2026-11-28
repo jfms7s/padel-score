@@ -1,0 +1,84 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "label": "Ana / Rui v João / Marta",
+    "created_at": 1793000020,
+    "last_activity_at": 1793000040,
+    "view": {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "format": {
+        "sets": {
+          "deuce": "golden_point",
+          "sets": "best_of_3",
+          "deciding": "super_tie_break"
+        }
+      },
+      "start": {
+        "first_server": {
+          "team": "a",
+          "index": 0
+        },
+        "other_first_server": 0
+      },
+      "teams": {
+        "a": [
+          "Ana",
+          "Rui"
+        ],
+        "b": [
+          "João",
+          "Marta"
+        ]
+      },
+      "revision": 1,
+      "head_seq": 1,
+      "events": [
+        {
+          "seq": 1,
+          "event": {
+            "point": "a"
+          },
+          "at": 1793000060
+        }
+      ],
+      "score": {
+        "sets": [
+          {
+            "a": 0,
+            "b": 0,
+            "tiebreak": null
+          }
+        ],
+        "sets_won": [
+          0,
+          0
+        ],
+        "games": [
+          0,
+          0
+        ],
+        "regulation_games": [
+          0,
+          0
+        ],
+        "current": {
+          "game": {
+            "a": "fifteen",
+            "b": "love",
+            "deuces": 0,
+            "deciding_point": false
+          }
+        },
+        "server": {
+          "team": "a",
+          "index": 0
+        },
+        "side": "left",
+        "change_ends": false,
+        "overtime": false,
+        "time_up": false,
+        "status": "in_progress"
+      }
+    }
+  }
+]

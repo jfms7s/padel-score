@@ -134,9 +134,9 @@ describe('the auth client', () => {
 		expect(invalid).toMatchObject({ status: 422, code: 'validation', field: 'password' });
 		expect(authMessage(invalid)).toBe(strings.auth.errors.field.password);
 
-		serve(429, tooMany, { 'retry-after': '58' });
+		serve(429, tooMany, { 'retry-after': '60' });
 		const limited = await fail(login('a@b.test', 'x'));
-		expect(limited).toMatchObject({ status: 429, code: 'too_many_requests', retryAfterSecs: 58 });
+		expect(limited).toMatchObject({ status: 429, code: 'too_many_requests', retryAfterSecs: 60 });
 		expect(authMessage(limited)).toBe('Too many attempts. Try again in 1 minute.');
 
 		// The Retry-After header stands in for a body without the seconds.

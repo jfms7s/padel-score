@@ -5,6 +5,8 @@
     clippy::panic
 )]
 
+mod support;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -1373,13 +1375,6 @@ fn web_label_fixture_matches_layout() {
         .into_iter()
         .map(|p| json!({ "place_from": p.place_from, "size": p.size, "idx": p.idx, "label": layout.label(p) }))
         .collect();
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../web/src/lib/fixtures/tournament-labels.json"
-    );
     let want = serde_json::to_string_pretty(&rows).unwrap() + "\n";
-    if std::env::var_os("UPDATE_FIXTURES").is_some() {
-        std::fs::write(path, &want).unwrap();
-    }
-    assert_eq!(std::fs::read_to_string(path).unwrap(), want);
+    support::fixtures::check_text("tournament-labels.json", &want);
 }

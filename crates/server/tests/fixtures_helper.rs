@@ -14,7 +14,7 @@ use padel_score_server::db;
 use padel_score_server::store::{NewMatch, Store, Teams};
 use padel_scoring::{DecidingSet, DeuceRule, Format, Player, SetRules, SetsFormat, Start, Team};
 use serde_json::{Value, json};
-use support::fixtures::{check_text, normalise, pretty};
+use support::fixtures::{check_text, normalise, normalise_clock, pin_int, pretty};
 
 fn assert_pretty_matches(value: &Value) {
     let compact = serde_json::to_string(value).unwrap();
@@ -200,5 +200,126 @@ fn normalise_keeps_non_ascii_and_key_order() {
 #[test]
 #[should_panic(expected = "no-such-fixture.json")]
 fn check_text_names_the_file_when_it_is_missing() {
+    // With UPDATE_FIXTURES set, check_text would write the file; never leave it behind.
+    if std::env::var_os("UPDATE_FIXTURES").is_some() {
+        panic!("no-such-fixture.json: not checked while UPDATE_FIXTURES is set");
+    }
     check_text("no-such-fixture.json", "{}\n");
+}
+
+#[test]
+fn normalise_numbers_device_access_tokens_sharing_the_token_map() {
+    let a = format!("pdl_{T1}");
+    let b = format!("pdl_{T2}");
+    assert_eq!(a.len(), 47);
+    let text = format!(r#"["{a}","{T2}","{b}","{a}"]"#);
+    let p1 = format!("pdl_{:A>43}", 1);
+    let p2 = format!("{:A>43}", 2);
+    let p3 = format!("pdl_{:A>43}", 2);
+    assert_eq!(
+        normalise(&text, &[]),
+        format!(r#"["{p1}","{p2}","{p3}","{p1}"]"#)
+    );
+}
+
+#[test]
+fn normalise_numbers_device_prefixes_on_their_own_map() {
+    let text = r#"[{"prefix":"pdl_aB3_"},{"prefix":"pdl_zZ9-"},{"prefix":"pdl_aB3_"}]"#;
+    assert_eq!(
+        normalise(text, &[]),
+        r#"[{"prefix":"pdl_AAA1"},{"prefix":"pdl_AAA2"},{"prefix":"pdl_AAA1"}]"#
+    );
+}
+
+#[test]
+fn normalise_leaves_pdl_strings_of_other_lengths_alone() {
+    let text = format!(
+        r#"["pdl_abc","pdl_abcde","pdl_{}","pdl_{}A","pdl_"]"#,
+        &T1[..42],
+        T1
+    );
+    assert_eq!(normalise(&text, &[]), text);
+}
+
+#[test]
+fn normalise_numbers_user_codes_by_first_appearance() {
+    let text = r#"["WXYZ-2345","ABCD-EFGH","WXYZ-2345"]"#;
+    assert_eq!(
+        normalise(text, &[]),
+        r#"["ABCD-EFGB","ABCD-EFGC","ABCD-EFGB"]"#
+    );
+}
+
+#[test]
+fn normalise_leaves_lookalike_user_codes_alone() {
+    // I and O are outside the alphabet, so are 0 and 1; wrong length, lowercase and no dash.
+    let text = r#"["WXIZ-2345","WXYZ-2305","WXYZ-1345","WXYO-2345","wxyz-2345","WXYZ-23456","WXYZ-234","WXYZ_2345","WXYZ23456"]"#;
+    assert_eq!(normalise(text, &[]), text);
+}
+
+#[test]
+fn normalise_numbers_link_fragments_sharing_the_token_map() {
+    let text = format!(r#"["https://x.test/invite#{T1}","/reset#{T2}","/invite#{T1}","{T1}"]"#);
+    let t1 = format!("{:A>43}", 1);
+    let t2 = format!("{:A>43}", 2);
+    assert_eq!(
+        normalise(&text, &[]),
+        format!(r#"["https://x.test/invite#{t1}","/reset#{t2}","/invite#{t1}","{t1}"]"#)
+    );
+}
+
+#[test]
+fn normalise_leaves_hash_strings_with_other_suffixes_alone() {
+    let text = format!(
+        r##"["/invite#short","/invite#{}","/invite#{}A","#","a#b#c","/invite#{T1}#x"]"##,
+        &T1[..42],
+        T1
+    );
+    assert_eq!(normalise(&text, &[]), text);
+}
+
+#[test]
+fn normalise_uses_the_last_hash_for_the_fragment() {
+    let text = format!(r#"["/a#b#{T1}"]"#);
+    assert_eq!(normalise(&text, &[]), format!(r#"["/a#b#{:A>43}"]"#, 1));
+}
+
+#[test]
+fn normalise_clock_numbers_every_occurrence() {
+    let text = r#"{"at":5,"other":5,"events":[{"at":5},{"at":9}],"created_at":5}"#;
+    assert_eq!(
+        normalise_clock(text, &["at", "created_at"]),
+        r#"{"at":1793000020,"other":5,"events":[{"at":1793000040},{"at":1793000060}],"created_at":1793000080}"#
+    );
+    assert_eq!(normalise_clock(text, &[]), text);
+}
+
+#[test]
+fn normalise_clock_applies_the_same_string_rules() {
+    let text = format!(r#"{{"id":"{U1}","code":"WXYZ-2345","at":3,"t":"{T1}"}}"#);
+    assert_eq!(
+        normalise_clock(&text, &["at"]),
+        format!(
+            r#"{{"id":"00000000-0000-4000-8000-000000000001","code":"ABCD-EFGB","at":1793000020,"t":"{:A>43}"}}"#,
+            1
+        )
+    );
+}
+
+#[test]
+fn pin_int_replaces_every_value_of_the_key_only() {
+    let text = r#"{"b":1,"retry_after_secs":57,"n":{"retry_after_secs":3},"x_retry_after_secs":4,"s":"retry_after_secs:9","a":2}"#;
+    assert_eq!(
+        pin_int(text, "retry_after_secs", 60),
+        r#"{"b":1,"retry_after_secs":60,"n":{"retry_after_secs":60},"x_retry_after_secs":4,"s":"retry_after_secs:9","a":2}"#
+    );
+    assert_eq!(pin_int(text, "missing", 1), text);
+}
+
+#[test]
+fn pin_int_handles_spaces_negatives_and_the_end_of_text() {
+    assert_eq!(
+        pin_int(r#"{"k": -4,"j":"k","k":12}"#, "k", 0),
+        r#"{"k": 0,"j":"k","k":0}"#
+    );
 }

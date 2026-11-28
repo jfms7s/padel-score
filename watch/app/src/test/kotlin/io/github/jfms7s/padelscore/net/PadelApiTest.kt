@@ -88,7 +88,7 @@ class PadelApiTest {
     }
 
     @Test fun poll_maps_rfc8628_codes() = runBlocking {
-        enqueue(200, resource("fixtures/device-token-200.json"))
+        enqueue(200, resource("device-token-200.json"))
         assertTrue(api().pollToken("dc") is TokenPoll.Granted)
         for ((name, expected) in listOf(
             "pending" to TokenPoll.Pending,
@@ -96,13 +96,13 @@ class PadelApiTest {
             "expired" to TokenPoll.Expired,
             "denied" to TokenPoll.Denied,
         )) {
-            enqueue(400, resource("fixtures/device-token-$name.json"))
+            enqueue(400, resource("device-token-$name.json"))
             assertEquals(name, expected, api().pollToken("dc"))
         }
     }
 
     @Test fun poll_posts_device_code_as_json() = runBlocking {
-        enqueue(400, resource("fixtures/device-token-pending.json"))
+        enqueue(400, resource("device-token-pending.json"))
         api().pollToken("dc-1")
         assertEquals("""{"device_code":"dc-1"}""", server.takeRequest().body?.utf8())
     }
@@ -115,14 +115,14 @@ class PadelApiTest {
     }
 
     @Test fun poll_429_is_too_many_with_retry_after() = runBlocking {
-        enqueue(429, resource("fixtures/device-token-429.json"), "Retry-After" to "30")
+        enqueue(429, resource("device-token-429.json"), "Retry-After" to "30")
         assertEquals(TokenPoll.TooMany(30), api().pollToken("dc"))
-        enqueue(429, resource("fixtures/device-token-429.json"))
-        assertEquals(TokenPoll.TooMany(57), api().pollToken("dc"))
+        enqueue(429, resource("device-token-429.json"))
+        assertEquals(TokenPoll.TooMany(60), api().pollToken("dc"))
     }
 
     @Test fun start_posts_trimmed_name_and_decodes() = runBlocking {
-        enqueue(200, resource("fixtures/device-start.json"))
+        enqueue(200, resource("device-start.json"))
         val result = api().startDevice("x".repeat(50))
         assertTrue(result is ApiResult.Ok)
         assertEquals("""{"device_name":"${"x".repeat(40)}"}""", server.takeRequest().body?.utf8())
@@ -134,14 +134,14 @@ class PadelApiTest {
     }
 
     @Test fun my_matches_decodes_and_sends_bearer() = runBlocking {
-        enqueue(200, resource("fixtures/me-matches.json"))
+        enqueue(200, resource("me-matches.json"))
         val result = api().myMatches()
         assertEquals(1, (result as ApiResult.Ok).value.size)
         assertEquals("Bearer pdl_TEST", server.takeRequest().headers["Authorization"])
     }
 
     @Test fun my_matches_401_is_unauthorized() = runBlocking {
-        enqueue(401, resource("fixtures/me-unauthorized-401.json"))
+        enqueue(401, resource("auth-401-unauthorized.json"))
         assertEquals(ApiResult.Unauthorized, api().myMatches())
     }
 
@@ -159,7 +159,7 @@ class PadelApiTest {
             synchronized(readers) { readers += Thread.currentThread() }
             "pdl_TEST"
         }
-        enqueue(200, resource("fixtures/me-matches.json"))
+        enqueue(200, resource("me-matches.json"))
         api.myMatches()
         enqueue(200, resource("view-one-point.json"))
         api.send("m1", request)
