@@ -54,7 +54,7 @@ One scoring engine, four consumers:
   - Push and timed jobs: `push`, `push_api`, `tick` (the minute tick).
   - Operations: `retention`, `ratelimit`, `client_ip`, `config`, `db`, `web`.
 
-  `*_api.rs` files are the HTTP layers. `api.rs` holds the match routes and `api::routes()` merges every other module's routes, which `lib.rs`'s `router` then mounts. `accounts.rs`, `owned.rs` and `device.rs` hold their own routes. Moving them is a later refactor.
+  `*_api.rs` files are the HTTP layers. `api.rs` holds the match routes and `api::routes()` merges every other module's routes, which `lib.rs`'s `router` then mounts beside its own `/api/health` and `/api` not-found routes. `accounts.rs`, `owned.rs` and `device.rs` hold their own routes. Moving them is a later refactor.
 - **`web/`** — SvelteKit with `adapter-static` (pure SPA, `fallback: index.html`), Svelte 5 runes. `src/lib/` holds the logic with colocated tests; `queue.ts` is the offline tap queue that batches to the server on reconnect and surfaces conflicts instead of merging. `*.svelte.test.ts` run in a browser-like vitest project, other tests in node.
 - **`watch/`** — Wear OS app with its own Kotlin port of the engine for local matches.
 

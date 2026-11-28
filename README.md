@@ -12,7 +12,7 @@ cargo build -p padel-scoring --target wasm32-unknown-unknown
 
 ## Run locally
 
-The image holds the server with the web app embedded in it. The SQLite database lives in `/data`. A backup of `/data` holds the push signing key, the password hashes and every match link token, so store backups as secrets.
+The image holds the server with the web app embedded in it. The SQLite database lives in `/data`. A backup of `/data` holds the push signing key, the browsers' push subscriptions, the password hashes and every match, court, event, board, sign-up and profile link token, so store backups as secrets.
 
 ```sh
 docker build --build-arg APP_VERSION=v0.0.0-dev -t padel-score:dev .
@@ -71,7 +71,7 @@ Environment variables:
 
 ## Behind a reverse proxy
 
-Match, court, event, board, sign-up and profile links carry their token in the URL path, so a reverse proxy's access log records them. Mask or drop the path in the access log for these API prefixes: `/api/score/`, `/api/view/`, `/api/court/`, `/api/event-view/`, `/api/join/`, `/api/partner/`, `/api/boards/` and `/api/profiles/`. Do the same for the pages `/s/`, `/v/`, `/c/`, `/cv/`, `/e/`, `/j/` (whose `?partner=` query also carries a partner token), `/b/` and `/p/`. `/api/device/` carries the watch's short-lived sign-in code in its path.
+Match, court, event, board, sign-up and profile links carry their token in the URL path, so a reverse proxy's access log records them. Mask or drop the path in the access log for these API prefixes: `/api/score/`, `/api/view/`, `/api/court/`, `/api/event-view/`, `/api/join/`, `/api/partner/`, `/api/boards/` and `/api/profiles/`. Do the same for the pages `/s/`, `/v/`, `/c/`, `/cv/`, `/e/`, `/j/` (whose `?partner=` query also carries a partner token), `/b/` and `/p/`. `/api/device/` carries the watch's short-lived sign-in code in its path. A signed-out visitor sent to sign in from a board or sign-up link lands on `/login?next=…`, whose query holds that page's path and query, token included, so mask the `next` query of `/login` too.
 
 The app's own request log records only the route template (e.g. `/api/score/{token}`), never the token. Invite and reset codes travel in the URL fragment and request bodies, so they are not affected.
 
