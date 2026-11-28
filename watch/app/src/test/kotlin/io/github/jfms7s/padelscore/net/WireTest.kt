@@ -65,8 +65,8 @@ class WireTest {
     }
 
     @Test fun rate_limit_body_carries_retry_after() {
-        val body = WireJson.decodeFromString(ErrorBody.serializer(), resource("fixtures/device-token-429.json"))
-        assertEquals(ErrorBody("too_many_requests", retryAfterSecs = 57), body)
+        val body = WireJson.decodeFromString(ErrorBody.serializer(), resource("device-token-429.json"))
+        assertEquals(ErrorBody("too_many_requests", retryAfterSecs = 60), body)
     }
 
     @Test fun point_command_encodes_like_serde() {
@@ -85,12 +85,12 @@ class WireTest {
     }
 
     @Test fun phase3_fixtures_decode() {
-        val start = WireJson.decodeFromString(DeviceStart.serializer(), resource("fixtures/device-start.json"))
+        val start = WireJson.decodeFromString(DeviceStart.serializer(), resource("device-start.json"))
         assertEquals("/link", start.verificationUri)
         assertEquals(5, start.interval)
-        val token = WireJson.decodeFromString(DeviceToken.serializer(), resource("fixtures/device-token-200.json"))
+        val token = WireJson.decodeFromString(DeviceToken.serializer(), resource("device-token-200.json"))
         assertTrue(token.accessToken.startsWith("pdl_"))
-        val matches = WireJson.decodeFromString(ListSerializer(MyMatch.serializer()), resource("fixtures/me-matches.json"))
+        val matches = WireJson.decodeFromString(ListSerializer(MyMatch.serializer()), resource("me-matches.json"))
         assertEquals(1, matches.size)
         assertEquals("Ana / Rui v João / Marta", matches[0].label)
         assertNotNull(matches[0].view)
@@ -124,7 +124,7 @@ class WireTest {
     }
 
     @Test fun device_token_to_string_hides_the_token() {
-        val token = WireJson.decodeFromString(DeviceToken.serializer(), resource("fixtures/device-token-200.json"))
+        val token = WireJson.decodeFromString(DeviceToken.serializer(), resource("device-token-200.json"))
         assertFalse(token.toString().contains(token.accessToken))
         assertEquals("DeviceToken(accessToken=██)", token.toString())
     }

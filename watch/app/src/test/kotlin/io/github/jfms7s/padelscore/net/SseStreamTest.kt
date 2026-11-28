@@ -89,7 +89,7 @@ class SseStreamTest {
     }
 
     @Test fun ignores_other_event_types() = runTest {
-        stream(resource("fixtures/me-match-stream.txt") + resource("fixtures/me-matches-stream.txt"))
+        stream(resource("me-match-stream.txt") + resource("me-matches-stream.txt"))
         val matches = ListSerializer(MyMatch.serializer())
         val items = sseFlow(client, { request() }, "matches", { WireJson.decodeFromString(matches, it) })
             .take(3).toList()
@@ -155,7 +155,7 @@ class SseStreamTest {
     }
 
     @Test fun unauthorized_completes_without_reconnect() = runTest {
-        status(401, resource("fixtures/me-unauthorized-401.json"))
+        status(401, resource("auth-401-unauthorized.json"))
         stream(stateFrame)
         assertEquals(listOf(StreamItem.Unauthorized), stateFlow().toList())
         assertEquals(1, server.requestCount)
