@@ -1,0 +1,7 @@
+{
+  "device_code": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA1",
+  "user_code": "ABCD-EFGB",
+  "verification_uri": "/link",
+  "expires_in": 600,
+  "interval": 5
+}
