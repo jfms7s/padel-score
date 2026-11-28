@@ -52,6 +52,20 @@ export function dayCells(day: Pick<Day, 'start' | 'end'>, timeZone: string, anch
 	});
 }
 
+/** Clock rows before 07:00 (rows 0-13) are folded away until something needs them. */
+export const EARLY_ROWS = 14;
+const EVENING_ROW = 36;
+
+/** The row the view opens at: the earliest painted row on its hour, or 18:00 when nothing is painted. */
+export function firstShownRow(rows: number[]): number {
+	if (rows.length === 0) return EVENING_ROW;
+	const first = Math.min(...rows);
+	return first - (first % 2);
+}
+
+/** Does any row fall in the folded early hours? (The repeated hour of a 25-hour day is after them.) */
+export const earlyHoursUsed = (rows: number[]): boolean => rows.some((r) => r < EARLY_ROWS);
+
 /**
  * The row an arrow key moves to: the nearest row from `row` in the direction `dir` (1 later, -1
  * earlier) that the day has a cell on, or null at the end of the day. A day where the clocks

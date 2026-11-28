@@ -1,12 +1,16 @@
 <script lang="ts">
 	// The board's week: free time painted in half hours. Tablet and PC have days down the side and
-	// hours across; a phone turns it, days across and hours down. The view shows 07:00 and on but
-	// the whole day scrolls. Drag to add a range, or tap one half hour and then another on the same
+	// hours across; a phone turns it, days across and hours down. The hours before 07:00 are folded
+	// away behind an "Earlier hours" button unless someone's free time or a game uses them. The view
+	// opens at the earliest painted hour (18:00 when nothing is painted) and the rest scrolls. Drag to add a range, or tap one half hour and then another on the same
 	// day. Tap a half hour to see who is free then; tap one of your ranges to trim it.
 	import { browserTimeZone, dayLabel, timeText, timeRange, weekDays } from '#lib/dates.ts';
 	import {
+		EARLY_ROWS,
 		SLOT_SECS,
 		dayCells,
+		earlyHoursUsed,
+		firstShownRow,
 		freeAt,
 		layoutGames,
 		heatMap,
@@ -37,8 +41,6 @@
 	} = $props();
 
 	const t = strings.boards;
-	/** The view opens at 07:00: clock row 14. */
-	const FIRST_ROW = 14;
 	const LONG_PRESS_MS = 350;
 	const MOVE_SLOP_PX = 10;
 
@@ -95,12 +97,31 @@
 		return { days, cells, byKey, byTime, rowsOfDay, rowCount, rowLabels };
 	});
 
+	// The rows of every half hour that free time (anyone's) or a game covers.
+	const paintedRows = $derived.by(() => {
+		const spans = [...view.pieces, ...view.games];
+		const rows = new Set<number>();
+		for (const c of model.cells) if (spans.some((p) => c.t >= p.start && c.t < p.end)) rows.add(c.row);
+		return [...rows];
+	});
+
+	// 00:00-07:00 stays folded unless it is used; a live update that uses it unfolds it, and nothing folds it again.
+	// svelte-ignore state_referenced_locally
+	let showEarly = $state(earlyHoursUsed(paintedRows));
+	$effect(() => {
+		if (earlyHoursUsed(paintedRows)) showEarly = true;
+	});
+	/** The first clock row that is drawn. */
+	const base = $derived(showEarly ? 0 : EARLY_ROWS);
+	const shownCells = $derived(model.cells.filter((c) => c.row >= base));
+	const shownLabels = $derived([...model.rowLabels].filter(([row]) => row >= base));
+
 	const mine = $derived(me === null ? [] : mergedRanges(view.pieces, me));
 
 	/** The runs of consecutive rows a range covers on each day it touches. */
 	function segments(range: Range): { di: number; r0: number; r1: number }[] {
 		const out: { di: number; r0: number; r1: number }[] = [];
-		const inRange = model.cells.filter((c) => c.t >= range.start && c.t < range.end);
+		const inRange = shownCells.filter((c) => c.t >= range.start && c.t < range.end);
 		for (const di of new Set(inRange.map((c) => c.di))) {
 			const rows = inRange
 				.filter((c) => c.di === di)
@@ -131,21 +152,21 @@
 
 	/** Where something sits in the CSS grid: a day, and a run of rows on the other axis. */
 	function place(di: number, r0: number, r1 = r0): string {
-		const run = `${r0 + 2} / span ${r1 - r0 + 1}`;
+		const run = `${r0 - base + 2} / span ${r1 - r0 + 1}`;
 		return vertical ? `grid-column: ${di + 2}; grid-row: ${run};` : `grid-row: ${di + 2}; grid-column: ${run};`;
 	}
 
 	const gridStyle = $derived(
 		vertical
-			? `grid-template-columns: 34px repeat(${model.days.length}, minmax(0, 1fr)); grid-template-rows: 30px repeat(${model.rowCount}, 28px);`
-			: `grid-template-columns: 52px repeat(${model.rowCount}, 34px); grid-template-rows: 22px repeat(${model.days.length}, 44px);`
+			? `grid-template-columns: 34px repeat(${model.days.length}, minmax(0, 1fr)); grid-template-rows: 30px repeat(${model.rowCount - base}, var(--row-h));`
+			: `grid-template-columns: 52px repeat(${model.rowCount - base}, 34px); grid-template-rows: 22px repeat(${model.days.length}, 44px);`
 	);
 
 	const when = (secs: number) =>
 		`${dayLabel(secs, zone)} ${timeText(secs, zone)}${(model.byTime.get(secs)?.row ?? 0) >= 48 ? ` ${t.secondTime}` : ''}`;
 	const rangeText = (r: Range) => `${dayLabel(r.start, zone)} ${timeRange(r.start, r.end, zone)}`;
 
-	// ---- scrolling to 07:00 -------------------------------------------------------------
+	// ---- scrolling to the first painted hour --------------------------------------------
 
 	let scroller: HTMLElement | undefined = $state();
 	let scrolledFor: boolean | null = null;
@@ -157,8 +178,18 @@
 		const wide = !vertical;
 		// After the grid has been laid out in its new orientation.
 		requestAnimationFrame(() => {
-			if (wide) el.scrollLeft = FIRST_ROW * 34;
-			else el.scrollTop = FIRST_ROW * 28;
+			const row = Math.max(firstShownRow(paintedRows), base);
+			const target = model.byKey.get(`${model.days.findIndex((_, di) => model.byKey.has(`${di}:${row}`))}:${row}`);
+			const cell = target && el.querySelector<HTMLElement>(`[data-t="${target.t}"]`);
+			const corner = el.querySelector<HTMLElement>('.corner');
+			if (!cell || !corner) return;
+			const box = el.getBoundingClientRect();
+			const at = cell.getBoundingClientRect();
+			const head = corner.getBoundingClientRect();
+			// With nothing above it to hide, leave the "Earlier hours" button in view.
+			const first = row === base;
+			if (wide) el.scrollLeft = first ? 0 : at.left - box.left + el.scrollLeft - head.width;
+			else el.scrollTop = first ? 0 : at.top - box.top + el.scrollTop - head.height;
 		});
 	});
 
@@ -180,8 +211,10 @@
 	}
 	let press: Press | null = null;
 
-	const defaultFocus = $derived(model.cells.find((c) => c.di === 0 && c.row === FIRST_ROW)?.t ?? model.cells[0]?.t ?? 0);
-	const focusAt = $derived(focusT !== null && model.byTime.has(focusT) ? focusT : defaultFocus);
+	const defaultFocus = $derived(
+		shownCells.find((c) => c.di === 0 && c.row === Math.max(firstShownRow(paintedRows), base))?.t ?? shownCells[0]?.t ?? 0
+	);
+	const focusAt = $derived(focusT !== null && (model.byTime.get(focusT)?.row ?? -1) >= base ? focusT : defaultFocus);
 
 	const freeNow = $derived(anchor === null ? [] : freeAt(view, anchor));
 	const anchorCell = $derived(anchor === null ? undefined : model.byTime.get(anchor));
@@ -278,7 +311,7 @@
 		let di = cell.di;
 		let row = cell.row;
 		if (e.key === along[0] || e.key === along[1]) {
-			const stepped = steppedRow(model.rowsOfDay[di] ?? new Set(), row, e.key === along[0] ? -1 : 1);
+			const stepped = steppedRow(new Set([...(model.rowsOfDay[di] ?? [])].filter((r) => r >= base)), row, e.key === along[0] ? -1 : 1);
 			if (stepped === null) return void e.preventDefault();
 			row = stepped;
 		} else if (e.key === across[0]) di -= 1;
@@ -369,6 +402,15 @@
 		onclick={click}
 		onkeydown={keydown}
 	>
+		<button
+			type="button"
+			class="earlier"
+			aria-expanded={showEarly}
+			onclick={() => {
+				showEarly = !showEarly;
+				if (!vertical && scroller) scroller.scrollLeft = 0;
+			}}>{showEarly ? t.hideEarlierHours : t.earlierHours}</button
+		>
 		<div class="grid" class:cols={vertical} style={gridStyle} role="group" aria-label={t.grid}>
 			<span class="corner" style="grid-row: 1; grid-column: 1;"></span>
 
@@ -377,15 +419,15 @@
 					{dayLabel(day.start, zone)}
 				</span>
 			{/each}
-			{#each [...model.rowLabels] as [row, label] (row)}
+			{#each shownLabels as [row, label] (row)}
 				<span
 					class="hourlab"
 					class:again={row >= 48}
-					style={vertical ? `grid-column: 1; grid-row: ${row + 2};` : `grid-row: 1; grid-column: ${row + 2} / span 2;`}>{label}</span
+					style={vertical ? `grid-column: 1; grid-row: ${row - base + 2};` : `grid-row: 1; grid-column: ${row - base + 2} / span 2;`}>{label}</span
 				>
 			{/each}
 
-			{#each model.cells as cell (cell.t)}
+			{#each shownCells as cell (cell.t)}
 				<button
 					type="button"
 					class="cell heat-{shade(cell.others)}"
@@ -506,6 +548,30 @@
 		-webkit-user-select: none;
 		overscroll-behavior: contain;
 	}
+	/* A grid, so the sticky "Earlier hours" button's area is as wide as the scrolling grid. */
+	.scroller:not(.cols) {
+		display: grid;
+		grid-template-columns: minmax(100%, max-content);
+	}
+	.earlier {
+		justify-self: start;
+		position: sticky;
+		left: 0;
+		z-index: 7;
+		min-height: 40px;
+		margin: 4px;
+		padding: 0 14px;
+		border: 1px solid var(--line);
+		border-radius: 12px;
+		background: var(--panel);
+		color: var(--ink);
+		font-size: 13px;
+		font-weight: 650;
+	}
+	.scroller.cols .earlier {
+		position: static;
+		display: block;
+	}
 	.scroller.cols {
 		overflow-x: hidden;
 		overflow-y: auto;
@@ -519,6 +585,12 @@
 	}
 	.grid.cols {
 		width: 100%;
+		--row-h: 28px;
+	}
+	@media (pointer: coarse) {
+		.grid.cols {
+			--row-h: 40px;
+		}
 	}
 	.corner,
 	.daylab,
@@ -681,15 +753,16 @@
 		inset: -10px;
 	}
 	/* The phone's ✕ is 22 px in a column about 46 px wide: its hit area grows down and to the
-	   left, inside its own column, so it never takes taps from the next column or the cell above.
-	   It stops at the block's own bottom edge (the block is a size container, as .game is): a
-	   one-slot block is 28 px, and a tap on the cell below it must not remove the range. */
+	   left (44 px wide with the ✕), inside its own column, so it never takes taps from the next
+	   column or the cell above. It stops at the block's own bottom edge (the block is a size
+	   container, as .game is): a one-slot block is 28 px (40 px on touch, so 44 x 40), and a tap on
+	   the cell below it must not remove the range. */
 	.grid.cols .mine {
 		container-type: size;
 	}
 	.grid.cols .x::before {
-		inset: 0 0 auto -18px;
-		height: min(48px, 100cqh);
+		inset: 0 0 auto -22px;
+		height: min(44px, 100cqh);
 	}
 	.grid.cols .x {
 		top: 0;
@@ -774,15 +847,16 @@
 	}
 	.sw {
 		display: inline-block;
-		width: 12px;
-		height: 12px;
+		width: 16px;
+		height: 16px;
+		box-sizing: border-box;
 		margin-right: 5px;
 		border-radius: 3px;
 		vertical-align: -2px;
 	}
 	.mine-sw {
 		background: var(--a-soft);
-		border-top: 2px solid var(--a);
+		border: 2px solid var(--a);
 	}
 	.sw.some {
 		background: color-mix(in srgb, var(--b) 22%, transparent);
