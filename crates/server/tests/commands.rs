@@ -934,3 +934,60 @@ fn final_request_wire_shape() {
         }])
     );
 }
+
+async fn file_store() -> (Store, SqlitePool, std::path::PathBuf) {
+    let path = std::env::temp_dir().join(format!("padel-{}.db", uuid::Uuid::new_v4()));
+    let pool = db::connect(&format!("sqlite://{}?mode=rwc", path.display()))
+        .await
+        .unwrap();
+    (Store::new(pool.clone()), pool, path)
+}
+
+fn remove_db_files(path: &std::path::Path) {
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+    }
+}
+
+#[tokio::test]
+async fn concurrent_resends_of_one_client_id_store_one_event() {
+    let (s, pool, path) = file_store().await;
+    let m = new_match(&s).await;
+    let tasks: Vec<_> = (0..8)
+        .map(|_| {
+            let (s, m) = (s.clone(), m.clone());
+            tokio::spawn(async move { run(&s, &m, live("same", vec![point(Team::A)])).await })
+        })
+        .collect();
+    let mut outcomes = Vec::new();
+    for t in tasks {
+        outcomes.push(t.await.unwrap());
+    }
+    let events = s.events(&m.id).await.unwrap();
+    pool.close().await;
+    remove_db_files(&path);
+
+    let effective = events
+        .iter()
+        .filter(|e| e.state == EventState::Effective)
+        .count();
+    assert_eq!(effective, 1, "{events:?}");
+    let views: Vec<&MatchView> = outcomes
+        .iter()
+        .filter_map(|o| match o {
+            CommandOutcome::Applied(v) => Some(v),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(views.len(), 1, "{outcomes:?}");
+    let saved = serde_json::to_string(views[0]).unwrap();
+    let mut replayed = 0;
+    for o in &outcomes {
+        if let CommandOutcome::Replayed { status, body } = o {
+            assert_eq!(*status, 200);
+            assert_eq!(body, &saved);
+            replayed += 1;
+        }
+    }
+    assert_eq!(replayed, 7, "{outcomes:?}");
+}
