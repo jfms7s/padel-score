@@ -5,6 +5,9 @@
     clippy::panic
 )]
 
+#[path = "support/temp_db.rs"]
+mod temp_db;
+
 use padel_score_server::commands::{
     Authority, Command, CommandOutcome, CommandRequest, FinalRequest, MAX_COMMANDS, MatchView,
     ReplaceRequest, apply_command, record_final, replace_from, set_start, view_of,
@@ -16,6 +19,7 @@ use padel_scoring::{
     SetRules, SetScore, SetsFormat, Start, Status, Team,
 };
 use sqlx::SqlitePool;
+use temp_db::TempDb;
 
 const NOW: i64 = 1_000;
 
@@ -933,4 +937,48 @@ fn final_request_wire_shape() {
             tiebreak: None
         }])
     );
+}
+
+#[tokio::test]
+async fn concurrent_resends_of_one_client_id_store_one_event() {
+    let file = TempDb::new();
+    let pool = db::connect(&file.url()).await.unwrap();
+    let s = Store::new(pool.clone());
+    let m = new_match(&s).await;
+    let tasks: Vec<_> = (0..8)
+        .map(|_| {
+            let (s, m) = (s.clone(), m.clone());
+            tokio::spawn(async move { run(&s, &m, live("same", vec![point(Team::A)])).await })
+        })
+        .collect();
+    let mut outcomes = Vec::new();
+    for t in tasks {
+        outcomes.push(t.await.unwrap());
+    }
+    let events = s.events(&m.id).await.unwrap();
+    pool.close().await;
+
+    let effective = events
+        .iter()
+        .filter(|e| e.state == EventState::Effective)
+        .count();
+    assert_eq!(effective, 1, "{events:?}");
+    let views: Vec<&MatchView> = outcomes
+        .iter()
+        .filter_map(|o| match o {
+            CommandOutcome::Applied(v) => Some(v),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(views.len(), 1, "{outcomes:?}");
+    let saved = serde_json::to_string(views[0]).unwrap();
+    let mut replayed = 0;
+    for o in &outcomes {
+        if let CommandOutcome::Replayed { status, body } = o {
+            assert_eq!(*status, 200);
+            assert_eq!(body, &saved);
+            replayed += 1;
+        }
+    }
+    assert_eq!(replayed, 7, "{outcomes:?}");
 }
