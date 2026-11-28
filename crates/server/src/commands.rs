@@ -90,8 +90,9 @@ pub struct FinalRequest {
 pub struct ViewEvent {
     pub seq: i64,
     pub event: Event,
-    /// When the point was recorded, Unix seconds. An event rewritten by a replace carries the
-    /// time of the replace.
+    /// The server's time when the request that saved the event was handled, in Unix seconds, so
+    /// the points of one offline batch share one time. An event rewritten by a replace carries
+    /// the time of the replace.
     pub at: i64,
 }
 

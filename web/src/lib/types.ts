@@ -104,7 +104,7 @@ export interface Teams {
 export interface ViewEvent {
 	seq: number;
 	event: Event;
-	/** When the point was recorded, Unix seconds. */
+	/** The server's recorded time, Unix seconds; one offline batch shares one time. */
 	at: number;
 }
 

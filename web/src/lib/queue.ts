@@ -163,6 +163,7 @@ export function simulate(events: ViewEvent[], headSeq: number, intents: Intent[]
 	let skipped = 0;
 	for (const intent of intents) {
 		if (intent.kind === 'point') {
+			// A local guess; the server's answer replaces it with the recorded time.
 			out.push({ seq: ++next, event: { point: intent.team }, at: Math.floor(Date.now() / 1000) });
 			commands.push({ kind: 'point', team: intent.team });
 			continue;
