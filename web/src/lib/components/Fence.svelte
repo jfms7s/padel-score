@@ -601,7 +601,8 @@
 		border-radius: 12px;
 		border: 0;
 		background: #fff;
-		color: var(--ink);
+		/* The button is white in both themes, so its text stays dark (--ink is light in dark). */
+		color: #0b2236;
 		font-weight: 650;
 	}
 	.notice {
