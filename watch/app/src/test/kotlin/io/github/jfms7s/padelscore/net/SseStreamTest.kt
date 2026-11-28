@@ -85,7 +85,7 @@ class SseStreamTest {
         val items = stateFlow().take(2).toList()
         assertEquals(listOf(StreamItem.Live, StreamItem.Frame(stateView)), items)
         assertEquals(0L, (items[1] as StreamItem.Frame).value.revision)
-        assertEquals("3941bd88-7bf0-45db-9274-03cae64e29d0", stateView.id)
+        assertEquals("00000000-0000-4000-8000-000000000001", stateView.id)
     }
 
     @Test fun ignores_other_event_types() = runTest {

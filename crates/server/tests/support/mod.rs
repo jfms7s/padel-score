@@ -88,6 +88,14 @@ pub async fn send(app: &Router, req: Request<Body>) -> Res {
     }
 }
 
+/// The status and the raw body text of the response, with the server's own key order.
+pub async fn send_raw(app: &Router, req: Request<Body>) -> (StatusCode, String) {
+    let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    (status, String::from_utf8(bytes.to_vec()).unwrap())
+}
+
 /// A same-origin request (as the PWA sends it), with an optional JSON body and extra headers.
 pub fn req(
     method: Method,
