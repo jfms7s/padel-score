@@ -11,7 +11,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - The workspace denies `unwrap_used`, `expect_used`, `panic` and `indexing_slicing` (clippy, `Cargo.toml`); tests opt out with a file-level `#![allow(...)]`.
 - Before committing: `cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked && cargo build -p padel-scoring --target wasm32-unknown-unknown --locked && cargo build -p padel-scoring-wasm --target wasm32-unknown-unknown --locked`.
   If `web/` changed, also run in `web/`: `npm run check && npm run format:check && npm test && npm run build`.
-- A migration that rewrites rows, drops or rebuilds a table ships with a populated-row test in `crates/server/tests/migrations.rs` in the same pull request (built on `support::migrated_below` / `migrate_rest`); a migration that only adds a table, a nullable column or a column with a default needs none. Released migrations are never edited (sqlx checks checksums).
+- A migration whose result depends on existing rows ships with a populated-row test in `crates/server/tests/migrations.rs` in the same pull request (built on `support::migrated_below` / `migrate_rest`): `UPDATE`, `DELETE`, `INSERT ... SELECT`, a dropped or rebuilt table, a new `UNIQUE` index, or an added column with `NOT NULL` or a `CHECK`. Only a new table, a plain index or an added nullable column with no constraint needs none. Released migrations are never edited (sqlx checks checksums).
 
 ## Commands
 

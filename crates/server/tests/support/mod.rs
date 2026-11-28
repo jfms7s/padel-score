@@ -362,11 +362,20 @@ pub fn ps(n: u32) -> String {
     bracket_label(5, 4, n - 1)
 }
 
-/// Copies the migration files that sort below `version` into a fresh temp folder; returns it and
-/// the number copied. Panics if no file starts with `version`, so a typo cannot pass quietly.
-fn copy_migrations_below(version: &str) -> (std::path::PathBuf, usize) {
-    let dir = std::env::temp_dir().join(format!("migrations-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&dir).unwrap();
+/// A temp folder removed on drop, so a failed migration run does not leave it behind.
+struct TempDir(std::path::PathBuf);
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Copies the migration files that sort below `version` into a fresh temp folder. Panics if no
+/// file starts with `version` or none sorts below it, so a typo cannot pass quietly.
+fn copy_migrations_below(version: &str) -> TempDir {
+    let dir = TempDir(std::env::temp_dir().join(format!("migrations-{}", uuid::Uuid::new_v4())));
+    std::fs::create_dir_all(&dir.0).unwrap();
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
     let (mut copied, mut found) = (0, false);
     for entry in std::fs::read_dir(&src).unwrap() {
@@ -374,19 +383,19 @@ fn copy_migrations_below(version: &str) -> (std::path::PathBuf, usize) {
         let name = path.file_name().unwrap().to_str().unwrap().to_owned();
         found |= name.starts_with(version);
         if name.as_str() < version {
-            std::fs::copy(&path, dir.join(&name)).unwrap();
+            std::fs::copy(&path, dir.0.join(&name)).unwrap();
             copied += 1;
         }
     }
     assert!(found, "no migration file starts with {version:?}");
     assert!(copied > 0, "no migration sorts below {version:?}");
-    (dir, copied)
+    dir
 }
 
 /// A single-connection in-memory database migrated up to, but not including, `version` (the
 /// numeric prefix of a file in `migrations/`, e.g. "0014"). Insert rows, then `migrate_rest`.
 pub async fn migrated_below(version: &str) -> SqlitePool {
-    let (dir, _) = copy_migrations_below(version);
+    let dir = copy_migrations_below(version);
     let options = SqliteConnectOptions::from_str("sqlite::memory:")
         .unwrap()
         .foreign_keys(true);
@@ -398,9 +407,8 @@ pub async fn migrated_below(version: &str) -> SqlitePool {
         .connect_with(options)
         .await
         .unwrap();
-    let migrator = sqlx::migrate::Migrator::new(dir.as_path()).await.unwrap();
+    let migrator = sqlx::migrate::Migrator::new(dir.0.as_path()).await.unwrap();
     migrator.run(&pool).await.unwrap();
-    std::fs::remove_dir_all(&dir).unwrap();
     pool
 }
 
