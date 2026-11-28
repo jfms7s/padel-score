@@ -453,7 +453,7 @@ class ScoreModelTest {
 
     @Test
     fun finished_match_ignores_points_but_sends_undo() {
-        val finished = fixtureView("view-finished.json") // revision 1, last seq 24
+        val finished = fixtureView("view-finished.json") // revision 24, last seq 24
         val model = model(finished)
         tap(model)
         tap(model, Team.B)
