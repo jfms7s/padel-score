@@ -487,8 +487,8 @@
 	}
 	.sync.off {
 		color: #fff;
-		background: var(--warn);
-		border-color: var(--warn);
+		background: var(--warn-fill);
+		border-color: var(--warn-fill);
 	}
 	.dot {
 		width: 7px;
@@ -587,7 +587,7 @@
 		max-width: 40rem;
 		padding: 12px 14px;
 		border-radius: 14px;
-		background: var(--warn);
+		background: var(--warn-fill);
 		color: #fff;
 		z-index: 2;
 	}
@@ -601,7 +601,8 @@
 		border-radius: 12px;
 		border: 0;
 		background: #fff;
-		color: var(--ink);
+		/* The button is white in both themes, so its text stays dark (--ink is light in dark). */
+		color: #0b2236;
 		font-weight: 650;
 	}
 	.notice {
