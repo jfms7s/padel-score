@@ -1,5 +1,5 @@
 {
-  "id": "9cce6080-cd06-4c71-92a0-2b718f9b7621",
+  "id": "00000000-0000-4000-8000-000000000001",
   "format": {
     "timed": {
       "deuce": "golden_point",
@@ -23,7 +23,7 @@
       "Marta"
     ]
   },
-  "revision": 3,
+  "revision": 11,
   "head_seq": 11,
   "events": [
     {

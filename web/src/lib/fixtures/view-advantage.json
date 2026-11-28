@@ -1,5 +1,5 @@
 {
-  "id": "81462fbe-aa5d-48b2-834d-20c42f8532f9",
+  "id": "00000000-0000-4000-8000-000000000001",
   "format": {
     "sets": {
       "deuce": "advantage",
@@ -24,7 +24,7 @@
       "Marta"
     ]
   },
-  "revision": 1,
+  "revision": 7,
   "head_seq": 7,
   "events": [
     {

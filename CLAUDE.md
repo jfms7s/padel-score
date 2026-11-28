@@ -49,7 +49,7 @@ One scoring engine, four consumers:
 Wire formats are pinned by committed fixtures shared across languages, so changing a serialized type usually means regenerating fixtures and fixing the other side:
 
 - `crates/scoring/tests/fixtures/engine-vectors.json` — engine outputs the watch's Kotlin engine must reproduce. Regenerate: `UPDATE_ENGINE_VECTORS=1 cargo test -p padel-scoring --test engine_vectors`.
-- `web/src/lib/fixtures/*.json` — recorded server responses; the web checks them against strict TS guards (`fixtures.test.ts`, `guards.ts`) and the watch's tests decode them too. `tournament-labels.json` regenerates with `UPDATE_FIXTURES=1 cargo test -p padel-score-server --test tournament`.
+- `web/src/lib/fixtures/*.json` — recorded server responses; the web checks them against strict TS guards (`fixtures.test.ts`, `guards.ts`) and the watch's tests decode them too. Server tests write these under `UPDATE_FIXTURES=1` and compare them byte for byte otherwise, through `crates/server/tests/support/fixtures.rs` (ids, tokens and HTTP-clock times become stable placeholders; key order is the server's own): the `view-*.json` files from `tests/fixtures_views.rs`, the match and command responses (`create-*`, `commands-*`, `replace-200`, `not-found-404`, `stream-state.txt`) from `tests/fixtures_commands.rs`, and `tournament-labels.json` from `tests/tournament.rs`. Regenerate: `UPDATE_FIXTURES=1 cargo test -p padel-score-server --test fixtures_views --test fixtures_commands --test tournament`, then read the diff. The other files there are still hand-written.
 
 ## CI and releases
 

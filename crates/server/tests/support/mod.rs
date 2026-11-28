@@ -4,6 +4,8 @@
 
 #![allow(dead_code)]
 
+pub mod fixtures;
+
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -84,6 +86,14 @@ pub async fn send(app: &Router, req: Request<Body>) -> Res {
         headers,
         body,
     }
+}
+
+/// The status and the raw body text of the response, with the server's own key order.
+pub async fn send_raw(app: &Router, req: Request<Body>) -> (StatusCode, String) {
+    let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    (status, String::from_utf8(bytes.to_vec()).unwrap())
 }
 
 /// A same-origin request (as the PWA sends it), with an optional JSON body and extra headers.

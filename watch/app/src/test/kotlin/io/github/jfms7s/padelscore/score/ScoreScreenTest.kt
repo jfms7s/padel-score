@@ -137,7 +137,7 @@ class ScoreScreenTest {
 
     @Test
     fun long_press_undo_on_finished_match_sends_undo_and_reopened_view_drops_banner() {
-        val finished = fixtureView("view-finished.json") // revision 1, last effective seq 24
+        val finished = fixtureView("view-finished.json") // revision 24, last effective seq 24
         api.result = SendResult.Applied(fixtureView("view-one-point.json").copy(revision = finished.revision + 1))
         show(finished)
         compose.mainClock.autoAdvance = false
