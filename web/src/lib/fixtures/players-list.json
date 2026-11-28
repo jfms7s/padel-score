@@ -1,22 +1,66 @@
 {
-	"items": [
-		{
-			"id": "6f1c2a90-5b1e-4c55-9a43-3d2f1e0b7c11",
-			"name": "Ana",
-			"archived": false,
-			"created_at": 1761400000,
-			"record": { "wins": 1, "losses": 1, "draws": 0 },
-			"link": null,
-			"pending_claims": 1
-		},
-		{
-			"id": "a7d04c1e-2f3b-4d6a-8e9f-0b1c2d3e4f50",
-			"name": "Rui",
-			"archived": true,
-			"created_at": 1761400100,
-			"record": { "wins": 0, "losses": 0, "draws": 0 },
-			"link": { "display_name": "Rui Costa", "linked_at": 1761400200, "is_me": false, "automatic": false },
-			"pending_claims": 0
-		}
-	]
+  "items": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "Ana",
+      "archived": false,
+      "created_at": 1793000020,
+      "record": {
+        "wins": 1,
+        "losses": 1,
+        "draws": 1
+      },
+      "link": {
+        "display_name": "Ana",
+        "linked_at": 1793000040,
+        "is_me": true,
+        "automatic": false
+      },
+      "pending_claims": 0
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "name": "João",
+      "archived": false,
+      "created_at": 1793000060,
+      "record": {
+        "wins": 0,
+        "losses": 0,
+        "draws": 0
+      },
+      "link": null,
+      "pending_claims": 0
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "name": "Marta",
+      "archived": false,
+      "created_at": 1793000080,
+      "record": {
+        "wins": 1,
+        "losses": 0,
+        "draws": 0
+      },
+      "link": null,
+      "pending_claims": 1
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "name": "Rui",
+      "archived": true,
+      "created_at": 1793000100,
+      "record": {
+        "wins": 1,
+        "losses": 1,
+        "draws": 1
+      },
+      "link": {
+        "display_name": "Rui Costa",
+        "linked_at": 1793000120,
+        "is_me": false,
+        "automatic": false
+      },
+      "pending_claims": 0
+    }
+  ]
 }
