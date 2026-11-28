@@ -1,5 +1,6 @@
 package io.github.jfms7s.padelscore.settings
 
+import io.github.jfms7s.padelscore.BuildConfig
 import io.github.jfms7s.padelscore.net.parseIpLiteral
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -9,21 +10,22 @@ import java.net.InetAddress
 data class ServerSettings(val serverUrl: HttpUrl, val fallback: List<InetAddress>)
 
 /**
- * The hosts the manifest's network security config lets the app reach over cleartext (the emulator's
- * alias for the dev machine, and localhost). Any other http URL would fail at runtime, so it is refused.
+ * The hosts the debug build's network security config lets the app reach over cleartext (the emulator's
+ * alias for the dev machine, and localhost). Release builds allow no cleartext at all.
  */
 private val cleartextHosts = setOf("10.0.2.2", "localhost")
 
 /**
  * Parses what the owner typed or said as the server URL, reduced to its origin (`scheme://host[:port]/`).
- * Without a scheme, https is assumed. Returns null unless it is an https URL, or http to a dev host.
+ * Without a scheme, https is assumed. Returns null unless it is an https URL, or, when
+ * [allowCleartextDevHosts] is set (debug builds only), http to a dev host. Release builds refuse all http.
  */
-fun parseServerUrl(text: String): HttpUrl? {
+fun parseServerUrl(text: String, allowCleartextDevHosts: Boolean = BuildConfig.DEBUG): HttpUrl? {
     val trimmed = text.trim()
     if (trimmed.isEmpty()) return null
     val withScheme = if ("://" in trimmed) trimmed else "https://$trimmed"
     val url = withScheme.toHttpUrlOrNull() ?: return null
-    if (url.scheme == "http" && url.host !in cleartextHosts) return null
+    if (url.scheme == "http" && !(allowCleartextDevHosts && url.host in cleartextHosts)) return null
     return originOf(url)
 }
 

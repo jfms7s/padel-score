@@ -28,11 +28,26 @@ class ServerSettingsTest {
 
     @Test
     fun http_only_to_the_dev_hosts_the_manifest_allows() {
-        assertEquals("http://10.0.2.2:8080/", server("http://10.0.2.2:8080"))
-        assertEquals("http://localhost:8080/", server("http://localhost:8080/"))
+        fun dev(text: String) = parseServerUrl(text, allowCleartextDevHosts = true)?.toString()
+        assertEquals("http://10.0.2.2:8080/", dev("http://10.0.2.2:8080"))
+        assertEquals("http://localhost:8080/", dev("http://localhost:8080/"))
         // Cleartext anywhere else would be refused by the network security config at runtime.
-        assertNull(server("http://padel.example.com"))
-        assertNull(server("http://192.168.50.231"))
+        assertNull(dev("http://padel.example.com"))
+        assertNull(dev("http://192.168.50.231"))
+    }
+
+    @Test
+    fun release_builds_refuse_every_http_url() {
+        assertNull(parseServerUrl("http://10.0.2.2:8080", allowCleartextDevHosts = false))
+        assertNull(parseServerUrl("http://localhost:8080/", allowCleartextDevHosts = false))
+        assertEquals(
+            "https://padel.example.com/",
+            parseServerUrl("https://padel.example.com", allowCleartextDevHosts = false)?.toString(),
+        )
+        assertEquals(
+            "https://padel.example.com/",
+            parseServerUrl("padel.example.com", allowCleartextDevHosts = false)?.toString(),
+        )
     }
 
     @Test

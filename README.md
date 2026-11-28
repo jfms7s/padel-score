@@ -97,7 +97,7 @@ Event matches show in history and on player pages as "Sunday cup · Match 1".
 cd watch && ./gradlew :app:assembleDebug
 ```
 
-The APK is `watch/app/build/outputs/apk/debug/app-debug.apk`. It has no server built in: on first launch it opens Server settings and asks for one. On an emulator, a server on the same machine is `http://10.0.2.2:8080`.
+The APK is `watch/app/build/outputs/apk/debug/app-debug.apk`. It has no server built in: on first launch it opens Server settings and asks for one. In the debug build on an emulator, a server on the same machine is `http://10.0.2.2:8080` (release builds accept https only).
 
 **CI.** The `Watch` workflow (`.github/workflows/watch.yml`) runs the tests and lint, and uploads the APK as an artifact: `padel-score-watch-release-<sha>` (signed, non-debuggable) on pushes to `main` and tags once the signing secrets below are set, otherwise `padel-score-watch-debug-<sha>`. It runs on pushes to `main` and on pull requests only when `watch/`, the web fixtures it tests against, the engine vectors (`crates/scoring/tests/fixtures/`) or the workflow itself change; every `v*` tag builds. Once the signing secrets below are set, builds on pushes to `main` and on tags are the release build, signed with the owner's key; until then, and on pull requests, they are the debug build with a throwaway debug key, so a PR build cannot update an install made from `main`.
 
