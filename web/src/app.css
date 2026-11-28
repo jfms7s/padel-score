@@ -42,6 +42,7 @@
 	--ev-court: #7a4fd0;
 	--ball: #d9ea2a;
 	--warn: #b42318;
+	--warn-fill: #b42318;
 	--page: #e7ecef;
 	--on-team: #ffffff;
 	--on-ball: #0b2236;
@@ -63,6 +64,7 @@
 		--a-court: #3871d7;
 		--b-court: #19835d;
 		--ev-court: #8058d6;
+		--warn: #ff8a80;
 		--page: #0a1520;
 		color-scheme: dark;
 	}
@@ -81,6 +83,7 @@
 	--a-court: #3871d7;
 	--b-court: #19835d;
 	--ev-court: #8058d6;
+	--warn: #ff8a80;
 	--page: #0a1520;
 	color-scheme: dark;
 }
@@ -95,6 +98,12 @@ html,
 body {
 	margin: 0;
 	min-height: 100%;
+}
+
+/* opacity: 1 undoes Firefox's default dimming of placeholders. */
+::placeholder {
+	color: var(--muted);
+	opacity: 1;
 }
 
 body {

@@ -384,8 +384,8 @@
 	}
 	.sync.off {
 		color: #fff;
-		background: var(--warn);
-		border-color: var(--warn);
+		background: var(--warn-fill);
+		border-color: var(--warn-fill);
 	}
 	.tool {
 		display: inline-flex;

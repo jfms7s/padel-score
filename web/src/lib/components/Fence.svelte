@@ -487,8 +487,8 @@
 	}
 	.sync.off {
 		color: #fff;
-		background: var(--warn);
-		border-color: var(--warn);
+		background: var(--warn-fill);
+		border-color: var(--warn-fill);
 	}
 	.dot {
 		width: 7px;
@@ -587,7 +587,7 @@
 		max-width: 40rem;
 		padding: 12px 14px;
 		border-radius: 14px;
-		background: var(--warn);
+		background: var(--warn-fill);
 		color: #fff;
 		z-index: 2;
 	}
