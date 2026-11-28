@@ -5,6 +5,9 @@
     clippy::panic
 )]
 
+#[path = "support/temp_db.rs"]
+mod temp_db;
+
 use padel_score_server::commands::{
     Authority, Command, CommandOutcome, CommandRequest, FinalRequest, MAX_COMMANDS, MatchView,
     ReplaceRequest, apply_command, record_final, replace_from, set_start, view_of,
@@ -16,6 +19,7 @@ use padel_scoring::{
     SetRules, SetScore, SetsFormat, Start, Status, Team,
 };
 use sqlx::SqlitePool;
+use temp_db::TempDb;
 
 const NOW: i64 = 1_000;
 
@@ -935,23 +939,11 @@ fn final_request_wire_shape() {
     );
 }
 
-async fn file_store() -> (Store, SqlitePool, std::path::PathBuf) {
-    let path = std::env::temp_dir().join(format!("padel-{}.db", uuid::Uuid::new_v4()));
-    let pool = db::connect(&format!("sqlite://{}?mode=rwc", path.display()))
-        .await
-        .unwrap();
-    (Store::new(pool.clone()), pool, path)
-}
-
-fn remove_db_files(path: &std::path::Path) {
-    for suffix in ["", "-wal", "-shm"] {
-        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
-    }
-}
-
 #[tokio::test]
 async fn concurrent_resends_of_one_client_id_store_one_event() {
-    let (s, pool, path) = file_store().await;
+    let file = TempDb::new();
+    let pool = db::connect(&file.url()).await.unwrap();
+    let s = Store::new(pool.clone());
     let m = new_match(&s).await;
     let tasks: Vec<_> = (0..8)
         .map(|_| {
@@ -965,7 +957,6 @@ async fn concurrent_resends_of_one_client_id_store_one_event() {
     }
     let events = s.events(&m.id).await.unwrap();
     pool.close().await;
-    remove_db_files(&path);
 
     let effective = events
         .iter()
