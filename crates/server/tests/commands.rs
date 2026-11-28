@@ -143,6 +143,43 @@ async fn live_points_append_in_order() {
 }
 
 #[tokio::test]
+async fn a_batch_of_points_shares_one_recorded_time() {
+    let s = store().await;
+    let m = new_match(&s).await;
+    let v = applied(
+        run(
+            &s,
+            &m,
+            batch(
+                "b1",
+                0,
+                vec![point(Team::A), point(Team::B), point(Team::A)],
+            ),
+        )
+        .await,
+    );
+    assert_eq!(v.events.len(), 3);
+    assert!(v.events.iter().all(|e| e.at == NOW + 1));
+
+    let v = applied(
+        apply_command(
+            &s,
+            &m,
+            CommandRequest {
+                base_revision: v.revision,
+                ..live("c1", vec![point(Team::A)])
+            },
+            NOW + 60,
+            Authority::Scorer,
+        )
+        .await
+        .unwrap(),
+    );
+    let ats: Vec<i64> = v.events.iter().map(|e| e.at).collect();
+    assert_eq!(ats, vec![NOW + 1, NOW + 1, NOW + 1, NOW + 60]);
+}
+
+#[tokio::test]
 async fn resend_with_same_client_id_is_not_counted_twice() {
     let s = store().await;
     let m = new_match(&s).await;

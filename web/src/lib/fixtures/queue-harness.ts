@@ -10,7 +10,7 @@ import { createQueue, type Dropped, type QueueState } from '../queue';
 import type { CommandRequest, MatchView, ReplaceRequest, Team, ViewEvent } from '../types';
 import type { StorageLike } from '../setup';
 
-/** Tap time of the first point the harness adds, Unix seconds; later points are 20 s apart. */
+/** Recorded time of the first point the harness adds, Unix seconds; later points are 20 s apart. */
 const T0 = 1793000000;
 
 // The real engine scores the views these tests build and this phone's side of a conflict.

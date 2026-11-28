@@ -339,10 +339,10 @@ async fn command_applies_and_returns_view() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["revision"], 1);
     assert_eq!(body["head_seq"], 1);
-    assert_eq!(
-        body["events"],
-        json!([{ "seq": 1, "event": { "point": "a" }, "at": body["events"][0]["at"] }])
-    );
+    assert_eq!(body["events"].as_array().unwrap().len(), 1);
+    assert_eq!(body["events"][0]["seq"], 1);
+    assert_eq!(body["events"][0]["event"], json!({"point":"a"}));
+    assert!(body["events"][0]["at"].is_i64());
 }
 
 #[tokio::test]
@@ -890,7 +890,7 @@ async fn delete_by_spectator_token_is_404() {
 }
 
 #[tokio::test]
-async fn view_events_carry_their_tap_time() {
+async fn view_events_carry_the_time_they_were_recorded() {
     let (app, _) = setup().await;
     let m = create(&app).await;
     let before = now();
