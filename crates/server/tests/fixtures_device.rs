@@ -14,6 +14,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use padel_score_server::AppState;
+use padel_score_server::api::now;
 use serde_json::{Value, json};
 use support::fixtures::{check_json, check_json_clock, pin_int};
 use support::{as_device, as_session, send_raw, with_admin};
@@ -118,14 +119,16 @@ async fn device_start_and_poll_answers() {
 #[tokio::test]
 async fn device_token_429() {
     let (_state, _pool, app, _admin_id, _ana) = with_admin().await;
-    // The token limiter allows 300 polls a minute per address.
+    // The token limiter allows 300 polls a minute per address; the window opens at the first.
+    let window_opened = now();
     for _ in 0..300 {
         let (status, _) = poll(&app, "no-such-device-code").await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
     }
     let (status, raw) = poll(&app, "no-such-device-code").await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{raw}");
-    let raw = pin_within(&raw, "retry_after_secs", 58, 60, 60);
+    let elapsed = now() - window_opened;
+    let raw = pin_within(&raw, "retry_after_secs", 60 - elapsed - 1, 60, 60);
     check_json("device-token-429.json", &raw, &[]);
 }
 

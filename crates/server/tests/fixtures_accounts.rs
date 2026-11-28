@@ -12,6 +12,7 @@ mod support;
 
 use axum::http::{Method, StatusCode};
 use padel_score_server::accounts::init_setup_code;
+use padel_score_server::api::now;
 use serde_json::{Value, json};
 use support::fixtures::{check_json, check_json_clock, pin_int};
 use support::{
@@ -115,6 +116,8 @@ async fn login_refusals() {
             &[],
         )
     };
+    // The limiter's window opens at this first failure; argon2 verifies make the rest slow.
+    let window_opened = now();
     let (status, raw) = send_raw(&app, wrong()).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{raw}");
     check_json("login-401-invalid-credentials.json", &raw, &[]);
@@ -124,7 +127,8 @@ async fn login_refusals() {
     }
     let (status, raw) = send_raw(&app, wrong()).await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{raw}");
-    let raw = pin_within(&raw, "retry_after_secs", 58, 60, 60);
+    let elapsed = now() - window_opened;
+    let raw = pin_within(&raw, "retry_after_secs", 60 - elapsed - 1, 60, 60);
     check_json("login-429-too-many.json", &raw, &[]);
 }
 
