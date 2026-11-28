@@ -8,6 +8,7 @@ pub mod fixtures;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -23,6 +24,7 @@ use padel_score_server::auth::cookie_name;
 use padel_score_server::{AppState, Config, Store, db, router};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use tower::ServiceExt;
 
 pub const PASSWORD: &str = "correct horse battery";
@@ -358,4 +360,76 @@ pub fn sf(n: u32) -> String {
 /// Placement semi `n` (1-based), for places 5 to 8.
 pub fn ps(n: u32) -> String {
     bracket_label(5, 4, n - 1)
+}
+
+/// Copies the migration files that sort below `version` into a fresh temp folder; returns it and
+/// the number copied. Panics if no file starts with `version`, so a typo cannot pass quietly.
+fn copy_migrations_below(version: &str) -> (std::path::PathBuf, usize) {
+    let dir = std::env::temp_dir().join(format!("migrations-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+    let (mut copied, mut found) = (0, false);
+    for entry in std::fs::read_dir(&src).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+        found |= name.starts_with(version);
+        if name.as_str() < version {
+            std::fs::copy(&path, dir.join(&name)).unwrap();
+            copied += 1;
+        }
+    }
+    assert!(found, "no migration file starts with {version:?}");
+    assert!(copied > 0, "no migration sorts below {version:?}");
+    (dir, copied)
+}
+
+/// A single-connection in-memory database migrated up to, but not including, `version` (the
+/// numeric prefix of a file in `migrations/`, e.g. "0014"). Insert rows, then `migrate_rest`.
+pub async fn migrated_below(version: &str) -> SqlitePool {
+    let (dir, _) = copy_migrations_below(version);
+    let options = SqliteConnectOptions::from_str("sqlite::memory:")
+        .unwrap()
+        .foreign_keys(true);
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .min_connections(1)
+        .idle_timeout(None)
+        .max_lifetime(None)
+        .connect_with(options)
+        .await
+        .unwrap();
+    let migrator = sqlx::migrate::Migrator::new(dir.as_path()).await.unwrap();
+    migrator.run(&pool).await.unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    pool
+}
+
+/// Applies every migration `migrated_below` left out.
+pub async fn migrate_rest(pool: &SqlitePool) {
+    sqlx::migrate!("./migrations").run(pool).await.unwrap();
+}
+
+/// A bare `users` row, as the schema was when the migration under test ran.
+pub async fn insert_raw_user(pool: &SqlitePool, id: &str, name: &str) {
+    sqlx::query(
+        "INSERT INTO users (id, email, display_name, password_hash, created_at) VALUES (?, ?, ?, 'x', 1)",
+    )
+    .bind(id)
+    .bind(format!("{id}@x.test"))
+    .bind(name)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+/// A bare `boards` row 'b1' created by `user`.
+pub async fn insert_raw_board(pool: &SqlitePool, user: &str) {
+    sqlx::query(
+        "INSERT INTO boards (id, token, creator_user_id, title, time_zone, starts_at, ends_at, created_at) \
+         VALUES ('b1', 't1', ?, 'T', 'Europe/Lisbon', 10, 20, 1)",
+    )
+    .bind(user)
+    .execute(pool)
+    .await
+    .unwrap();
 }
