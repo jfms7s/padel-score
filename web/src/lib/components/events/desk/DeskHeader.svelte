@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
 	import KindPanel from '#lib/components/events/KindPanel.svelte';
+	import { startBlocker } from '#lib/desk.ts';
 	import { rulesText } from '#lib/events.ts';
 	import { scheduleText } from '#lib/signups.ts';
 	import { strings } from '#lib/strings.ts';
@@ -36,6 +37,7 @@
 
 	const ev = $derived(detail.event);
 	const status = $derived(ev.status);
+	const blocker = $derived(startBlocker(detail));
 
 	function finishClick(e: MouseEvent) {
 		if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
@@ -57,12 +59,18 @@
 	<div class="acts">
 		<button class="secondary" type="button" onclick={oncopy}>{copied === 'spectator' ? t.copied : d.spectatorLink}</button>
 		{#if status === 'setup'}
-			<button class="primary" type="button" disabled={busy} onclick={onstart}>{t.start}</button>
+			<button
+				class="primary"
+				type="button"
+				disabled={busy || blocker !== null}
+				aria-describedby="start-hint"
+				onclick={onstart}
+			>{t.start}</button>
 		{:else if status === 'running'}
 			<a class="secondary" href="?tab=finish" onclick={finishClick}>{t.finish}</a>
 		{/if}
 	</div>
-	{#if status === 'setup'}<p class="hint start-hint">{t.startHint}</p>{/if}
+	{#if status === 'setup'}<p id="start-hint" class="hint start-hint">{blocker ?? t.startHint}</p>{/if}
 	{#if copyFailed === 'spectator'}<p class="hint start-hint" role="alert">{t.copyFailed}</p>{/if}
 </header>
 
