@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
 
 use crate::push::{Notice, NoticeKind, Payload, queue_in};
-use crate::store::{MAX_NAME_CHARS, Store, StoreError, Tx, normalize_place, present};
+use crate::store::{MAX_NAME_CHARS, Store, StoreError, Tx, clean_text, normalize_place, present};
 use crate::tokens::new_token;
 use formation::{BoardState, Game, Hold, Member, PLACES, SLOT_SECS, Step, settle, uncovered};
 use ranges::{Piece, trim, uncovered_parts};
@@ -337,11 +337,7 @@ async fn join_in(
 }
 
 fn normalize_title(raw: &str) -> Result<String, StoreError> {
-    let title = raw.trim();
-    if title.is_empty() || title.chars().count() > MAX_NAME_CHARS {
-        return Err(StoreError::InvalidField("title"));
-    }
-    Ok(title.to_owned())
+    clean_text(raw, MAX_NAME_CHARS, StoreError::InvalidField("title"))
 }
 
 fn check_time_zone(zone: &str) -> Result<(), StoreError> {

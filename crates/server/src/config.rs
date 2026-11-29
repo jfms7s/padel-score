@@ -34,6 +34,10 @@ pub struct Config {
 pub enum ConfigError {
     /// A `TRUSTED_PROXIES` entry that is neither a CIDR nor an IP address.
     TrustedProxy(String),
+    /// A `PORT` that is not a number from 0 to 65535.
+    Port(String),
+    /// A `PUBLIC_ORIGIN` that is not `http://` or `https://` plus a host and optional port.
+    PublicOrigin(String),
 }
 
 impl std::fmt::Display for ConfigError {
@@ -43,7 +47,76 @@ impl std::fmt::Display for ConfigError {
                 f,
                 "TRUSTED_PROXIES entry {entry:?} is not a CIDR or an IP address"
             ),
+            ConfigError::Port(value) => write!(f, "PORT {value:?} is not a valid port number"),
+            ConfigError::PublicOrigin(value) => write!(
+                f,
+                "PUBLIC_ORIGIN {value:?} must be http:// or https:// and a host, with no path, query or fragment"
+            ),
         }
+    }
+}
+
+/// Whether `origin` (trailing slashes already trimmed) is `http://` or `https://` (any case)
+/// followed by a host and an optional `:port`, with no userinfo, path, query or fragment. An
+/// IPv6 host must be bracketed (`[::1]`); a port is ASCII digits that fit a `u16`.
+fn valid_origin(origin: &str) -> bool {
+    let Some((scheme, authority)) = origin.split_once("://") else {
+        return false;
+    };
+    let scheme_ok = scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http");
+    let forbidden = |c: char| c.is_whitespace() || matches!(c, '/' | '?' | '#' | '@' | '\\');
+    if !scheme_ok || authority.contains(forbidden) {
+        return false;
+    }
+    split_host_port(authority).is_some_and(|(host, port)| {
+        !host.is_empty() && !host.contains('[') && port.is_none_or(valid_port)
+    })
+}
+
+/// `authority` as host and optional port: `[v6]`, `[v6]:port`, `host` or `host:port`. `None` for
+/// an unclosed bracket, text after `]` that is not `:port`, or a bracket in a plain host.
+fn split_host_port(authority: &str) -> Option<(&str, Option<&str>)> {
+    if let Some(rest) = authority.strip_prefix('[') {
+        let (inside, after) = rest.split_once(']')?;
+        let port = match after {
+            "" => None,
+            _ => Some(after.strip_prefix(':')?),
+        };
+        return Some((inside, port));
+    }
+    let (host, port) = match authority.split_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (authority, None),
+    };
+    (!host.contains(['[', ']'])).then_some((host, port))
+}
+
+/// Whether `port` is one or more ASCII digits that fit a `u16` (no sign, no second colon).
+fn valid_port(port: &str) -> bool {
+    !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok()
+}
+
+/// `PORT`: unset or blank is 8080, anything that is not a `u16` is an error.
+fn parse_port(raw: Option<String>) -> Result<u16, ConfigError> {
+    match raw {
+        None => Ok(8080),
+        Some(raw) => raw.parse().map_err(|_| ConfigError::Port(raw)),
+    }
+}
+
+/// `PUBLIC_ORIGIN` with trailing slashes trimmed: unset or blank is `None`, a malformed value
+/// is an error.
+fn parse_public_origin(raw: Option<String>) -> Result<Option<String>, ConfigError> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim_end_matches('/');
+    if trimmed.is_empty() {
+        Ok(None)
+    } else if valid_origin(trimmed) {
+        Ok(Some(trimmed.to_owned()))
+    } else {
+        Err(ConfigError::PublicOrigin(raw))
     }
 }
 
@@ -109,8 +182,9 @@ impl Config {
     }
 
     /// Read the configuration from `map`. Unparseable optional values fall back to their
-    /// defaults, except a bad `TRUSTED_PROXIES` entry, which is an error: silently trusting fewer
-    /// proxies than intended would key every client behind the proxy as one address.
+    /// defaults, except a bad `TRUSTED_PROXIES` entry, a malformed `PORT` and a malformed
+    /// `PUBLIC_ORIGIN`, which are errors: silently trusting fewer proxies than intended would key
+    /// every client behind the proxy as one address, and a guessed port or origin would hide a typo.
     pub fn from_map(map: &HashMap<String, String>) -> Result<Config, ConfigError> {
         let get = |key: &str| {
             map.get(key)
@@ -126,18 +200,18 @@ impl Config {
             )
         });
         let trusted_proxies = parse_trusted_proxies(&get("TRUSTED_PROXIES").unwrap_or_default())?;
+        let port = parse_port(get("PORT"))?;
+        let public_origin = parse_public_origin(get("PUBLIC_ORIGIN"))?;
         Ok(Config {
             data_dir,
             database_url,
-            port: get("PORT").and_then(|p| p.parse().ok()).unwrap_or(8080),
+            port,
             log_level: get("LOG_LEVEL").unwrap_or_else(|| "info,sqlx=warn".into()),
             version: get("APP_VERSION").unwrap_or_else(|| env!("CARGO_PKG_VERSION").into()),
             commit: get("GIT_COMMIT").unwrap_or_else(|| "unknown".into()),
             secure_cookies: !get("SECURE_COOKIES")
                 .is_some_and(|v| v == "0" || v.eq_ignore_ascii_case("false")),
-            public_origin: get("PUBLIC_ORIGIN")
-                .map(|v| v.trim_end_matches('/').to_owned())
-                .filter(|v| !v.is_empty()),
+            public_origin,
             setup_token: get("SETUP_TOKEN"),
             trusted_proxies,
         })
@@ -241,6 +315,74 @@ mod tests {
         let c = config(&[("PUBLIC_ORIGIN", "  "), ("SETUP_TOKEN", "")]);
         assert_eq!(c.public_origin, None);
         assert_eq!(c.setup_token, None);
+    }
+
+    fn try_config(pairs: &[(&str, &str)]) -> Result<Config, ConfigError> {
+        let map = pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        Config::from_map(&map)
+    }
+
+    #[test]
+    fn port_defaults_when_unset_or_blank_and_refuses_a_malformed_value() {
+        assert_eq!(config(&[]).port, 8080);
+        assert_eq!(config(&[("PORT", "  ")]).port, 8080);
+        assert_eq!(config(&[("PORT", " 8081 ")]).port, 8081);
+        for bad in ["abc", "70000", "-1", "80.5"] {
+            assert_eq!(
+                try_config(&[("PORT", bad)]).unwrap_err(),
+                ConfigError::Port(bad.to_owned()),
+                "{bad:?}"
+            );
+        }
+        let shown = ConfigError::Port("abc".into()).to_string();
+        assert_eq!(shown, "PORT \"abc\" is not a valid port number");
+    }
+
+    #[test]
+    fn public_origin_is_validated_and_trimmed() {
+        for (raw, want) in [
+            ("https://padel.example.com/", "https://padel.example.com"),
+            ("http://localhost:8080", "http://localhost:8080"),
+            ("http://[::1]:8080", "http://[::1]:8080"),
+            ("https://padel.example.com//", "https://padel.example.com"),
+            ("HTTPS://Padel.Example.com", "HTTPS://Padel.Example.com"),
+            ("Http://localhost", "Http://localhost"),
+            ("http://[::1]", "http://[::1]"),
+        ] {
+            let c = try_config(&[("PUBLIC_ORIGIN", raw)]).unwrap();
+            assert_eq!(c.public_origin.as_deref(), Some(want), "{raw:?}");
+        }
+        for bad in [
+            "padel.example.com",
+            "https://padel.example.com/app",
+            "https://",
+            "https://x.test?a=1",
+            "https://x.test#frag",
+            "https://user@x.test",
+            "https://x.test:notaport",
+            "https://x.test:70000",
+            "https://:8080",
+            "ftp://x.test",
+            "https://x .test",
+            "http://[::1",
+            "http://::1",
+            "https://[::1]x",
+            "https://a]b",
+            "https://[]",
+            "https://x:1:2",
+            "https://x:+80",
+            "https://x:",
+            "https://x\\y",
+        ] {
+            assert_eq!(
+                try_config(&[("PUBLIC_ORIGIN", bad)]).unwrap_err(),
+                ConfigError::PublicOrigin(bad.to_owned()),
+                "{bad:?}"
+            );
+        }
     }
 
     #[test]

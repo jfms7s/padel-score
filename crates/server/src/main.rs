@@ -18,15 +18,6 @@ async fn main() -> Result<(), BoxError> {
             std::process::exit(1);
         }
     };
-    if let Ok(raw) = std::env::var("PORT")
-        && !raw.trim().is_empty()
-        && raw.trim().parse::<u16>().is_err()
-    {
-        eprintln!(
-            "warning: PORT {raw:?} is not a valid port, using {}",
-            config.port
-        );
-    }
     // `padel-score healthcheck` is the container HEALTHCHECK (the image has no curl or wget).
     if std::env::args().nth(1).as_deref() == Some("healthcheck") {
         return match tokio::time::timeout(Duration::from_secs(3), healthcheck(config.port)).await {

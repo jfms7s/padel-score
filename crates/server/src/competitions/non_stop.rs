@@ -16,7 +16,7 @@ use super::places::{Place, write_placings_in};
 use super::{Audience, Competition, EventTeam, Status, teams_in};
 use crate::results::FinalScore;
 use crate::store::{StoreError, Tx};
-use clock::{current_clock, slot_of_match_in, slots_in, system_now_ms};
+use clock::{current_clock, slot_of_match_in, slots_in};
 use schedule::{plan_slots, round_robin};
 use standings::{Outcome, StandingRow, places_of};
 
@@ -294,7 +294,7 @@ pub async fn kind_data(
     ev: &Competition,
     audience: Audience,
 ) -> Result<Option<serde_json::Value>, StoreError> {
-    let now_ms = system_now_ms();
+    let now_ms = crate::clock::now_ms();
     let value = match audience {
         Audience::Court { court_id } => {
             let current: Option<Option<String>> = sqlx::query_scalar(

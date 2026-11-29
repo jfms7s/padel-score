@@ -171,14 +171,6 @@ pub(crate) fn current_clock(slots: &[SlotRow]) -> Option<&SlotRow> {
         .or_else(|| slots.iter().find(|s| s.state == SlotState::Ready))
 }
 
-/// The current system time in unix ms (0 before the epoch).
-pub(crate) fn system_now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
-        .unwrap_or(0)
-}
-
 async fn set_running_in(
     tx: &mut Tx<'_>,
     event_id: &str,

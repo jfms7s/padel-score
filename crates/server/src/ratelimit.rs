@@ -261,7 +261,7 @@ pub async fn run_sweeper(limits: Arc<Limits>, shutdown: CancellationToken) {
             () = shutdown.cancelled() => return,
             _ = ticker.tick() => {}
         }
-        limits.sweep(crate::api::now());
+        limits.sweep(crate::clock::now());
     }
 }
 

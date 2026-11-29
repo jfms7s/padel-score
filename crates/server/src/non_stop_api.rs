@@ -31,7 +31,7 @@ use crate::commands::{
 };
 use crate::competitions::non_stop::clock::{
     ClockAction, any_running_non_stop_in, clear_time_up_in, due_go_in, due_slots_in, mark_done_in,
-    next_deadline_in, pending_time_up_in, system_now_ms, went_in,
+    next_deadline_in, pending_time_up_in, went_in,
 };
 use crate::competitions::view::{EventDetail, event_detail};
 use crate::results;
@@ -60,7 +60,7 @@ struct Time {
 
 async fn time() -> Json<Time> {
     Json(Time {
-        now_ms: system_now_ms(),
+        now_ms: crate::clock::now_ms(),
     })
 }
 
@@ -79,7 +79,7 @@ async fn clock(
     let owner = &user.user.id;
     state
         .store
-        .clock_action(owner, &id, body.action, body.slot, system_now_ms())
+        .clock_action(owner, &id, body.action, body.slot, crate::clock::now_ms())
         .await?;
     state.clock_wake.notify_one();
     state.hub.notify_event(&id);
@@ -464,12 +464,12 @@ async fn next_wait(store: &Store, now_ms: i64) -> Result<Option<Duration>, Store
 /// non-stop event is running, and on every `clock_wake`, until shutdown.
 pub async fn run_clock(state: AppState) {
     loop {
-        let now = system_now_ms();
+        let now = crate::clock::now_ms();
         let applied = fire_due(&state, now).await;
         if applied > 0 {
             tracing::info!(applied, "non-stop time called");
         }
-        let wait = match next_wait(&state.store, system_now_ms()).await {
+        let wait = match next_wait(&state.store, crate::clock::now_ms()).await {
             Ok(wait) => wait,
             Err(error) => {
                 tracing::error!(%error, "cannot read the next non-stop deadline");

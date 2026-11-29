@@ -11,13 +11,7 @@ use crate::players::{name_key, normalize_name};
 use crate::store::{Store, StoreError, Tx};
 use crate::tokens::{hash_token, new_token};
 
-/// Guest ids start with this; user ids are bare UUIDs, so the two never clash.
-pub const GUEST_ID_PREFIX: &str = "guest_";
-
-/// Whether a board participant id belongs to a guest.
-pub fn is_guest_id(id: &str) -> bool {
-    id.starts_with(GUEST_ID_PREFIX)
-}
+pub use crate::ids::{GUEST_ID_PREFIX, is_guest_id};
 
 /// A fresh guest id: the prefix and a v4 UUID.
 pub(crate) fn new_guest_id() -> String {

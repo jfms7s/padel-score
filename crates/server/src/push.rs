@@ -81,7 +81,7 @@ pub async fn vapid_keys(store: &Store) -> Result<VapidKeys, StoreError> {
                 "INSERT OR IGNORE INTO push_keys (id, private_key, created_at) VALUES (1, ?, ?)",
             )
             .bind(fresh)
-            .bind(crate::api::now())
+            .bind(crate::clock::now())
             .execute(store.pool())
             .await?;
             read_vapid_key(store)
@@ -330,7 +330,7 @@ pub struct Notice {
 pub async fn queue_in(tx: &mut Tx<'_>, notices: &[Notice], now: i64) -> Result<usize, StoreError> {
     let mut queued = 0;
     for notice in notices {
-        if crate::boards::guests::is_guest_id(&notice.user_id) {
+        if crate::ids::is_guest_id(&notice.user_id) {
             continue;
         }
         let payload = serde_json::to_string(&notice.payload)
@@ -783,7 +783,7 @@ pub async fn run_sender(state: AppState) {
             _ = ticker.tick() => {}
         }
         loop {
-            let (report, taken) = send_batch(&state, crate::api::now()).await;
+            let (report, taken) = send_batch(&state, crate::clock::now()).await;
             if report.sent + report.gone + report.failed > 0 {
                 tracing::info!(
                     sent = report.sent,

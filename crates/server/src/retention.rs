@@ -101,13 +101,7 @@ pub async fn run(state: AppState) {
             () = state.shutdown.cancelled() => return,
             _ = ticker.tick() => {}
         }
-        let purged = purge_once(&state, unix_now()).await;
+        let purged = purge_once(&state, crate::clock::now()).await;
         tracing::info!(purged, "retention purge done");
     }
-}
-
-fn unix_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
