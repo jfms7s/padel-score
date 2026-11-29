@@ -439,7 +439,7 @@ export interface PlayerPage extends Page<PlayerHistoryEntry> {
 	placings: Placing[];
 }
 
-// ---- events (crates/server/src/events_api.rs, court_api.rs, competitions/) --------------
+// ---- events (crates/server/src/competitions/, competitions/api/{events,court}.rs) -----------
 
 /** The events routes' error codes (409, 410, 422 `invalid_score`). */
 export type EventErrorCode =
@@ -966,7 +966,7 @@ export interface GuestJoined {
 	view: BoardView;
 }
 
-// ---- event sign-ups (crates/server/src/competitions/signups.rs, signups_api.rs) -----------
+// ---- event sign-ups (crates/server/src/competitions/signups.rs, competitions/api/signups.rs) --
 
 /** The sign-up routes' 409 codes (the 422 fields are the schedule's and `partner_name`). */
 export type SignupErrorCode =

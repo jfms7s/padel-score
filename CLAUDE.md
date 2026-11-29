@@ -47,10 +47,10 @@ One scoring engine, four consumers:
 - **`crates/scoring` (`padel-scoring`)** — pure rules engine. `replay(format, start, events)` folds an event log (`Point`, `TimeUp`) through `MatchState` into a `Score`. There is no undo event: callers undo by dropping the event from the log and replaying. Also validates/expands typed final scores (`events_for_final`).
 - **`crates/scoring-wasm`** — `wasm-bindgen` JSON-in/JSON-out wrapper (`replay`, `validate_final`) used by the browser to score offline (`web/src/lib/engine.ts`). The wasm-bindgen crate version is pinned with `=` and must match the CLI.
 - **`crates/server` (`padel-score-server`)** — axum + SQLite (sqlx, migrations in `crates/server/migrations/`, runtime queries, no offline `.sqlx` data). The match is stored as an event log; every view is a fresh `replay`. `commands.rs` owns the command semantics (live points, offline batches against a base revision, undo, replace, typed-final locking, `client_id` idempotency where a resend returns the saved response byte-for-byte). `hub.rs` fans changes out to SSE streams per match, per owner and per event.
-  - Matches: `store`, `commands`, `api`, `owned`, `results`, `hub`, `court_api` (court phone and event spectator routes).
+  - Matches: `store`, `commands`, `api`, `owned`, `results`, `hub`.
   - Accounts: `accounts`, `accounts_store`, `auth`, `device`, `privacy`, `tokens` (which secrets are hashed).
   - Players: `players`, `players_api`, `linking`, `linking_api`, `claims`, `linked_history`.
-  - Competitions: `competitions/` (tournament, non-stop, sign-ups, courts), `events_api`, `tournament_api`, `non_stop_api` (routes; the clock runner is `competitions/non_stop/runner.rs`), `signups_api`.
+  - Competitions: `competitions/` (tournament, non-stop, sign-ups, courts) and its HTTP layer `competitions/api/` (`events`, `court` for court phone and event spectator routes, `tournament`, `non_stop` — the clock runner is `competitions/non_stop/runner.rs` — and `signups`).
   - Boards: `boards/`, `boards/api`.
   - Scheduling: `scheduled` (and `scheduled/`), `scheduled/api`, `starting`, `calendar`, `calendar_api`, `organised`, `organised_api`.
   - Push and timed jobs: `push`, `push_api`, `tick` (the minute tick).

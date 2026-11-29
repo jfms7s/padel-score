@@ -5,6 +5,7 @@
 //! both share. Like `players.rs`, it takes `now` as a parameter, writes inside
 //! [`Store::begin`], and exposes `*_in` variants for callers already in a transaction.
 
+pub mod api;
 pub mod courts;
 pub mod kinds;
 pub mod non_stop;
