@@ -10,3 +10,6 @@ static/
 src/lib/fixtures/*.json
 # The UI revision is rewriting every page; format the .svelte files once it lands.
 *.svelte
+test-results/
+playwright-report/
+blob-report/

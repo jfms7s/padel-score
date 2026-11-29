@@ -6,3 +6,6 @@
 /web/src/lib/wasm
 /.quality
 .worktrees/
+/web/test-results
+/web/playwright-report
+/web/blob-report
