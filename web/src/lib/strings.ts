@@ -1121,6 +1121,8 @@ export const strings = {
 		// The grid.
 		grid: 'Free times',
 		gridHint: 'Drag across the hours to add free time. Or tap one half hour, then another.',
+		earlierHours: 'Earlier hours',
+		hideEarlierHours: 'Hide earlier hours',
 		tapAnother: 'Tap another half hour to add',
 		freeAt: (when: string) => `Free at ${when}`,
 		nobodyFree: 'Nobody is free then',

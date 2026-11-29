@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { localMidnight, timeText, weekDays } from './dates';
 import {
 	dayCells,
+	EARLY_ROWS,
+	earlyHoursUsed,
+	firstShownRow,
+	scrollTargetRow,
+	shouldAutoUnfold,
 	freeAt,
 	heatMap,
 	layoutGames,
@@ -367,5 +372,66 @@ describe('steppedRow', () => {
 	it('stays put at either end of the day', () => {
 		expect(steppedRow(rows, 0, -1)).toBeNull();
 		expect(steppedRow(rows, Math.max(...rows), 1)).toBeNull();
+	});
+});
+
+describe('firstShownRow', () => {
+	it('is 18:00 (row 36) when nothing is painted', () => {
+		expect(firstShownRow([])).toBe(36);
+	});
+
+	it('rounds the earliest row down to the hour', () => {
+		expect(firstShownRow([39])).toBe(38);
+		expect(firstShownRow([18, 19, 40, 41])).toBe(18);
+	});
+});
+
+describe('earlyHoursUsed', () => {
+	it('is true for a row before 07:00', () => {
+		expect(EARLY_ROWS).toBe(14);
+		expect(earlyHoursUsed([13])).toBe(true);
+		expect(earlyHoursUsed([40, 0])).toBe(true);
+	});
+
+	it('is false from 07:00 on, and for the repeated hour of a 25-hour day', () => {
+		expect(earlyHoursUsed([14, 30])).toBe(false);
+		expect(earlyHoursUsed([48, 49])).toBe(false);
+		expect(earlyHoursUsed([])).toBe(false);
+	});
+});
+
+describe('firstShownRow rounding', () => {
+	it('rounds a half hour down to its hour', () => {
+		expect(firstShownRow([49])).toBe(48);
+		expect(firstShownRow([13])).toBe(12);
+	});
+});
+
+describe('shouldAutoUnfold', () => {
+	it('is true only when the early hours turn from unused to used', () => {
+		expect(shouldAutoUnfold(false, true)).toBe(true);
+		expect(shouldAutoUnfold(true, true)).toBe(false);
+		expect(shouldAutoUnfold(false, false)).toBe(false);
+		expect(shouldAutoUnfold(true, false)).toBe(false);
+	});
+});
+
+describe('scrollTargetRow', () => {
+	const all = Array.from({ length: 48 }, (_, i) => i);
+	it('is the opening row when it exists', () => {
+		expect(scrollTargetRow([39], all, 14)).toBe(38);
+		expect(scrollTargetRow([], all, 14)).toBe(36);
+	});
+	it('is never before the first drawn row', () => {
+		expect(scrollTargetRow([3], all, 14)).toBe(14);
+	});
+	it('falls back to the next existing row when the even row is missing', () => {
+		const odd = all.filter((r) => r !== 38);
+		expect(scrollTargetRow([39], odd, 14)).toBe(39);
+		expect(scrollTargetRow([38], odd, 14)).toBe(39);
+	});
+	it('is null when no row is at or after it', () => {
+		expect(scrollTargetRow([47], [10, 20], 14)).toBeNull();
+		expect(scrollTargetRow([], [], 14)).toBeNull();
 	});
 });
