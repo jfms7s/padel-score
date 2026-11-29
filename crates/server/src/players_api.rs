@@ -27,8 +27,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::AppState;
 use crate::accounts;
+use crate::accounts::auth::SessionUser;
 use crate::api::{ApiError, ApiJson, ApiPath, now};
-use crate::auth::SessionUser;
 use crate::linking::Link;
 use crate::players::{Player, PlayerChange};
 use crate::results::{

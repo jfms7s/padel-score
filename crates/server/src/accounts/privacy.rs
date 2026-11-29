@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::accounts_store::User;
+use crate::accounts::store::User;
 use crate::linked_history::{LinkedEntry, LinkedPlacing};
 use crate::store::{Store, StoreError};
 use crate::tokens::new_token;

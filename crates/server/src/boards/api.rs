@@ -52,8 +52,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::AppState;
 use crate::accounts;
+use crate::accounts::auth::{self, CurrentUser, OptionalUser, SessionUser};
 use crate::api::{ApiError, ApiJson, ApiPath, now};
-use crate::auth::{self, CurrentUser, OptionalUser, SessionUser};
 use crate::boards::guests::GuestJoined;
 use crate::boards::{BoardChange, BoardOut, BoardView, NewBoard};
 use crate::client_ip::{ClientIp, rate_key};

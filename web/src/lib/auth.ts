@@ -1,4 +1,4 @@
-// The account routes (crates/server/src/accounts.rs), the device approval routes (device.rs)
+// The account routes (crates/server/src/accounts/api.rs), the device approval routes (accounts/device.rs)
 // and the owned matches (owned.rs), typed, plus the small helpers their pages share.
 //
 // Every call goes through api.ts's accountRequest. `signedIn` marks the calls that need a

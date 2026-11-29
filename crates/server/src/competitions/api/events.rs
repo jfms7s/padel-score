@@ -33,8 +33,8 @@ use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 
 use crate::AppState;
 use crate::accounts;
+use crate::accounts::auth::SessionUser;
 use crate::api::{self, ApiError, ApiJson, ApiPath, internal, now};
-use crate::auth::SessionUser;
 use crate::commands::{Authority, FinalRequest, record_final_executed};
 use crate::competitions::places::Place;
 use crate::competitions::view::{

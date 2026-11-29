@@ -208,7 +208,7 @@ export type ApiErrorBody =
 	| { error: BoardErrorCode }
 	| { error: ScheduledErrorCode };
 
-// ---- accounts (crates/server/src/accounts.rs, owned.rs, device.rs) ------------------------
+// ---- accounts (crates/server/src/accounts/api.rs, owned.rs, accounts/device.rs) ------------------------
 
 /** The account routes' other error codes (401, 403, 409, 410). */
 export type AccountErrorCode =

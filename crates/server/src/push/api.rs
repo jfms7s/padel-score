@@ -20,8 +20,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::AppState;
 use crate::accounts;
+use crate::accounts::auth::SessionUser;
 use crate::api::{ApiError, ApiJson, now};
-use crate::auth::SessionUser;
 use crate::push::{self, Notice, NoticeKind, Payload, PushSubscription};
 
 pub fn routes() -> Router<AppState> {

@@ -1,7 +1,5 @@
 pub mod accounts;
-pub mod accounts_store;
 pub mod api;
-pub mod auth;
 pub mod boards;
 pub mod calendar;
 pub mod calendar_api;
@@ -12,7 +10,6 @@ pub mod commands;
 pub mod competitions;
 pub mod config;
 pub mod db;
-pub mod device;
 pub mod hub;
 pub mod ids;
 pub mod linked_history;
@@ -23,7 +20,6 @@ pub mod organised_api;
 pub mod owned;
 pub mod players;
 pub mod players_api;
-pub mod privacy;
 pub mod push;
 pub mod ratelimit;
 pub mod results;
@@ -50,6 +46,9 @@ use tokio_util::sync::CancellationToken;
 use tower_http::classify::{ServerErrorsAsFailures, SharedClassifier};
 use tower_http::trace::{MakeSpan, TraceLayer};
 
+// These keep the old crate-root paths for the integration tests and main.rs.
+pub use accounts::store as accounts_store;
+pub use accounts::{auth, device, privacy};
 pub use config::Config;
 pub use hub::Hub;
 pub use store::Store;
@@ -61,7 +60,8 @@ pub struct AppState {
     pub hub: Arc<Hub>,
     /// Cancelled when the server shuts down; every SSE stream ends on it.
     pub shutdown: CancellationToken,
-    /// Bounds concurrent argon2 work to [`auth::HASH_PERMITS`]; see [`auth::hash_password`].
+    /// Bounds concurrent argon2 work to [`accounts::auth::HASH_PERMITS`]; see
+    /// [`accounts::auth::hash_password`].
     pub password_permits: Arc<Semaphore>,
     /// The named rate limiters (`state.limits.login_ip`, ...); see [`ratelimit::Limits`].
     pub limits: Arc<ratelimit::Limits>,
@@ -92,7 +92,7 @@ impl AppState {
             store,
             hub: Arc::new(Hub::new()),
             shutdown: CancellationToken::new(),
-            password_permits: Arc::new(Semaphore::new(auth::HASH_PERMITS)),
+            password_permits: Arc::new(Semaphore::new(accounts::auth::HASH_PERMITS)),
             limits: Arc::new(ratelimit::Limits::new()),
             setup_code: Arc::new(Mutex::new(None)),
             credential_recheck: CREDENTIAL_RECHECK,
