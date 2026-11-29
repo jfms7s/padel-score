@@ -13,9 +13,12 @@ const detailsTag = (html: string): string => /<details[^>]*>/.exec(html)?.[0] ??
 describe('ShareSheet', () => {
 	it('shows the viewing link first and keeps scoring in a closed disclosure', () => {
 		const html = body('https://x/v/VIEW');
-		expect(html.indexOf('Viewing')).toBeGreaterThan(-1);
-		expect(html.indexOf('Viewing')).toBeLessThan(html.indexOf('Scoring'));
-		expect(html).toContain('https://x/v/VIEW');
+		const at = html.indexOf('<details');
+		expect(at).toBeGreaterThan(-1);
+		expect(html.slice(0, at)).toContain('https://x/v/VIEW');
+		expect(html.slice(at)).toContain('https://x/s/SCORE');
+		expect(html.slice(0, at)).not.toContain('https://x/s/SCORE');
+		expect(html).not.toContain(s.noViewing);
 		expect(html).toContain(s.scoringMore);
 		expect(detailsTag(html)).toMatch(/^<details/);
 		expect(detailsTag(html)).not.toMatch(/\bopen\b/);
@@ -25,6 +28,7 @@ describe('ShareSheet', () => {
 		const html = body(null);
 		expect(detailsTag(html)).toMatch(/\sopen(=|\s|>)/);
 		expect(html).toContain(s.noViewing);
+		expect(html.indexOf(s.noViewing)).toBeLessThan(html.indexOf('<details'));
 		expect(html).toContain('https://x/s/SCORE');
 	});
 });

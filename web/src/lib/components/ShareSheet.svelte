@@ -13,12 +13,17 @@
 
 	const s = strings.share;
 	let dialog: HTMLDialogElement | undefined = $state();
+	let details: HTMLDetailsElement | undefined = $state();
 	let copied = $state<'scoring' | 'viewing' | null>(null);
 	let copyFailed = $state(false);
 
 	$effect(() => {
 		if (!dialog) return;
-		if (open && !dialog.open) dialog.showModal();
+		if (open && !dialog.open) {
+			// The dialog stays mounted, so reset the disclosure on every open.
+			if (details) details.open = viewing === null;
+			dialog.showModal();
+		}
 		if (!open && dialog.open) dialog.close();
 	});
 
@@ -69,7 +74,7 @@
 					</figcaption>
 				</figure>
 			{/if}
-			<details open={viewing === null}>
+			<details bind:this={details} open={viewing === null}>
 				<summary>{s.scoringMore}</summary>
 				{@render figure('scoring', s.scoring, s.scoringHint, scoring)}
 			</details>
@@ -115,6 +120,8 @@
 	summary {
 		display: flex;
 		align-items: center;
+		justify-content: space-between;
+		list-style: none;
 		min-height: var(--tap);
 		padding: 0 14px;
 		border: 1px solid var(--line);
@@ -122,6 +129,21 @@
 		background: var(--glass);
 		font-weight: 650;
 		cursor: pointer;
+	}
+	summary::-webkit-details-marker {
+		display: none;
+	}
+	summary::after {
+		content: '';
+		width: 8px;
+		height: 8px;
+		border-right: 2px solid currentColor;
+		border-bottom: 2px solid currentColor;
+		transform: rotate(45deg);
+		margin-right: 4px;
+	}
+	details[open] summary::after {
+		transform: rotate(-135deg);
 	}
 	details[open] summary {
 		margin-bottom: 10px;
