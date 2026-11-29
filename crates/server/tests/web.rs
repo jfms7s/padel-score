@@ -131,7 +131,10 @@ async fn method_not_allowed_carries_the_security_headers() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::METHOD_NOT_ALLOWED);
     assert_eq!(res.headers()["x-frame-options"], "DENY");
-    assert_eq!(res.headers()["content-security-policy"], "frame-ancestors 'none'");
+    assert_eq!(
+        res.headers()["content-security-policy"],
+        "frame-ancestors 'none'"
+    );
 }
 
 #[test]
