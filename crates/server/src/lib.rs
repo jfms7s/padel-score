@@ -84,7 +84,7 @@ pub struct AppState {
     pub list_streams: Arc<owned::ListStreams>,
     /// The court phones connected to each court, for the coordinator's view.
     pub court_phones: Arc<hub::CourtPhones>,
-    /// Wakes the non-stop clock runner ([`non_stop_api::run_clock`]) after a clock change.
+    /// Wakes the non-stop clock runner ([`competitions::non_stop::runner::run_clock`]) after a clock change.
     pub clock_wake: Arc<tokio::sync::Notify>,
     /// The web push sender's transport and wake-up; tests replace it with a fake transport.
     pub push: Arc<push::Pusher>,
