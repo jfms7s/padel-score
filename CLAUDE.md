@@ -9,8 +9,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - The scoring crate must never panic (bad input returns `Err`) and must stay wasm-clean:
   it builds for `wasm32-unknown-unknown` with no extra features and uses no `std::time`, threads, `rand` or filesystem.
 - The workspace denies `unwrap_used`, `expect_used`, `panic` and `indexing_slicing` (clippy, `Cargo.toml`); tests opt out with a file-level `#![allow(...)]`.
-- Before committing: `cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked && cargo build -p padel-scoring --target wasm32-unknown-unknown --locked && cargo build -p padel-scoring-wasm --target wasm32-unknown-unknown --locked`.
+- Before committing: `cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked && cargo build -p padel-scoring --target wasm32-unknown-unknown --locked && cargo build -p padel-scoring-wasm --target wasm32-unknown-unknown --locked && cargo deny check advisories` (`cargo-deny` is a local install: `cargo install cargo-deny --locked`).
   If `web/` changed, also run in `web/`: `npm run check && npm run format:check && npm test && npm run build`.
+  If `watch/`, the web fixtures or the engine vectors changed, also run `cd watch && ./gradlew :app:testDebugUnitTest`.
 - A migration whose result depends on existing rows ships with a populated-row test in `crates/server/tests/migrations.rs` in the same pull request (built on `support::migrated_below` / `migrate_rest`): `UPDATE`, `DELETE`, `INSERT ... SELECT`, a dropped or rebuilt table, a new `UNIQUE` index, or an added column with `NOT NULL` or a `CHECK`. Only a new table, a plain index or an added nullable column with no constraint needs none. Released migrations are never edited (sqlx checks checksums).
 
 ## Commands
@@ -35,6 +36,7 @@ npx vitest --run src/lib/queue.test.ts   # one test file
 Server: `cargo run -p padel-score-server` (env: `PORT`, `DATA_DIR`/`DATABASE_URL`, `SECURE_COOKIES=false` for plain-HTTP local use, `SETUP_TOKEN`, `TRUSTED_PROXIES`, `PUBLIC_ORIGIN`, `LOG_LEVEL`; see `crates/server/src/config.rs`). It embeds `web/build/`; `build.rs` writes a placeholder page if the web app isn't built, so Rust builds and tests never need Node. Full image: see README (`docker build`).
 
 Watch (Wear OS, Kotlin, JDK 21 + Android SDK): `cd watch && ./gradlew :app:assembleDebug` (tests: `./gradlew :app:testDebugUnitTest`).
+`KeystoreTokenStoreTest` (`watch/app/src/androidTest/.../auth/`) is an instrumented test (`./gradlew :app:connectedDebugAndroidTest`, needs a device or emulator) that CI does not run; run it by hand when the watch's `auth/` token storage changes.
 
 ## Architecture
 
@@ -42,7 +44,17 @@ One scoring engine, four consumers:
 
 - **`crates/scoring` (`padel-scoring`)** — pure rules engine. `replay(format, start, events)` folds an event log (`Point`, `TimeUp`) through `MatchState` into a `Score`. There is no undo event: callers undo by dropping the event from the log and replaying. Also validates/expands typed final scores (`events_for_final`).
 - **`crates/scoring-wasm`** — `wasm-bindgen` JSON-in/JSON-out wrapper (`replay`, `validate_final`) used by the browser to score offline (`web/src/lib/engine.ts`). The wasm-bindgen crate version is pinned with `=` and must match the CLI.
-- **`crates/server` (`padel-score-server`)** — axum + SQLite (sqlx, migrations in `crates/server/migrations/`, runtime queries, no offline `.sqlx` data). The match is stored as an event log; every view is a fresh `replay`. `commands.rs` owns the command semantics (live points, offline batches against a base revision, undo, replace, typed-final locking, `client_id` idempotency where a resend returns the saved response byte-for-byte). `hub.rs` fans changes out to SSE streams per match, per owner and per event. `competitions/` holds tournaments (brackets) and non-stop/americano formats; `accounts*`, `auth`, `device`, `linking`, `players`, `privacy` cover accounts, watch device sign-in and player linking. `*_api.rs` are the HTTP layers over these.
+- **`crates/server` (`padel-score-server`)** — axum + SQLite (sqlx, migrations in `crates/server/migrations/`, runtime queries, no offline `.sqlx` data). The match is stored as an event log; every view is a fresh `replay`. `commands.rs` owns the command semantics (live points, offline batches against a base revision, undo, replace, typed-final locking, `client_id` idempotency where a resend returns the saved response byte-for-byte). `hub.rs` fans changes out to SSE streams per match, per owner and per event.
+  - Matches: `store`, `commands`, `api`, `owned`, `results`, `hub`, `court_api` (court phone and event spectator routes).
+  - Accounts: `accounts`, `accounts_store`, `auth`, `device`, `privacy`, `tokens` (which secrets are hashed).
+  - Players: `players`, `players_api`, `linking`, `linking_api`, `claims`, `linked_history`.
+  - Competitions: `competitions/` (tournament, non-stop, sign-ups, courts), `events_api`, `tournament_api`, `non_stop_api`, `signups_api`.
+  - Boards: `boards/`, `boards_api`.
+  - Scheduling: `scheduled` (and `scheduled/`), `scheduled_api`, `starting`, `calendar`, `calendar_api`, `organised`, `organised_api`.
+  - Push and timed jobs: `push`, `push_api`, `tick` (the minute tick).
+  - Operations: `retention`, `ratelimit`, `client_ip`, `config`, `db`, `web`.
+
+  `*_api.rs` files are the HTTP layers. `api.rs` holds the match routes and `api::routes()` merges every other module's routes, which `lib.rs`'s `router` then mounts beside its own `/api/health` and `/api` not-found routes. `accounts.rs`, `owned.rs` and `device.rs` hold their own routes. Moving them is a later refactor.
 - **`web/`** — SvelteKit with `adapter-static` (pure SPA, `fallback: index.html`), Svelte 5 runes. `src/lib/` holds the logic with colocated tests; `queue.ts` is the offline tap queue that batches to the server on reconnect and surfaces conflicts instead of merging. `*.svelte.test.ts` run in a browser-like vitest project, other tests in node.
 - **`watch/`** — Wear OS app with its own Kotlin port of the engine for local matches.
 
@@ -50,7 +62,7 @@ One scoring engine, four consumers:
 
 Wire formats are pinned by committed fixtures shared across languages, so changing a serialized type usually means regenerating fixtures and fixing the other side:
 
-- `crates/scoring/tests/fixtures/engine-vectors.json` — engine outputs the watch's Kotlin engine must reproduce. Regenerate: `UPDATE_ENGINE_VECTORS=1 cargo test -p padel-scoring --test engine_vectors`.
+- `crates/scoring/tests/fixtures/engine-vectors.json` — engine outputs the watch's Kotlin engine must reproduce. Regenerate: `UPDATE_ENGINE_VECTORS=1 cargo test -p padel-scoring --test engine_vectors`. A rule change in `crates/scoring` ships with a new vector case in the same PR; the vector test only catches changed outputs of existing cases.
 - `web/src/lib/fixtures/*` — every file here is generated by a test (apart from the TS helpers `load.ts` and `queue-harness.ts`); the web checks them against strict TS guards (`fixtures.test.ts`, `guards.ts`) and the watch's tests read the folder too. Server tests write them under `UPDATE_FIXTURES=1` and compare them byte for byte otherwise, through `crates/server/tests/support/fixtures.rs` (ids, tokens and HTTP-clock times become stable placeholders; key order is the server's own). Generators: `tests/fixtures_views.rs` (`view-*`), `fixtures_commands.rs` (match and command responses: `create-*`, `commands-*`, `replace-200`, `not-found-404`, `stream-state.txt`), `fixtures_accounts.rs` (setup, login, `me-*`, invites, admin, reset), `fixtures_device.rs` (device family and the watch's `device-start`/`device-token-*`), `fixtures_me_matches.rs` (the watch's `me-matches.json`, `me-match*-stream.txt`), `fixtures_owned.rs` (`my-matches`, `players-list`, `player-page`, `history-page`) and `tournament.rs` (`tournament-labels.json`), all in `crates/server/`, plus `crates/scoring-wasm/tests/fixtures.rs` (the four `replay-*.json`). Regenerate all: `UPDATE_FIXTURES=1 cargo test -p padel-score-server -p padel-scoring-wasm --locked`, then read the diff. A new fixture needs a generator listed in `crates/server/tests/fixtures_index.rs`, or its guard test fails.
 
 ## CI and releases

@@ -12,7 +12,7 @@ cargo build -p padel-scoring --target wasm32-unknown-unknown
 
 ## Run locally
 
-The image holds the server with the web app embedded in it. The SQLite database lives in `/data`.
+The image holds the server with the web app embedded in it. The SQLite database lives in `/data`. A backup of `/data` holds the push signing key, the browsers' push subscriptions, the password hashes and every match, court, event, board, sign-up and profile link token, so store backups as secrets.
 
 ```sh
 docker build --build-arg APP_VERSION=v0.0.0-dev -t padel-score:dev .
@@ -25,13 +25,13 @@ Then open <http://localhost:8080>. With `podman build`, add `--format docker`, o
 
 Starting a match needs an account, as do invites, the admin pages and watch sign-in. Scoring and watching a match by its link need none.
 
-**First run.** While there are no users, the server logs a one-time setup code (a new one on each restart until the first admin exists). Find it, then open `/setup`:
+**First run.** Set `SETUP_TOKEN` and use that value as the setup code at `/setup`. The setup creates the first admin.
+
+Without `SETUP_TOKEN`, while there are no users, the server logs a one-time setup code instead (a new one on each restart until the first admin exists). Find it, then open `/setup`:
 
 ```sh
 kubectl logs -n padel-score deploy/padel-score-padel-score-server | grep "setup code"
 ```
-
-Or set `SETUP_TOKEN` and use that value as the setup code. The setup creates the first admin.
 
 **Invites.** There is no public sign-up. Any signed-in user creates an invite on `/account` and sends the link (`/invite#<code>`) to the person. The code is in the URL fragment and then in request bodies, never in a URL path, so it never reaches a server log. Invites expire and can be revoked.
 
@@ -68,6 +68,12 @@ Environment variables:
 | `TRUSTED_PROXIES` | empty | Comma-separated CIDRs or IPs of reverse proxies whose `X-Forwarded-For` is believed. Empty: the TCP peer is the client, which behind a proxy puts every user in one rate-limit bucket. A bad entry stops startup. |
 | `PUBLIC_ORIGIN` | unset | The public URL, e.g. `https://padel.example.com`, no trailing slash. The CSRF check compares a request's `Origin` with it. Unset: it compares the `Origin` host with `Host`. Also the contact web push sends to push services (VAPID `sub`); unset, a placeholder `mailto:push@localhost` is used, which Apple's push service may reject, so set it if you use web push. The server logs a warning at startup when it is unset. |
 | `SETUP_TOKEN` | unset | The setup code for the first admin. Unset: a random one-time code is logged. |
+
+## Behind a reverse proxy
+
+Match, court, event, board, sign-up and profile links carry their token in the URL path, so a reverse proxy's access log records them. Mask or drop the path in the access log for these API prefixes: `/api/score/`, `/api/view/`, `/api/court/`, `/api/event-view/`, `/api/join/`, `/api/partner/`, `/api/boards/` and `/api/profiles/`. Do the same for the pages `/s/`, `/v/`, `/c/`, `/cv/`, `/e/`, `/j/` (whose `?partner=` query also carries a partner token), `/b/` and `/p/`. `/api/device/` carries the watch's short-lived sign-in code in its path. A signed-out visitor sent to sign in from a board or sign-up link lands on `/login?next=…`, whose query holds that page's path and query, token included, so mask the `next` query of `/login` too.
+
+The app's own request log records only the route template (e.g. `/api/score/{token}`), never the token. Invite and reset codes travel in the URL fragment and request bodies, so they are not affected.
 
 ## Push notifications
 

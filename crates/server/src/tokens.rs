@@ -1,5 +1,16 @@
 //! Secrets: match access tokens and account codes are 32 random bytes, base64url without padding
-//! (43 chars). Account secrets are stored only as their SHA-256 ([`hash_token`]).
+//! (43 chars).
+//!
+//! Account secrets are handed out once and stored only as their SHA-256 ([`hash_token`]): session
+//! tokens, invite codes, password reset codes, device codes and device tokens (`accounts_store.rs`),
+//! player link codes (`linking.rs`, `link_codes.code_hash`) and board guest keys
+//! (`boards/guests.rs`, `board_guest_keys.key_hash`).
+//!
+//! These are stored as they are, on purpose: match scorer and spectator tokens, event spectator
+//! tokens, court scorer and spectator tokens, board tokens, scheduled-match and event join tokens,
+//! sign-up partner tokens and public profile tokens. The owner's pages show the link and its QR
+//! code again, so the server must read the token back. A copy of the database therefore gives
+//! access to every one of these links, court phones' scoring links included.
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
