@@ -17,6 +17,7 @@ pub mod db;
 pub mod device;
 pub mod events_api;
 pub mod hub;
+pub mod ids;
 pub mod linked_history;
 pub mod linking;
 pub mod linking_api;
