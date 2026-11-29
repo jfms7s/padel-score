@@ -241,9 +241,9 @@
 		<div class="col">
 		{#if later.on}<PlayLaterFields bind:draft={later} />{/if}
 
-		<div class="field" role="group" aria-labelledby="l-teams" aria-describedby={later.on ? 'h-open' : undefined}>
+		<div class="field" role="group" aria-labelledby="l-teams" aria-describedby={later.on ? 'h-open' : 'h-typed'}>
 			<span class="label" id="l-teams">{t.teams}</span>
-			{#if later.on}<p class="hint top" id="h-open">{t.openSlots}</p>{/if}
+			{#if later.on}<p class="hint top" id="h-open">{t.openSlots}</p>{:else}<p class="hint top" id="h-typed">{t.typedNames}</p>{/if}
 			<div class="teams">
 				{#each TEAMS as team (team)}
 					<div class="team-in {team}">

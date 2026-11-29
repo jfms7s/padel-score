@@ -52,6 +52,8 @@ export const strings = {
 		decidingOptions: { full_set: 'Full set', super_tie_break: 'Super tie-break' },
 		decidingHint: 'Only for best of 3',
 		teams: 'Teams',
+		typedNames:
+			"Typed names aren't saved as players. Pick a player, or choose “Add ‘…’ to my players”, to count the match in their results.",
 		teamPlayer: (team: 'A' | 'B', n: number) => `Team ${team} player ${n}`,
 		player: (n: number) => `Player ${n}`,
 		start: 'Start match',
