@@ -1,13 +1,14 @@
-import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 
 // The smoke test drives the built app through the real server binary (build web/ and
-// `cargo build -p padel-score-server` first). The server's database lives in a fresh temp
-// directory, so nothing is written outside os.tmpdir(); global-teardown.ts removes it.
-// The config is loaded again in every worker; they inherit the variable instead of making another.
-const dataDir = (process.env.PADEL_E2E_DATA_DIR ??= fs.mkdtempSync(path.join(os.tmpdir(), 'padel-e2e-')));
+// `cargo build -p padel-score-server` first). The server's database lives in a fresh directory
+// under os.tmpdir() (the server creates it), so nothing is written elsewhere; global-teardown.ts
+// removes it. The config is loaded again by workers and by tools such as knip, so it only picks
+// a name here and creates nothing; workers inherit the variable instead of picking another.
+const dataDir = (process.env.PADEL_E2E_DATA_DIR ??= path.join(os.tmpdir(), `padel-e2e-${randomUUID()}`));
 
 const origin = 'http://127.0.0.1:8099';
 
