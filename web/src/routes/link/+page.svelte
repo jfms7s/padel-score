@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import BackLink from '#lib/components/BackLink.svelte';
 	import { ApiError } from '#lib/api.ts';
 	import {
 		approveDevice,
@@ -78,6 +79,7 @@
 </script>
 
 <main class="acct">
+	<BackLink />
 	<h1>{l.title}</h1>
 	{#if !ready}
 		{#if failure}<p class="error" role="alert">{failure}</p>{:else}<p class="hint">{t.loading}</p>{/if}

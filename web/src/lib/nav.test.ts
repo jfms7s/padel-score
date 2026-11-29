@@ -20,8 +20,8 @@ describe('navItems', () => {
 	it('marks Organise on the event desk and the event form', () => {
 		for (const p of ['/events', '/events/abc', '/organise', '/new/event']) expect(current(p)).toEqual(['organise']);
 	});
-	it('marks Results on history, profile and results', () => {
-		for (const p of ['/history', '/profile', '/results']) expect(current(p)).toEqual(['results']);
+	it('marks Results on results', () => {
+		for (const p of ['/results', '/results/x']) expect(current(p)).toEqual(['results']);
 	});
 	it('marks People on a player', () => expect(current('/players/p1')).toEqual(['people']));
 	it('never marks New', () => {
@@ -58,6 +58,7 @@ describe('parentOf', () => {
 		expect(parentOf('/new/event')).toEqual({ href: '/organise', label: 'Organise' });
 		expect(parentOf('/players/p1')).toEqual({ href: '/players', label: 'People' });
 		expect(parentOf('/account')).toEqual({ href: '/', label: 'Home' });
+		expect(parentOf('/link')).toEqual({ href: '/account', label: 'Account' });
 		expect(parentOf('/admin')).toEqual({ href: '/account', label: 'Account' });
 		expect(parentOf('/new')).toEqual({ href: '/', label: 'Home' });
 		for (const p of ['/new/match', '/new/later', '/new/board'])

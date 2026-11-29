@@ -241,9 +241,9 @@
 		<div class="col">
 		{#if later.on}<PlayLaterFields bind:draft={later} />{/if}
 
-		<div class="field" role="group" aria-labelledby="l-teams" aria-describedby={later.on ? 'h-open' : undefined}>
+		<div class="field" role="group" aria-labelledby="l-teams" aria-describedby={later.on ? 'h-open' : 'h-typed'}>
 			<span class="label" id="l-teams">{t.teams}</span>
-			{#if later.on}<p class="hint top" id="h-open">{t.openSlots}</p>{/if}
+			{#if later.on}<p class="hint top" id="h-open">{t.openSlots}</p>{:else}<p class="hint top" id="h-typed">{t.typedNames}</p>{/if}
 			<div class="teams">
 				{#each TEAMS as team (team)}
 					<div class="team-in {team}">
@@ -289,7 +289,10 @@
 			</div>
 		{/if}
 
-		<button class="primary" type="submit" disabled={busy || (later.on && players === null)}>{busy ? (later.on ? t.saving : t.starting) : later.on ? t.saveMatch : t.start}</button>
+		<!-- Sticky: on a phone the form is taller than the screen, and Start would sit under the tab bar. -->
+		<div class="start">
+			<button class="primary" type="submit" disabled={busy || (later.on && players === null)}>{busy ? (later.on ? t.saving : t.starting) : later.on ? t.saveMatch : t.start}</button>
+		</div>
 		</div>
 		</div>
 	</form>
@@ -407,7 +410,22 @@
 		font-size: 17px;
 		font-weight: 650;
 		padding: 14px;
-		margin-top: 8px;
+	}
+	.start {
+		position: sticky;
+		bottom: 0;
+		z-index: 1;
+		display: flex;
+		flex-direction: column;
+		padding: 8px 0;
+		background: var(--page);
+	}
+	/* Clear of the tab bar (60px plus the safe area), which the layout shows only signed in and
+	   below 700px; .has-nav is the layout's marker for it. */
+	@media (max-width: 699.98px) {
+		:global(.has-nav) .start {
+			bottom: calc(60px + env(safe-area-inset-bottom));
+		}
 	}
 	.primary:disabled {
 		opacity: 0.6;

@@ -307,6 +307,8 @@
 				{#if signedIn && cal}<OpenToJoin open={cal.open} />{/if}
 			</div>
 		</div>
+	{:else if $session.status === 'loading'}
+		<p class="hint">{strings.auth.loading}</p>
 	{/if}
 </main>
 

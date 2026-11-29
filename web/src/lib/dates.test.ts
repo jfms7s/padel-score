@@ -38,11 +38,16 @@ describe('dates', () => {
 		expect(timeRange(WED_2000, WED_2000 + 5400, 'UTC')).toBe('20:00–21:30');
 	});
 
-	it('dateText keeps the device format and honours a zone', () => {
-		expect(dateText(WED_2000, 'UTC')).toBe(
-			new Date(WED_2000 * 1000).toLocaleDateString(undefined, { timeZone: 'UTC' })
-		);
-		expect(dateText(WED_2000)).toBe(new Date(WED_2000 * 1000).toLocaleDateString());
+	it('dateText is day, short month and year in en-GB, whatever the device locale', () => {
+		expect(dateText(WED_2000, 'UTC')).toBe('4 Nov 2026');
+		expect(dateText(WED_2000)).toMatch(/^\d{1,2} [A-Z][a-z]{2,3} \d{4}$/);
+	});
+
+	it('dateText moves the day with the zone', () => {
+		const lateUtc = Date.UTC(2026, 10, 4, 22, 0) / 1000;
+		expect(dateText(lateUtc, 'UTC')).toBe('4 Nov 2026');
+		expect(dateText(lateUtc, 'Pacific/Auckland')).toBe('5 Nov 2026');
+		expect(dateText(Date.UTC(2026, 10, 4, 2, 0) / 1000, 'America/Los_Angeles')).toBe('3 Nov 2026');
 	});
 
 	it('monthYear is a short month and the year', () => {

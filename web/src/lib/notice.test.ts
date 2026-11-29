@@ -76,10 +76,10 @@ describe('noticeText for the board kinds', () => {
 	});
 
 	it('says a board was deleted', () => {
-		const n = noticeText({ kind: 'board_deleted', ...game, url: '/calendar' }, utc);
+		const n = noticeText({ kind: 'board_deleted', ...game, url: '/' }, utc);
 		expect(n.title).toBe('Board deleted');
 		expect(n.body).toBe('Wed 4 · 20:00–21:30 · Thursday padel');
-		expect(n.url).toBe('/calendar');
+		expect(n.url).toBe('/');
 	});
 
 	it('prints the time in the zone and locale it is given', () => {
