@@ -585,6 +585,9 @@
 		user-select: none;
 		-webkit-user-select: none;
 		overscroll-behavior: contain;
+		/* The grid keeps its own place when the early hours unfold (see applyUnfold); browser scroll
+		   anchoring would move it a second time. */
+		overflow-anchor: none;
 	}
 	/* A grid, so the sticky "Earlier hours" button's area is as wide as the scrolling grid. */
 	.scroller:not(.cols) {
