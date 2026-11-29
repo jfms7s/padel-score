@@ -56,34 +56,51 @@ impl std::fmt::Display for ConfigError {
     }
 }
 
-/// Whether `origin` (trailing slashes already trimmed) is `http://` or `https://` followed by a
-/// host and an optional `:port`, with no userinfo, path, query or fragment.
+/// Whether `origin` (trailing slashes already trimmed) is `http://` or `https://` (any case)
+/// followed by a host and an optional `:port`, with no userinfo, path, query or fragment. An
+/// IPv6 host must be bracketed (`[::1]`); a port is one to five ASCII digits that fit a `u16`.
 fn valid_origin(origin: &str) -> bool {
-    let Some(authority) = origin
-        .strip_prefix("https://")
-        .or_else(|| origin.strip_prefix("http://"))
-    else {
+    let Some((scheme, authority)) = origin.split_once("://") else {
         return false;
     };
-    if authority.is_empty()
-        || authority
-            .chars()
-            .any(|c| c.is_whitespace() || matches!(c, '/' | '?' | '#' | '@'))
+    if !(scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http")) {
+        return false;
+    }
+    if authority
+        .chars()
+        .any(|c| c.is_whitespace() || matches!(c, '/' | '?' | '#' | '@' | '\\'))
     {
         return false;
     }
-    // For `[ipv6]:port` only the part after the closing bracket can hold a port.
-    let after_host = authority.rfind(']').map_or(0, |i| i + 1);
-    let Some(colon) = authority
-        .get(after_host..)
-        .and_then(|rest| rest.rfind(':'))
-        .map(|i| i + after_host)
-    else {
-        return true;
+    let (host, port) = if let Some(rest) = authority.strip_prefix('[') {
+        // A bracketed IPv6 host, then nothing or `:port`.
+        let Some((inside, after)) = rest.split_once(']') else {
+            return false;
+        };
+        let port = match after {
+            "" => None,
+            _ => match after.strip_prefix(':') {
+                Some(port) => Some(port),
+                None => return false,
+            },
+        };
+        (inside, port)
+    } else {
+        let (host, port) = match authority.split_once(':') {
+            Some((host, port)) => (host, Some(port)),
+            None => (authority, None),
+        };
+        if host.contains(['[', ']']) {
+            return false;
+        }
+        (host, port)
     };
-    let host = authority.get(..colon).unwrap_or_default();
-    let port = authority.get(colon + 1..).unwrap_or_default();
-    !host.is_empty() && port.parse::<u16>().is_ok()
+    if host.is_empty() || host.contains('[') {
+        return false;
+    }
+    port.is_none_or(|p| {
+        !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u16>().is_ok()
+    })
 }
 
 impl std::error::Error for ConfigError {}
@@ -329,6 +346,9 @@ mod tests {
             ("http://localhost:8080", "http://localhost:8080"),
             ("http://[::1]:8080", "http://[::1]:8080"),
             ("https://padel.example.com//", "https://padel.example.com"),
+            ("HTTPS://Padel.Example.com", "HTTPS://Padel.Example.com"),
+            ("Http://localhost", "Http://localhost"),
+            ("http://[::1]", "http://[::1]"),
         ] {
             let c = try_config(&[("PUBLIC_ORIGIN", raw)]).unwrap();
             assert_eq!(c.public_origin.as_deref(), Some(want), "{raw:?}");
@@ -345,6 +365,15 @@ mod tests {
             "https://:8080",
             "ftp://x.test",
             "https://x .test",
+            "http://[::1",
+            "http://::1",
+            "https://[::1]x",
+            "https://a]b",
+            "https://[]",
+            "https://x:1:2",
+            "https://x:+80",
+            "https://x:",
+            "https://x\\y",
         ] {
             assert_eq!(
                 try_config(&[("PUBLIC_ORIGIN", bad)]).unwrap_err(),
