@@ -1,4 +1,4 @@
 {
-	"entry": ["src/routes/**/+*.{ts,svelte}", "src/service-worker/index.ts", "src/app.html"],
+	"entry": ["src/routes/**/+*.{ts,svelte}", "src/service-worker/index.ts", "src/app.html", "e2e/**/*.ts"],
 	"ignoreUnresolved": ["^\\$app/"]
 }

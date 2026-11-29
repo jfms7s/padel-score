@@ -33,6 +33,8 @@ cd web && npm ci && npm run dev     # proxies /api to the server on :8080
 npx vitest --run src/lib/queue.test.ts   # one test file
 ```
 
+Browser smoke test (`web/e2e/`, Playwright, drives the real server binary on :8099): after `bash scripts/build-wasm.sh`, run `npm run build` in `web/`, then `cargo build -p padel-score-server`, then in `web/` `npx playwright install chromium && npm run e2e`.
+
 Server: `cargo run -p padel-score-server` (env: `PORT`, `DATA_DIR`/`DATABASE_URL`, `SECURE_COOKIES=false` for plain-HTTP local use, `SETUP_TOKEN`, `TRUSTED_PROXIES`, `PUBLIC_ORIGIN`, `LOG_LEVEL`; see `crates/server/src/config.rs`). It embeds `web/build/`; `build.rs` writes a placeholder page if the web app isn't built, so Rust builds and tests never need Node. Full image: see README (`docker build`).
 
 Watch (Wear OS, Kotlin, JDK 21 + Android SDK): `cd watch && ./gradlew :app:assembleDebug` (tests: `./gradlew :app:testDebugUnitTest`).

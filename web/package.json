@@ -13,9 +13,11 @@
 		"format": "prettier --write .",
 		"format:check": "prettier --check .",
 		"test": "vitest --run",
-		"test:watch": "vitest"
+		"test:watch": "vitest",
+		"e2e": "playwright test"
 	},
 	"devDependencies": {
+		"@playwright/test": "1.65.1",
 		"@sveltejs/adapter-static": "^4.0.1",
 		"@sveltejs/kit": "^3.4.1",
 		"@sveltejs/vite-plugin-svelte": "^7.2.0",
