@@ -21,8 +21,8 @@ use serde::Deserialize;
 
 use crate::AppState;
 use crate::accounts;
+use crate::accounts::auth::SessionUser;
 use crate::api::{ApiError, ApiJson, ApiPath, now};
-use crate::auth::SessionUser;
 use crate::competitions::tournament::store::Choice;
 use crate::competitions::view::{EventDetail, event_detail};
 

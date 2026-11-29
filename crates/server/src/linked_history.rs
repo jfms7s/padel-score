@@ -3,7 +3,7 @@
 //! unlink drops the entry from the next read. An automatic link (`players.link_auto = 1`) is left
 //! out until the person approves it, so a match or placing on such an entry stays out of their
 //! combined record, history and placings. Who may see which entry is decided by
-//! [`crate::privacy`], never here.
+//! [`crate::accounts::privacy`], never here.
 
 use padel_scoring::Team;
 use serde::Serialize;
@@ -36,7 +36,7 @@ pub struct LinkedEntry {
     /// its kind.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub event: Option<LinkedEvent>,
-    /// The match's coordinator, read by [`crate::privacy::redact`]; never served.
+    /// The match's coordinator, read by [`crate::accounts::privacy::redact`]; never served.
     #[serde(skip)]
     pub owner_user_id: String,
 }
@@ -78,7 +78,7 @@ impl LinkedEvent {
 }
 
 /// A placing in a combined history: phase 5's `Placing`, with the event's name only for a
-/// viewer allowed to see it ([`crate::privacy::redact_placing`] clears it).
+/// viewer allowed to see it ([`crate::accounts::privacy::redact_placing`] clears it).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LinkedPlacing {
     pub event_id: String,
@@ -89,7 +89,7 @@ pub struct LinkedPlacing {
     pub place_to: i64,
     pub field_size: i64,
     pub finished_at: i64,
-    /// The event's coordinator, read by [`crate::privacy::redact_placing`]; never served.
+    /// The event's coordinator, read by [`crate::accounts::privacy::redact_placing`]; never served.
     #[serde(skip)]
     pub owner_user_id: String,
 }

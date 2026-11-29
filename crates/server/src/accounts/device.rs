@@ -41,12 +41,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::AppState;
+use crate::accounts::auth::SessionUser;
 use crate::accounts::secret_headers;
-use crate::accounts_store::{
+use crate::accounts::store::{
     DEVICE_CODE_TTL_SECS, DEVICE_POLL_INTERVAL_SECS, DeviceToken, PollOutcome,
 };
 use crate::api::{ApiError, ApiJson, ApiPath, now};
-use crate::auth::SessionUser;
 use crate::client_ip::{ClientIp, rate_key};
 use crate::store::StoreError;
 

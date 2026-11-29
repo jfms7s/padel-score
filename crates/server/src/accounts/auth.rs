@@ -26,7 +26,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, Uri, header};
 use tokio::sync::Semaphore;
 
 use crate::AppState;
-use crate::accounts_store::{DEVICE_TOKEN_PREFIX, SESSION_TTL_SECS, User};
+use crate::accounts::store::{DEVICE_TOKEN_PREFIX, SESSION_TTL_SECS, User};
 use crate::api::{ApiError, internal, now};
 use crate::config::Config;
 use crate::tokens::new_token;

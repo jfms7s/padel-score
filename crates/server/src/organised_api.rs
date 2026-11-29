@@ -9,8 +9,8 @@ use axum::routing::get;
 
 use crate::AppState;
 use crate::accounts;
+use crate::accounts::auth::SessionUser;
 use crate::api::{ApiError, now};
-use crate::auth::SessionUser;
 use crate::organised::Organised;
 
 pub fn routes() -> Router<AppState> {

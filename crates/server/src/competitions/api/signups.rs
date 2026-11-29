@@ -30,8 +30,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::AppState;
 use crate::accounts;
+use crate::accounts::auth::{OptionalUser, SessionUser};
 use crate::api::{ApiError, ApiJson, ApiPath, now};
-use crate::auth::{OptionalUser, SessionUser};
 use crate::competitions::signups::{
     EventJoinInfo, JoinAs, MyEntry, PartnerInvite, SignupList, TakeReport,
 };

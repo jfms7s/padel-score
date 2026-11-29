@@ -20,7 +20,7 @@
 //! an API path, so it cannot reach a log, a proxy's access log or a cache key.
 //!
 //! - `POST /api/invites` (session only) is 201 `{id, url: "/invite#<code>", expires_at}`; past
-//!   [`crate::accounts_store::MAX_ACTIVE_INVITES`] active ones it is 409 `too_many_invites`.
+//!   [`crate::accounts::store::MAX_ACTIVE_INVITES`] active ones it is 409 `too_many_invites`.
 //! - `GET /api/invites` (session only) lists the caller's invites,
 //!   `[{id, created_at, expires_at, status, used_by_name?}]`, never their codes.
 //! - `DELETE /api/invites/{id}` (session only) revokes one of the caller's own: 204. Anyone
@@ -65,14 +65,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::AppState;
-use crate::accounts_store::{
-    InviteStatus, NewUser, RESET_TTL_SECS, User, UserListing, normalize_email,
-};
-use crate::api::{ApiError, ApiJson, now};
-use crate::auth::{
+use crate::accounts::auth::{
     AdminUser, CurrentUser, SessionUser, check_csrf, check_password, clear_session_cookie,
     hash_password, session_cookie, session_token, verify_dummy, verify_password,
 };
+use crate::accounts::store::{
+    InviteStatus, NewUser, RESET_TTL_SECS, User, UserListing, normalize_email,
+};
+use crate::api::{ApiError, ApiJson, now};
 use crate::client_ip::{ClientIp, rate_key};
 use crate::store::StoreError;
 use crate::tokens::{hash_token, new_user_code};

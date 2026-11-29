@@ -37,7 +37,7 @@ use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::AppState;
-use crate::auth::CurrentUser;
+use crate::accounts::auth::CurrentUser;
 use crate::commands::{
     Authority, CommandOutcome, CommandRequest, Executed, FinalRequest, MatchView, ReplaceRequest,
     apply_command_executed, delete_unfinished, record_final_executed, replace_from_executed,
@@ -71,11 +71,11 @@ pub fn routes() -> Router<AppState> {
         .route("/api/score/{token}/start", put(start))
         .route("/api/score/{token}/stream", get(score_stream))
         .route("/api/view/{token}/stream", get(view_stream))
-        .merge(crate::accounts::routes())
+        .merge(crate::accounts::api::routes())
         .merge(crate::owned::routes())
         .merge(crate::players_api::routes())
         .merge(crate::linking_api::routes())
-        .merge(crate::device::routes())
+        .merge(crate::accounts::device::routes())
         .merge(crate::competitions::api::routes())
         .merge(crate::push::api::routes())
         .merge(crate::boards::api::routes())

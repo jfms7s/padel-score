@@ -17,8 +17,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::AppState;
 use crate::accounts;
+use crate::accounts::auth::SessionUser;
 use crate::api::{ApiError, ApiJson, ApiPath};
-use crate::auth::SessionUser;
 use crate::competitions::non_stop::clock::ClockAction;
 use crate::competitions::view::{EventDetail, event_detail};
 

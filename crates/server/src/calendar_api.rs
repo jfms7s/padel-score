@@ -14,8 +14,8 @@ use serde::Deserialize;
 
 use crate::AppState;
 use crate::accounts;
+use crate::accounts::auth::SessionUser;
 use crate::api::{ApiError, now};
-use crate::auth::SessionUser;
 use crate::calendar::Calendar;
 
 /// How far back `from` may reach.
