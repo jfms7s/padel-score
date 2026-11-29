@@ -22,6 +22,15 @@ pub type Tx<'a> = sqlx::Transaction<'a, sqlx::Sqlite>;
 pub(crate) const MAX_NAME_CHARS: usize = 40;
 pub(crate) const MAX_PLACE_CHARS: usize = 80;
 
+/// Short text: trimmed, and `error` if it is blank or over `max` chars (not bytes).
+pub(crate) fn clean_text(raw: &str, max: usize, error: StoreError) -> Result<String, StoreError> {
+    let text = raw.trim();
+    if text.is_empty() || text.chars().count() > max {
+        return Err(error);
+    }
+    Ok(text.to_owned())
+}
+
 /// A place: trimmed, blank meaning none, at most [`MAX_PLACE_CHARS`] chars.
 pub(crate) fn normalize_place(raw: Option<&str>) -> Result<Option<String>, StoreError> {
     let place = raw.map_or("", str::trim);
@@ -654,5 +663,22 @@ impl Store {
     ) -> Result<Option<StoredResult>, StoreError> {
         let mut conn = self.pool.acquire().await?;
         find_result_in(&mut conn, match_id, client_id).await
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
+mod clean_text_tests {
+    use super::*;
+
+    #[test]
+    fn trims_and_bounds_by_chars() {
+        let err = || StoreError::InvalidField("x");
+        assert_eq!(clean_text("  ab  ", 3, err()).unwrap(), "ab");
+        assert!(clean_text("   ", 3, err()).is_err());
+        assert_eq!(clean_text("abc", 3, err()).unwrap(), "abc");
+        assert!(clean_text("abcd", 3, err()).is_err());
+        assert_eq!(clean_text("ééé", 3, err()).unwrap(), "ééé");
+        assert!(clean_text("éééé", 3, err()).is_err());
     }
 }

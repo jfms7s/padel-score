@@ -7,7 +7,7 @@ use sqlx::{Row, SqliteConnection};
 
 use padel_scoring::Team;
 
-use crate::store::{MAX_NAME_CHARS, Store, StoreError, Teams, Tx};
+use crate::store::{MAX_NAME_CHARS, Store, StoreError, Teams, Tx, clean_text};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Player {
@@ -109,11 +109,7 @@ pub async fn insert_match_players_in(
 
 /// Trim a player name; blank or over 40 chars (not bytes) is `InvalidPlayerName`.
 pub fn normalize_name(raw: &str) -> Result<String, StoreError> {
-    let name = raw.trim();
-    if name.is_empty() || name.chars().count() > MAX_NAME_CHARS {
-        return Err(StoreError::InvalidPlayerName);
-    }
-    Ok(name.to_owned())
+    clean_text(raw, MAX_NAME_CHARS, StoreError::InvalidPlayerName)
 }
 
 /// The uniqueness key of a name: trimmed and Unicode-lowercased.

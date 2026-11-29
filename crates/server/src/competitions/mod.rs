@@ -21,7 +21,9 @@ use sqlx::{Row, SqliteConnection};
 
 use crate::players::player_in;
 use crate::push::{Notice, NoticeKind, Payload, queue_in};
-use crate::store::{MAX_NAME_CHARS, Store, StoreError, StoredMatch, Tx, decode, encode};
+use crate::store::{
+    MAX_NAME_CHARS, Store, StoreError, StoredMatch, Tx, clean_text, decode, encode,
+};
 use crate::tokens::new_token;
 use schedule::{Schedule, ScheduleInput, Signups, normalize_schedule};
 
@@ -161,11 +163,7 @@ pub struct TeamChange {
 
 /// Trim a name; blank or over 40 chars (not bytes) is `InvalidField(field)`.
 fn clean_name(raw: &str, field: &'static str) -> Result<String, StoreError> {
-    let name = raw.trim();
-    if name.is_empty() || name.chars().count() > MAX_NAME_CHARS {
-        return Err(StoreError::InvalidField(field));
-    }
-    Ok(name.to_owned())
+    clean_text(raw, MAX_NAME_CHARS, StoreError::InvalidField(field))
 }
 
 /// A tournament is played in sets, a non-stop session on the clock.
