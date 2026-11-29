@@ -503,11 +503,11 @@ export const strings = {
 		finalViewLabel: (a: string, b: string) => `Final view of ${a} v ${b}`,
 		outcome: { win: 'Won', loss: 'Lost', draw: 'Drawn' },
 		record: 'Record',
-		/** The record's three numbers: the short label shown, and the word read out. */
+		/** The record's three numbers, each labelled with a word. */
 		recordParts: [
-			{ key: 'wins', short: 'W', long: 'Won' },
-			{ key: 'losses', short: 'L', long: 'Lost' },
-			{ key: 'draws', short: 'D', long: 'Drawn' }
+			{ key: 'wins', label: 'Won' },
+			{ key: 'losses', label: 'Lost' },
+			{ key: 'draws', label: 'Drawn' }
 		],
 		placings: 'Placings',
 		/** "Sunday cup · Match 1", on an event match. */

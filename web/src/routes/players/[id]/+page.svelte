@@ -243,7 +243,7 @@
 		<dl class="record" aria-label={t.record}>
 			{#each t.recordParts as part (part.key)}
 				<div>
-					<dt><span aria-hidden="true">{part.short}</span><span class="visually-hidden">{part.long}</span></dt>
+					<dt>{part.label}</dt>
 					<dd>{player.record[part.key]}</dd>
 				</div>
 			{/each}

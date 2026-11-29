@@ -224,10 +224,11 @@
 	{#if $session.status === 'signed_in' && ready}
 		{@const me = $session.me}
 		<p>{a.signedInAs(me.display_name, me.email)}</p>
-		<div class="actions">
-			<a class="secondary" href="/link">{a.link}</a>
-			{#if me.is_admin}<a class="secondary" href="/admin">{a.admin}</a>{/if}
-		</div>
+		{#if me.is_admin}
+			<div class="actions">
+				<a class="secondary" href="/admin">{a.admin}</a>
+			</div>
+		{/if}
 
 		<div class="secs">
 		<PrivacyLinks />
@@ -272,6 +273,9 @@
 		<section>
 		<h2>{a.devices}</h2>
 		<p class="hint">{a.devicesHint}</p>
+		<div class="actions">
+			<a class="secondary" href="/link">{a.link}</a>
+		</div>
 		{#if deviceFailure}<p class="error" role="alert">{deviceFailure}</p>{/if}
 		{#if !devicesLoaded}
 			<!-- The error above says why. -->
