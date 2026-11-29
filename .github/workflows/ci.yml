@@ -145,7 +145,8 @@ jobs:
       - run: npm run build
         working-directory: web
       - run: cargo build -p padel-score-server --locked
-      - run: npx playwright install --with-deps chromium
+      # Headless runs use chromium-headless-shell only, so skip the full Chromium download.
+      - run: npx playwright install --with-deps --only-shell chromium
         working-directory: web
       - run: npm run e2e
         working-directory: web

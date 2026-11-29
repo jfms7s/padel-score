@@ -10,6 +10,7 @@ import { defineConfig, devices } from '@playwright/test';
 // a name here and creates nothing; workers inherit the variable instead of picking another.
 const dataDir = (process.env.PADEL_E2E_DATA_DIR ??= path.join(os.tmpdir(), `padel-e2e-${randomUUID()}`));
 
+// The server binds 0.0.0.0, so while the test runs the setup code below is reachable from the LAN.
 const origin = 'http://127.0.0.1:8099';
 
 export default defineConfig({
@@ -31,7 +32,13 @@ export default defineConfig({
 			PORT: '8099',
 			DATA_DIR: dataDir,
 			SECURE_COOKIES: 'false',
-			SETUP_TOKEN: 'e2e-setup-code'
+			SETUP_TOKEN: 'e2e-setup-code',
+			// Playwright passes the shell's environment through. Blank these so a developer's own
+			// DATABASE_URL (which wins over DATA_DIR) or origin settings can't reach the test server;
+			// the server treats an empty value as unset.
+			DATABASE_URL: '',
+			PUBLIC_ORIGIN: '',
+			TRUSTED_PROXIES: ''
 		}
 	}
 });

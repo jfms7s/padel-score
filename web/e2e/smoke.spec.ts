@@ -50,8 +50,11 @@ test('set up, sign in, score a match, undo, reload', async ({ page }) => {
 	await teamB.click();
 	await expect(score('30', '15')).toBeAttached();
 
-	// Let the last tap's batch reach the server before the undo (the sync badge says so).
-	await expect(page.getByRole('status').filter({ hasText: 'Synced' })).toBeVisible();
+	// The sync badge reads "Sending Synced" (a hidden "Sending") while a tap is pending and plain
+	// "Synced" once the server has it; toHaveText matches the whole text, so this waits for that.
+	const synced = () => expect(page.getByRole('status').first()).toHaveText('Synced');
+	// Let the last tap's batch reach the server before the undo.
+	await synced();
 
 	// Undo needs a real press-and-hold.
 	await page.getByRole('button', { name: 'Undo last point' }).hover();
@@ -59,7 +62,7 @@ test('set up, sign in, score a match, undo, reload', async ({ page }) => {
 	await page.waitForTimeout(UNDO_HOLD_MS);
 	await page.mouse.up();
 	await expect(score('30', '0')).toBeAttached();
-	await expect(page.getByRole('status').filter({ hasText: 'Synced' })).toBeVisible();
+	await synced();
 
 	await page.reload();
 	await expect(score('30', '0')).toBeAttached();
