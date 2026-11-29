@@ -21,15 +21,16 @@ test('set up, sign in, score a match, undo, reload', async ({ page }) => {
 	});
 
 	// The page's CSP is a <meta> tag; a violation (a blocked script, wasm, style or request) is
-	// reported as a DOM event, which the console does not always echo.
+	// reported as a DOM event, which the console does not always echo. The init script runs again
+	// in every new document, so each one reports to this list rather than keeping its own.
+	const cspViolations: string[] = [];
+	await page.exposeBinding('reportCspViolation', (_source, v: string) => cspViolations.push(v));
 	await page.addInitScript(() => {
-		const w = window as unknown as { cspViolations: string[] };
-		w.cspViolations = [];
+		const w = window as unknown as { reportCspViolation: (v: string) => void };
 		document.addEventListener('securitypolicyviolation', (e) => {
-			w.cspViolations.push(`${e.violatedDirective} blocked ${e.blockedURI}`);
+			w.reportCspViolation(`${e.violatedDirective} blocked ${e.blockedURI} on ${location.pathname}`);
 		});
 	});
-	const cspViolations = () => page.evaluate(() => (window as unknown as { cspViolations: string[] }).cspViolations);
 
 	await page.goto('/setup');
 	await page.getByLabel('Setup code').fill('e2e-setup-code');
@@ -78,6 +79,6 @@ test('set up, sign in, score a match, undo, reload', async ({ page }) => {
 	await page.reload();
 	await expect(score('30', '0')).toBeAttached();
 
-	expect(await cspViolations()).toEqual([]);
+	expect(cspViolations).toEqual([]);
 	expect(problems).toEqual([]);
 });

@@ -128,7 +128,8 @@ pub fn router(state: AppState) -> Router {
 
 /// Headers on every response. The page's own script and style policy is the `<meta>` CSP that
 /// SvelteKit writes into `index.html`; a meta tag cannot carry `frame-ancestors`, so framing is
-/// refused here. No handler sets these headers, so they are set unconditionally.
+/// refused here. The routes that hand out secrets already set the same `Referrer-Policy`
+/// (`accounts::secret_headers`); this outer layer sets all four unconditionally, so it wins.
 async fn security_headers(mut res: Response) -> Response {
     const HEADERS: [(HeaderName, &str); 4] = [
         (header::CONTENT_SECURITY_POLICY, "frame-ancestors 'none'"),
