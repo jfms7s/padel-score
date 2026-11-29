@@ -8,7 +8,7 @@
 //!   whenever one of the user's matches is created, scored or finished (the hub's per-user
 //!   channel).
 //! - `POST /api/me/matches/{id}/commands` is the watch's scoring route: the scorer route's
-//!   request, response and idempotency ([`api::run_command`]), for the owner only.
+//!   request, response and idempotency ([`crate::matches::api::run_command`]), for the owner only.
 //! - `GET /api/me/matches/{id}/stream` is the scorer stream's `state` frames, for the owner only.
 //!
 //! Every response carries `Cache-Control: no-store` and `Referrer-Policy: no-referrer`
@@ -221,7 +221,7 @@ async fn commands(
     ApiJson(req): ApiJson<CommandRequest>,
 ) -> Result<Response, ApiError> {
     let m = owned(&state, &user, &id).await?;
-    api::run_command(&state, m, req, Authority::Owner).await
+    crate::matches::api::run_command(&state, m, req, Authority::Owner).await
 }
 
 async fn match_stream(
@@ -232,7 +232,7 @@ async fn match_stream(
 ) -> Result<Response, ApiError> {
     let m = owned(&state, &user, &id).await?;
     let lapsed = lapsed(&state, &headers, &user)?;
-    api::stream(state, m.id, lapsed).await
+    crate::matches::api::stream(state, m.id, lapsed).await
 }
 
 /// A future that resolves once the request's credential no longer signs `user` in, checked

@@ -47,7 +47,7 @@ One scoring engine, four consumers:
 - **`crates/scoring` (`padel-scoring`)** — pure rules engine. `replay(format, start, events)` folds an event log (`Point`, `TimeUp`) through `MatchState` into a `Score`. There is no undo event: callers undo by dropping the event from the log and replaying. Also validates/expands typed final scores (`events_for_final`).
 - **`crates/scoring-wasm`** — `wasm-bindgen` JSON-in/JSON-out wrapper (`replay`, `validate_final`) used by the browser to score offline (`web/src/lib/engine.ts`). The wasm-bindgen crate version is pinned with `=` and must match the CLI.
 - **`crates/server` (`padel-score-server`)** — axum + SQLite (sqlx, migrations in `crates/server/migrations/`, runtime queries, no offline `.sqlx` data). The match is stored as an event log; every view is a fresh `replay`. `commands.rs` owns the command semantics (live points, offline batches against a base revision, undo, replace, typed-final locking, `client_id` idempotency where a resend returns the saved response byte-for-byte). `hub.rs` fans changes out to SSE streams per match, per owner and per event.
-  - Matches: `store`, `commands`, `api`, `owned`, `results`, `hub`.
+  - Matches: `matches/` (`store`, `commands`, `api` for the match routes, `owned`, `results`); `hub` stays top level.
   - Accounts: `accounts/` (`api`, `store`, `auth`, `device`, `privacy`), `tokens` (which secrets are hashed).
   - Players: `players/` (`api`, `linking`, `linking_api`, `claims`, `linked_history`).
   - Competitions: `competitions/` (tournament, non-stop, sign-ups, courts) and its HTTP layer `competitions/api/` (`events`, `court` for court phone and event spectator routes, `tournament`, `non_stop` — the clock runner is `competitions/non_stop/runner.rs` — and `signups`).
@@ -56,7 +56,7 @@ One scoring engine, four consumers:
   - Push and timed jobs: `push/`, `push/api`, `tick` (the minute tick).
   - Operations: `retention`, `ratelimit`, `client_ip`, `config`, `db`, `web`, `clock` (the one system-clock read), `ids` (guest id shape).
 
-  `*_api.rs` files are the HTTP layers. `api.rs` holds the match routes and `api::routes()` merges every other module's routes, which `lib.rs`'s `router` then mounts beside its own `/api/health` and `/api` not-found routes. `accounts/api.rs` and `accounts/device.rs` hold the accounts routes; `owned.rs` holds its own routes, and moving it is a later refactor.
+  `*_api.rs` files are the HTTP layers. Top-level `api.rs` holds the shared HTTP helpers (error type, extractors, command publishing, SSE helpers). `lib.rs`'s `router` merges each area's `routes()` beside its own `/api/health` and `/api` not-found routes. `accounts/api.rs` and `accounts/device.rs` hold the accounts routes.
 - **`web/`** — SvelteKit with `adapter-static` (pure SPA, `fallback: index.html`), Svelte 5 runes. `src/lib/` holds the logic with colocated tests; `queue.ts` is the offline tap queue that batches to the server on reconnect and surfaces conflicts instead of merging. `*.svelte.test.ts` run in a browser-like vitest project, other tests in node.
 - **`watch/`** — Wear OS app with its own Kotlin port of the engine for local matches.
 
