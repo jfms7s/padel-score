@@ -289,7 +289,10 @@
 			</div>
 		{/if}
 
-		<button class="primary" type="submit" disabled={busy || (later.on && players === null)}>{busy ? (later.on ? t.saving : t.starting) : later.on ? t.saveMatch : t.start}</button>
+		<!-- Sticky: on a phone the form is taller than the screen, and Start would sit under the tab bar. -->
+		<div class="start">
+			<button class="primary" type="submit" disabled={busy || (later.on && players === null)}>{busy ? (later.on ? t.saving : t.starting) : later.on ? t.saveMatch : t.start}</button>
+		</div>
 		</div>
 		</div>
 	</form>
@@ -407,7 +410,21 @@
 		font-size: 17px;
 		font-weight: 650;
 		padding: 14px;
-		margin-top: 8px;
+	}
+	.start {
+		position: sticky;
+		/* Clear of the tab bar (60px plus the safe area), which is hidden from 700px up. */
+		bottom: calc(60px + env(safe-area-inset-bottom));
+		z-index: 1;
+		display: flex;
+		flex-direction: column;
+		padding: 8px 0;
+		background: var(--page);
+	}
+	@media (min-width: 700px) {
+		.start {
+			bottom: 0;
+		}
 	}
 	.primary:disabled {
 		opacity: 0.6;
