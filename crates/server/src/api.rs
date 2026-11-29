@@ -4,8 +4,7 @@
 //! limit.
 //!
 //! The match routes are in [`crate::matches::api`]; the coordinator's `/api/events*` routes are in
-//! [`crate::competitions::api::events`]. This module is the only place that reads the clock
-//! ([`now`]).
+//! [`crate::competitions::api::events`]. [`now`] re-exports the clock for the handlers.
 
 use std::convert::Infallible;
 use std::time::Duration;

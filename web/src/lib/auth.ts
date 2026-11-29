@@ -1,5 +1,5 @@
 // The account routes (crates/server/src/accounts/api.rs), the device approval routes (accounts/device.rs)
-// and the owned matches (owned.rs), typed, plus the small helpers their pages share.
+// and the owned matches (matches/owned.rs), typed, plus the small helpers their pages share.
 //
 // Every call goes through api.ts's accountRequest. `signedIn` marks the calls that need a
 // session: on those a 401 means it ended, and the browser goes to sign-in. The boot check
