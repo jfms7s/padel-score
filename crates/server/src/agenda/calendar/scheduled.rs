@@ -3,10 +3,10 @@
 
 use sqlx::SqliteConnection;
 
-use super::{PLACES, filled_in, state_of};
-use crate::calendar::{CalendarItem, MAX_ITEMS, MAX_OPEN, OpenItem, Role};
+use super::{CalendarItem, DAY_SECS, MAX_ITEMS, MAX_OPEN, OpenItem, Role};
 use crate::matches::store::{StoreError, Tx};
 use crate::push::{Notice, NoticeKind, Payload, queue_in};
+use crate::scheduled::{PLACES, filled_in, state_of};
 
 /// `(id, owner, owner name, join token, starts at, place, cancelled, started)`.
 type MatchRow = (
@@ -23,7 +23,7 @@ type MatchRow = (
 /// The matches starting at or after `from` that `user` owns, holds a place in (directly or
 /// through an entry of the owner's linked to them) or waits in line for, cancelled ones too.
 /// Each comes with its id for sorting.
-pub(crate) async fn calendar_matches_in(
+pub(super) async fn calendar_matches_in(
     conn: &mut SqliteConnection,
     user: &str,
     from: i64,
@@ -81,7 +81,7 @@ pub(crate) async fn calendar_matches_in(
 
 /// Public matches with a place free that `user` is not part of (not the owner, no place, not in
 /// the line), not cancelled or started, starting ahead.
-pub(crate) async fn open_matches_in(
+pub(super) async fn open_matches_in(
     conn: &mut SqliteConnection,
     user: &str,
     now: i64,
@@ -123,7 +123,7 @@ pub(crate) async fn open_matches_in(
 /// `match_short` for matches with exactly three places filled that start within the next day
 /// (not cancelled or started), to the accounts holding them. Returns how many notices were
 /// queued.
-pub(crate) async fn queue_short_matches_in(tx: &mut Tx<'_>, now: i64) -> Result<usize, StoreError> {
+pub(super) async fn queue_short_matches_in(tx: &mut Tx<'_>, now: i64) -> Result<usize, StoreError> {
     let due: Vec<(String, String, String, i64)> = sqlx::query_as(
         "SELECT s.id, s.join_token, u.display_name, s.starts_at FROM scheduled_matches s \
          JOIN users u ON u.id = s.owner_user_id \
@@ -133,7 +133,7 @@ pub(crate) async fn queue_short_matches_in(tx: &mut Tx<'_>, now: i64) -> Result<
          ORDER BY s.starts_at, s.id",
     )
     .bind(now)
-    .bind(crate::calendar::DAY_SECS)
+    .bind(DAY_SECS)
     .fetch_all(&mut **tx)
     .await?;
     let mut queued = 0;

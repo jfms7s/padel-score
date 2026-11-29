@@ -3,8 +3,8 @@
 
 use sqlx::{Row, SqliteConnection};
 
-use super::{Entry, MyEntry, layout_in};
-use crate::calendar::{CalendarItem, MAX_ITEMS, MAX_OPEN, OpenItem, Role, WaitingItem};
+use super::{CalendarItem, DAY_SECS, MAX_ITEMS, MAX_OPEN, OpenItem, Role, WaitingItem};
+use crate::competitions::signups::{Entry, MyEntry, layout_in};
 use crate::competitions::{Kind, MAX_TEAMS, competition_by_id_in};
 use crate::matches::store::{StoreError, Tx};
 use crate::push::{Notice, NoticeKind, Payload, queue_in};
@@ -15,7 +15,7 @@ use crate::push::{Notice, NoticeKind, Payload, queue_in};
 /// The role is `Organiser` for the owner (one item even when also signed up), `Player` for an
 /// entry with a place, `Line` for a line team (with its place in the line) and for a solo or a
 /// pending entry (with none).
-pub(crate) async fn calendar_events_in(
+pub(super) async fn calendar_events_in(
     conn: &mut SqliteConnection,
     user: &str,
     from: i64,
@@ -84,7 +84,7 @@ pub(crate) async fn calendar_events_in(
 
 /// The user's own partner invitations still open: events not cancelled or closed, with the
 /// invitation link to resend.
-pub(crate) async fn waiting_partners_in(
+pub(super) async fn waiting_partners_in(
     conn: &mut SqliteConnection,
     user: &str,
     now: i64,
@@ -116,7 +116,7 @@ pub(crate) async fn waiting_partners_in(
 /// Public events a user could still sign up for: sign-ups public and not closed, in setup, not
 /// cancelled, the deadline and the start ahead, and the user neither organiser nor signed up.
 /// `teams` counts the hand-added and the complete sign-ups, past the maximum too.
-pub(crate) async fn open_events_in(
+pub(super) async fn open_events_in(
     conn: &mut SqliteConnection,
     user: &str,
     now: i64,
@@ -163,14 +163,14 @@ pub(crate) async fn open_events_in(
 /// solo or a pending invitation), once per start time. The per-user dedupe key carries the
 /// start, so a sign-up inside the last day is still told and a rescheduled event reminds again;
 /// nothing else gates it. Returns how many notices were queued.
-pub(crate) async fn queue_events_soon_in(tx: &mut Tx<'_>, now: i64) -> Result<usize, StoreError> {
+pub(super) async fn queue_events_soon_in(tx: &mut Tx<'_>, now: i64) -> Result<usize, StoreError> {
     let due: Vec<(String, String, String, i64, Option<u32>)> = sqlx::query_as(
         "SELECT id, name, join_token, starts_at, max_teams FROM competitions \
          WHERE starts_at > ?1 AND starts_at <= ?1 + ?2 AND cancelled_at IS NULL \
          AND status = 'setup' AND join_token IS NOT NULL ORDER BY starts_at, id",
     )
     .bind(now)
-    .bind(crate::calendar::DAY_SECS)
+    .bind(DAY_SECS)
     .fetch_all(&mut **tx)
     .await?;
     let mut queued = 0;

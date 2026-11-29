@@ -2,8 +2,8 @@
 
 use sqlx::SqliteConnection;
 
+use super::{MAX_BOARDS, OrganisedBoard};
 use crate::matches::store::StoreError;
-use crate::organised::{MAX_BOARDS, OrganisedBoard};
 
 /// `(token, title, place, starts at, ends at, members, games)`.
 type BoardRow = (String, String, Option<String>, i64, i64, i64, i64);
@@ -11,7 +11,7 @@ type BoardRow = (String, String, Option<String>, i64, i64, i64, i64);
 /// The latest [`MAX_BOARDS`] boards `user` created, by start descending, whether or not they are
 /// still a member. `over` is `ends_at <= now`; `member_count` counts everyone on the board now,
 /// guests included (a guest who is gone has no row).
-pub(crate) async fn organised_boards_in(
+pub(super) async fn organised_boards_in(
     conn: &mut SqliteConnection,
     user: &str,
     now: i64,

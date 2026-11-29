@@ -153,10 +153,10 @@ export interface CreateMatchRequest {
 	from?: StartedFrom;
 }
 
-/** What a match is started from (crates/server/src/starting.rs `StartedFrom`). */
+/** What a match is started from (crates/server/src/scheduled.rs `StartedFrom`). */
 export type StartedFrom = { kind: 'game'; id: string } | { kind: 'scheduled'; id: string };
 
-/** The four players to fill New match with, in seat order (crates/server/src/starting.rs). */
+/** The four players to fill New match with, in seat order (crates/server/src/scheduled.rs). */
 export interface StartPlayers {
 	players: { player_id: string; name: string }[];
 	/** Null for a board game: New match keeps its last setup. */
@@ -844,7 +844,7 @@ export type BoardErrorCode =
 	| 'guest_name_taken'
 	| GameErrorCode;
 
-/** The game actions' 409 codes (crates/server/src/boards/actions.rs, starting.rs). */
+/** The game actions' 409 codes (crates/server/src/boards/actions.rs, agenda/starting.rs). */
 export type GameErrorCode =
 	| 'game_changed'
 	| 'nobody_can_take'
@@ -1117,7 +1117,7 @@ export interface TakeReport {
 	left_on_line: number;
 }
 
-// ---- the calendar (crates/server/src/calendar.rs) -----------------------------------------
+// ---- the calendar (crates/server/src/agenda/calendar.rs) -----------------------------------------
 
 export type CalendarRole = 'organiser' | 'player' | 'line';
 

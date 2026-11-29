@@ -1,5 +1,5 @@
 // The calendar: one list over the games, events and matches a user plays or organises, what waits
-// for their answer, and what is open to join. The server is crates/server/src/calendar_api.rs;
+// for their answer, and what is open to join. The server is crates/server/src/agenda/calendar_api.rs;
 // this file reads it and groups it by day in the device's own zone.
 
 import { accountRequest } from './api';

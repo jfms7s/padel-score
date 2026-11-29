@@ -15,11 +15,11 @@ use serde::Deserialize;
 use crate::AppState;
 use crate::accounts;
 use crate::accounts::auth::SessionUser;
+use crate::agenda::calendar::Calendar;
 use crate::api::{ApiError, now};
-use crate::calendar::Calendar;
 
 /// How far back `from` may reach.
-const LOOK_BACK_SECS: i64 = 2 * crate::calendar::DAY_SECS;
+const LOOK_BACK_SECS: i64 = 2 * crate::agenda::calendar::DAY_SECS;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
