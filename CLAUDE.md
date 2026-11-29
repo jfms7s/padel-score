@@ -9,9 +9,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - The scoring crate must never panic (bad input returns `Err`) and must stay wasm-clean:
   it builds for `wasm32-unknown-unknown` with no extra features and uses no `std::time`, threads, `rand` or filesystem.
 - The workspace denies `unwrap_used`, `expect_used`, `panic` and `indexing_slicing` (clippy, `Cargo.toml`); tests opt out with a file-level `#![allow(...)]`.
-- Before committing: `cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked && cargo build -p padel-scoring --target wasm32-unknown-unknown --locked && cargo build -p padel-scoring-wasm --target wasm32-unknown-unknown --locked && cargo deny check advisories` (`cargo-deny` is a local install: `cargo install cargo-deny --locked`).
+- Before committing: `cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked && cargo build -p padel-scoring --target wasm32-unknown-unknown --locked && cargo build -p padel-scoring-wasm --target wasm32-unknown-unknown --locked && cargo deny check advisories bans sources` (`cargo-deny` is a local install: `cargo install cargo-deny --locked`).
   If `web/` changed, also run in `web/`: `npm run check && npm run format:check && npm test && npm run build`.
-  If `watch/`, the web fixtures or the engine vectors changed, also run `cd watch && ./gradlew :app:testDebugUnitTest`.
+  If `watch/`, the web fixtures or `crates/scoring/` changed, also run `cd watch && ./gradlew :app:testDebugUnitTest`.
 - A migration whose result depends on existing rows ships with a populated-row test in `crates/server/tests/migrations.rs` in the same pull request (built on `support::migrated_below` / `migrate_rest`): `UPDATE`, `DELETE`, `INSERT ... SELECT`, a dropped or rebuilt table, a new `UNIQUE` index, or an added column with `NOT NULL` or a `CHECK`. Only a new table, a plain index or an added nullable column with no constraint needs none. Released migrations are never edited (sqlx checks checksums).
 
 ## Commands
@@ -67,4 +67,4 @@ Wire formats are pinned by committed fixtures shared across languages, so changi
 
 ## CI and releases
 
-`.github/workflows/ci.yml` runs the Rust checks (tests under `cargo llvm-cov`), the web checks, commit subjects, `cargo-deny` advisories and an eng-metrics-lab quality report. `watch.yml` runs only when `watch/`, the web fixtures or the engine vectors change. Pushing a `vX.Y.Z` tag on `main` runs `release.yml`, which reruns CI and publishes a multi-arch image to `ghcr.io/jfms7s/padel-score`.
+`.github/workflows/ci.yml` runs the Rust checks (tests under `cargo llvm-cov`), the web checks, commit subjects, `cargo-deny` advisories and an eng-metrics-lab quality report. `watch.yml` runs only when `watch/`, the web fixtures or `crates/scoring/**` change. `image.yml` builds the amd64 image and waits for it to report healthy, on PRs and pushes that touch image inputs (`release.yml` does the same before pushing). `advisories.yml` runs `cargo-deny` advisories, bans and sources weekly and on manual dispatch. `scripts/ci/workflow-pins.test.sh` requires every action `uses:` to be pinned by 40-hex SHA and every Dockerfile `FROM` by `@sha256:` digest. Pushing a `vX.Y.Z` tag on `main` runs `release.yml`, which reruns CI and publishes a multi-arch image to `ghcr.io/jfms7s/padel-score`.

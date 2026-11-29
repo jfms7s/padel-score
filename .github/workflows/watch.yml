@@ -10,13 +10,13 @@ on:
     paths:
       - "watch/**"
       - "web/src/lib/fixtures/**"
-      - "crates/scoring/tests/fixtures/**"
+      - "crates/scoring/**"
       - ".github/workflows/watch.yml"
   pull_request:
     paths:
       - "watch/**"
       - "web/src/lib/fixtures/**"
-      - "crates/scoring/tests/fixtures/**"
+      - "crates/scoring/**"
       - ".github/workflows/watch.yml"
 
 permissions: {}
