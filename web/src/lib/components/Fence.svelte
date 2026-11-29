@@ -26,6 +26,7 @@
 	import { createQueue, localView, type Dropped, type Problem, type Queue, type QueueState } from '#lib/queue.ts';
 	import { loadView, saveView } from '#lib/lastview.ts';
 	import { matchLabel, recentSpectator, removeRecent } from '#lib/setup.ts';
+	import { session } from '#lib/session.ts';
 	import { safeStorage } from '#lib/storage.ts';
 	import { openStream, type StreamStatus } from '#lib/stream.ts';
 	import { strings } from '#lib/strings.ts';
@@ -35,6 +36,8 @@
 	import BoardView from '#lib/components/BoardView.svelte';
 	import ConflictSheet from '#lib/components/ConflictSheet.svelte';
 	import CourtView from '#lib/components/CourtView.svelte';
+	import HomeTool from '#lib/components/HomeTool.svelte';
+	import LayoutGlyph from '#lib/components/LayoutGlyph.svelte';
 	import ShareSheet from '#lib/components/ShareSheet.svelte';
 	import UndoButton from '#lib/components/UndoButton.svelte';
 
@@ -44,7 +47,8 @@
 		token,
 		banner,
 		extraActions,
-		finishedAction
+		finishedAction,
+		back = false
 	}: {
 		token: string;
 		/** Shown above the score. */
@@ -53,6 +57,8 @@
 		extraActions?: Snippet<[Tone]>;
 		/** In place of the finished card's "New match" and "Home" links (the court phone's next match). */
 		finishedAction?: Snippet;
+		/** A way back to Home, for a signed-in scorer (the match's own link, not the court phone). */
+		back?: boolean;
 	} = $props();
 
 	const f = strings.fence;
@@ -77,6 +83,7 @@
 	let layoutPref = $state<Layout>('auto');
 	let landscape = $state(false);
 	let shareOpen = $state(false);
+	const signedIn = $derived($session.status === 'signed_in');
 	let spectator = $state<string | null>(null);
 	let origin = $state('');
 
@@ -332,6 +339,7 @@
 {/snippet}
 
 {#snippet tools(tone: Tone)}
+	{#if back && signedIn && tone === 'board'}<HomeTool {tone} />{/if}
 	{@render extraActions?.(tone)}
 	<button type="button" class="tool {tone}" aria-label={f.share} title={f.share} onclick={() => (shareOpen = true)}>
 		<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"
@@ -342,17 +350,7 @@
 		>
 	</button>
 	<button type="button" class="tool {tone}" aria-label={f.layout[layoutPref]} title={f.layoutHint} onclick={toggleLayout}>
-		<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-			{#if layoutPref === 'court'}
-				<rect x="2" y="6" width="20" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2" />
-				<path d="M12 6v12" stroke="currentColor" stroke-width="2" />
-			{:else if layoutPref === 'board'}
-				<rect x="6" y="2" width="12" height="20" rx="2" fill="none" stroke="currentColor" stroke-width="2" />
-				<path d="M6 12h12" stroke="currentColor" stroke-width="2" />
-			{:else}
-				<path d="M4 9a8 8 0 0 1 14-4l2-2v6h-6l2-2a5 5 0 0 0-9 2zM20 15a8 8 0 0 1-14 4l-2 2v-6h6l-2 2a5 5 0 0 0 9-2z" fill="currentColor" />
-			{/if}
-		</svg>
+		<LayoutGlyph layout={layoutPref} />
 	</button>
 {/snippet}
 
@@ -388,9 +386,12 @@
 			{#if offline}<p class="sync board off" role="status">{f.offline}</p>{/if}
 		</div>
 	{:else if layout === 'court'}
-		<CourtView {model} onpoint={point} banner={model.finished ? finishedBanner : undefined}>
+		<CourtView {model} onpoint={point} pack={back && signedIn} banner={model.finished ? finishedBanner : undefined}>
 			{#snippet controls()}
-				<div class="court-left"><UndoButton onundo={undoLast} disabled={!canUndo} tone="court" /></div>
+				<div class="court-left">
+					{#if back && signedIn}<HomeTool tone="court" />{/if}
+					<UndoButton onundo={undoLast} disabled={!canUndo} tone="court" />
+				</div>
 				{@render sync('court')}
 				<div class="court-right">{@render tools('court')}</div>
 			{/snippet}
@@ -496,26 +497,6 @@
 		border-radius: 50%;
 		background: var(--ball);
 		box-shadow: 0 0 0 1px rgba(5, 11, 18, 0.4);
-	}
-	.tool {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		min-width: var(--tap);
-		min-height: var(--tap);
-		padding: 0;
-		border-radius: 999px;
-		touch-action: manipulation;
-	}
-	.tool.court {
-		border: 0;
-		color: #fff;
-		background: rgba(5, 11, 18, 0.55);
-	}
-	.tool.board {
-		border: 1px solid var(--line);
-		color: var(--muted);
-		background: transparent;
 	}
 	.court-left,
 	.court-right {

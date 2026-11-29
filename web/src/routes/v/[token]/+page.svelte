@@ -6,4 +6,4 @@
 	const token = $derived(page.params.token ?? '');
 </script>
 
-<Viewer {token} claims />
+<Viewer {token} claims back />

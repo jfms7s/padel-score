@@ -20,18 +20,23 @@
 	import BoardView from '#lib/components/BoardView.svelte';
 	import ClaimSheet from '#lib/components/ClaimSheet.svelte';
 	import CourtView from '#lib/components/CourtView.svelte';
+	import HomeTool from '#lib/components/HomeTool.svelte';
+	import LayoutGlyph from '#lib/components/LayoutGlyph.svelte';
 
 	const f = strings.fence;
 	let {
 		token,
 		banner,
-		claims = false
+		claims = false,
+		back = false
 	}: {
 		token: string;
 		/** Shown above the score. */
 		banner?: Snippet;
 		/** Offer "That's me" on the match's picked players to a signed-in viewer. */
 		claims?: boolean;
+		/** A way back to Home, for a signed-in viewer (the match's own link, not the court viewer). */
+		back?: boolean;
 	} = $props();
 
 	let view = $state.raw<MatchView | null>(null);
@@ -160,18 +165,9 @@
 {/snippet}
 
 {#snippet tools(tone: 'court' | 'board')}
+	{#if back && signedIn && tone === 'board'}<HomeTool {tone} />{/if}
 	<button type="button" class="tool {tone}" aria-label={f.layout[layoutPref]} title={f.layoutHint} onclick={toggleLayout}>
-		<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-			{#if layoutPref === 'court'}
-				<rect x="2" y="6" width="20" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2" />
-				<path d="M12 6v12" stroke="currentColor" stroke-width="2" />
-			{:else if layoutPref === 'board'}
-				<rect x="6" y="2" width="12" height="20" rx="2" fill="none" stroke="currentColor" stroke-width="2" />
-				<path d="M6 12h12" stroke="currentColor" stroke-width="2" />
-			{:else}
-				<path d="M4 9a8 8 0 0 1 14-4l2-2v6h-6l2-2a5 5 0 0 0-9 2zM20 15a8 8 0 0 1-14 4l-2 2v-6h6l-2 2a5 5 0 0 0 9-2z" fill="currentColor" />
-			{/if}
-		</svg>
+		<LayoutGlyph layout={layoutPref} />
 	</button>
 {/snippet}
 
@@ -201,7 +197,9 @@
 	{:else if layout === 'court'}
 		<CourtView {model} banner={model.finished ? finishedBanner : undefined}>
 			{#snippet controls()}
-				<div class="court-left"></div>
+				<div class="court-left">
+					{#if back && signedIn}<HomeTool tone="court" />{/if}
+				</div>
 				{@render sync('court')}
 				<div class="court-right">{@render tools('court')}</div>
 			{/snippet}
@@ -387,30 +385,13 @@
 		background: var(--warn-fill);
 		border-color: var(--warn-fill);
 	}
-	.tool {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		min-width: var(--tap);
-		min-height: var(--tap);
-		padding: 0;
-		border-radius: 999px;
-		touch-action: manipulation;
-	}
-	.tool.court {
-		border: 0;
-		color: #fff;
-		background: rgba(5, 11, 18, 0.55);
-	}
-	.tool.board {
-		border: 1px solid var(--line);
-		color: var(--muted);
-		background: transparent;
-	}
 	.court-left,
 	.court-right {
 		display: flex;
 		gap: 8px;
+	}
+	.court-left {
+		justify-content: flex-end;
 	}
 	.finished {
 		display: flex;

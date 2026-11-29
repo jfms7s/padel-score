@@ -6,4 +6,4 @@
 	const token = $derived(page.params.token ?? '');
 </script>
 
-<Fence {token} />
+<Fence {token} back />
