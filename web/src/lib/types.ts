@@ -324,7 +324,7 @@ export interface MyMatch {
 	context?: string;
 }
 
-// ---- players and history (crates/server/src/players_api.rs, results.rs) -----------------
+// ---- players and history (crates/server/src/players/api.rs, results.rs) -----------------
 
 /** The linking routes' error codes (403, 409, 410, 429). */
 export type LinkingErrorCode =
@@ -699,7 +699,7 @@ export interface MatchChange {
 	label?: string;
 }
 
-// ---- linking, claims and privacy (crates/server/src/linking_api.rs) ----------------------
+// ---- linking, claims and privacy (crates/server/src/players/linking_api.rs) --------------
 
 /** `Player.link`: who an entry is linked to. */
 export interface PlayerLink {

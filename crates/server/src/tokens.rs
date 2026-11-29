@@ -3,7 +3,7 @@
 //!
 //! Account secrets are handed out once and stored only as their SHA-256 ([`hash_token`]): session
 //! tokens, invite codes, password reset codes, device codes and device tokens (`accounts/store.rs`),
-//! player link codes (`linking.rs`, `link_codes.code_hash`) and board guest keys
+//! player link codes (`players/linking.rs`, `link_codes.code_hash`) and board guest keys
 //! (`boards/guests.rs`, `board_guest_keys.key_hash`).
 //!
 //! These are stored as they are, on purpose: match scorer and spectator tokens, event spectator

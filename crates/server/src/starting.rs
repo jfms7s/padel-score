@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
 
 use crate::ids::is_guest_id;
-use crate::linking::{auto_entry_in, plain_entry_in};
+use crate::players::linking::{auto_entry_in, plain_entry_in};
 use crate::scheduled::{check_startable_in, mark_started_in};
 use crate::store::{NewMatch, Store, StoreError, StoredMatch, Tx, create_match_in};
 
