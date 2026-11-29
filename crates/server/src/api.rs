@@ -9,7 +9,7 @@
 //! - `PUT /api/score/{token}/start` chooses who serves first, while the log is empty.
 //! - `DELETE /api/score/{token}` deletes a match started by mistake: 204, or 409 `finished` /
 //!   `event_match` ([`delete_unfinished`]). Its streams end and the owner's list drops it.
-//! - The coordinator's `/api/events*` routes are in [`crate::events_api`].
+//! - The coordinator's `/api/events*` routes are in [`crate::competitions::api::events`].
 //! - `GET /api/score/{token}/stream` and `/api/view/{token}/stream` are SSE: the current view as
 //!   event `state` at once, then one per applied command.
 //!
@@ -76,13 +76,9 @@ pub fn routes() -> Router<AppState> {
         .merge(crate::players_api::routes())
         .merge(crate::linking_api::routes())
         .merge(crate::device::routes())
-        .merge(crate::events_api::routes())
-        .merge(crate::court_api::routes())
-        .merge(crate::tournament_api::routes())
-        .merge(crate::non_stop_api::routes())
+        .merge(crate::competitions::api::routes())
         .merge(crate::push_api::routes())
         .merge(crate::boards::api::routes())
-        .merge(crate::signups_api::routes())
         .merge(crate::scheduled::api::routes())
         .merge(crate::calendar_api::routes())
         .merge(crate::organised_api::routes())

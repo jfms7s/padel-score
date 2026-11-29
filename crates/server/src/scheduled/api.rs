@@ -1,6 +1,6 @@
 //! The owner's routes for scheduled matches, all `Cache-Control: no-store` and
 //! `Referrer-Policy: no-referrer` ([`accounts::secret_headers`]): the join token is a secret.
-//! Joining and leaving are on `/api/join/{token}` ([`crate::signups_api`]).
+//! Joining and leaving are on `/api/join/{token}` ([`crate::competitions::api::signups`]).
 //!
 //! - `POST /api/scheduled` with a [`NewScheduled`] is 201 [`ScheduledView`].
 //! - `PATCH /api/scheduled/{id}` with a [`ScheduledChange`] and `POST .../cancel` are 200
