@@ -13,8 +13,8 @@ use serde::Serialize;
 
 use crate::boards::GameState;
 use crate::competitions::{Kind, Status};
+use crate::matches::store::{Store, StoreError};
 use crate::scheduled::ScheduledState;
-use crate::store::{Store, StoreError};
 
 /// Seconds in a day: the reminder window, and the unit of the `from` clamp.
 pub const DAY_SECS: i64 = 86_400;

@@ -7,8 +7,8 @@ use super::{
     BoardView, MAX_PIECES_PER_MEMBER, bump_version_in, drop_line_head_in, insert_piece_in, join_in,
     leave_board_in, leave_in, load_state_in, mine, open_board_in, settle_in, view_in,
 };
+use crate::matches::store::{Store, StoreError, Tx};
 use crate::players::{name_key, normalize_name};
-use crate::store::{Store, StoreError, Tx};
 use crate::tokens::{hash_token, new_token};
 
 pub use crate::ids::{GUEST_ID_PREFIX, is_guest_id};

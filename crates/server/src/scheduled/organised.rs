@@ -3,8 +3,8 @@
 use sqlx::SqliteConnection;
 
 use super::{filled_in, state_of};
+use crate::matches::store::StoreError;
 use crate::organised::{MAX_MATCHES, OrganisedMatch};
-use crate::store::StoreError;
 
 /// `(id, join token, starts at, place, cancelled, started)`.
 type MatchRow = (String, String, i64, Option<String>, bool, bool);

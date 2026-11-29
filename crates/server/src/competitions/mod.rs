@@ -20,11 +20,11 @@ use serde::{Deserialize, Serialize};
 use sqlx::sqlite::SqliteRow;
 use sqlx::{Row, SqliteConnection};
 
-use crate::players::player_in;
-use crate::push::{Notice, NoticeKind, Payload, queue_in};
-use crate::store::{
+use crate::matches::store::{
     MAX_NAME_CHARS, Store, StoreError, StoredMatch, Tx, clean_text, decode, encode,
 };
+use crate::players::player_in;
+use crate::push::{Notice, NoticeKind, Payload, queue_in};
 use crate::tokens::new_token;
 use schedule::{Schedule, ScheduleInput, Signups, normalize_schedule};
 

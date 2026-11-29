@@ -5,23 +5,20 @@ pub mod calendar;
 pub mod calendar_api;
 pub mod client_ip;
 pub mod clock;
-pub mod commands;
 pub mod competitions;
 pub mod config;
 pub mod db;
 pub mod hub;
 pub mod ids;
+pub mod matches;
 pub mod organised;
 pub mod organised_api;
-pub mod owned;
 pub mod players;
 pub mod push;
 pub mod ratelimit;
-pub mod results;
 pub mod retention;
 pub mod scheduled;
 pub mod starting;
-pub mod store;
 pub mod tick;
 pub mod tokens;
 pub mod web;
@@ -46,8 +43,9 @@ pub use accounts::store as accounts_store;
 pub use accounts::{auth, device, privacy};
 pub use config::Config;
 pub use hub::Hub;
+pub use matches::store::Store;
+pub use matches::{commands, owned, results, store};
 pub use players::linking;
-pub use store::Store;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -68,8 +66,8 @@ pub struct AppState {
     /// holds (a revoked device, a deleted session, a disabled user). [`CREDENTIAL_RECHECK`] in
     /// production; tests shorten it.
     pub credential_recheck: Duration,
-    /// The open list streams per user, capped at [`owned::MAX_LIST_STREAMS`].
-    pub list_streams: Arc<owned::ListStreams>,
+    /// The open list streams per user, capped at [`matches::owned::MAX_LIST_STREAMS`].
+    pub list_streams: Arc<matches::owned::ListStreams>,
     /// The court phones connected to each court, for the coordinator's view.
     pub court_phones: Arc<hub::CourtPhones>,
     /// Wakes the non-stop clock runner ([`competitions::non_stop::runner::run_clock`]) after a clock change.
@@ -92,7 +90,7 @@ impl AppState {
             limits: Arc::new(ratelimit::Limits::new()),
             setup_code: Arc::new(Mutex::new(None)),
             credential_recheck: CREDENTIAL_RECHECK,
-            list_streams: Arc::new(owned::ListStreams::new()),
+            list_streams: Arc::new(matches::owned::ListStreams::new()),
             court_phones: Arc::new(hub::CourtPhones::new()),
             clock_wake: Arc::new(tokio::sync::Notify::new()),
             push: Arc::new(push::Pusher::new(Arc::new(push::ReqwestTransport::new()))),

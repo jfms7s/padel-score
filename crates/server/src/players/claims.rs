@@ -8,9 +8,9 @@ use padel_scoring::Team;
 use serde::{Deserialize, Serialize};
 use sqlx::{Row, SqliteConnection};
 
+use crate::matches::results::parse_team;
+use crate::matches::store::{Store, StoreError};
 use crate::players::linking::{ClaimPreview, link_in, preview_in};
-use crate::results::parse_team;
-use crate::store::{Store, StoreError};
 
 /// How many claims one person can have waiting at once.
 pub const MAX_PENDING_CLAIMS: i64 = 20;

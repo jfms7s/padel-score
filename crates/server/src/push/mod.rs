@@ -22,7 +22,7 @@ use web_push_native::{Auth, WebPushBuilder, p256};
 
 use crate::AppState;
 use crate::config::Config;
-use crate::store::{Store, StoreError, Tx};
+use crate::matches::store::{Store, StoreError, Tx};
 
 /// A user keeps at most this many devices; a new one past it drops the oldest.
 pub const MAX_DEVICES_PER_USER: usize = 10;

@@ -13,7 +13,7 @@ use sqlx::{Row, SqliteConnection};
 
 use padel_scoring::Team;
 
-use crate::store::{MAX_NAME_CHARS, Store, StoreError, Teams, Tx, clean_text};
+use crate::matches::store::{MAX_NAME_CHARS, Store, StoreError, Teams, Tx, clean_text};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Player {

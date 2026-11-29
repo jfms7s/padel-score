@@ -1,7 +1,7 @@
 //! The match API and its live SSE streams.
 //!
 //! - `POST /api/matches` creates a match: 201 `{id, scorer_token, spectator_token}` with
-//!   `Location: /s/{scorer_token}`. A signed-in caller owns it (see [`crate::owned`]); anyone
+//!   `Location: /s/{scorer_token}`. A signed-in caller owns it (see [`crate::matches::owned`]); anyone
 //!   else creates an anonymous quick match.
 //! - `GET /api/score/{token}` and `GET /api/view/{token}` return the `MatchView`.
 //! - `POST /api/score/{token}/commands`, `/replace` and `/final` (a typed final score) run the
@@ -38,16 +38,16 @@ use tokio::sync::broadcast::error::RecvError;
 
 use crate::AppState;
 use crate::accounts::auth::CurrentUser;
-use crate::commands::{
+use crate::competitions::view::event_id_of_match;
+use crate::hub::Subscription;
+use crate::matches::commands::{
     Authority, CommandOutcome, CommandRequest, Executed, FinalRequest, MatchView, ReplaceRequest,
     apply_command_executed, delete_unfinished, record_final_executed, replace_from_executed,
     set_start, view_of,
 };
-use crate::competitions::view::event_id_of_match;
-use crate::hub::Subscription;
+use crate::matches::store::{NewMatch, Store, StoreError, StoredMatch, Teams};
 use crate::players::PlayerSlots;
 use crate::starting::{StartedFrom, create_match_from};
-use crate::store::{NewMatch, Store, StoreError, StoredMatch, Teams};
 
 /// The largest request body accepted, in bytes.
 pub const MAX_BODY_BYTES: usize = 64 * 1024;
@@ -72,7 +72,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/score/{token}/stream", get(score_stream))
         .route("/api/view/{token}/stream", get(view_stream))
         .merge(crate::accounts::api::routes())
-        .merge(crate::owned::routes())
+        .merge(crate::matches::owned::routes())
         .merge(crate::players::api::routes())
         .merge(crate::players::linking_api::routes())
         .merge(crate::accounts::device::routes())

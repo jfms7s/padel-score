@@ -16,7 +16,7 @@ use std::fmt;
 use sqlx::sqlite::SqliteRow;
 use sqlx::{Row, SqliteConnection};
 
-use crate::store::{Store, StoreError, StoredMatch, match_from_row, select_matches};
+use crate::matches::store::{Store, StoreError, StoredMatch, match_from_row, select_matches};
 use crate::tokens::{USER_CODE_ALPHABET, hash_token, new_token, new_user_code};
 
 /// A session lasts 30 days.

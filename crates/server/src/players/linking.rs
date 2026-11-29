@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use serde::Serialize;
 use sqlx::{Row, SqliteConnection};
 
+use crate::matches::store::{MAX_NAME_CHARS, Store, StoreError, Tx};
 use crate::players::{name_key, normalize_name};
-use crate::store::{MAX_NAME_CHARS, Store, StoreError, Tx};
 use crate::tokens::{hash_token, new_token};
 
 /// How long a link code works: 10 minutes.

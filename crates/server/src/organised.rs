@@ -9,8 +9,8 @@
 use serde::Serialize;
 
 use crate::competitions::view::EventSummary;
+use crate::matches::store::{Store, StoreError};
 use crate::scheduled::ScheduledState;
-use crate::store::{Store, StoreError};
 
 /// `matches` is capped at this many.
 pub const MAX_MATCHES: usize = 200;

@@ -6,7 +6,7 @@ use sqlx::SqliteConnection;
 
 use super::places::Place;
 use super::{Audience, Competition, EventTeam, Kind, non_stop, tournament};
-use crate::store::{StoreError, Tx};
+use crate::matches::store::{StoreError, Tx};
 
 /// The kind's settings for storage: `raw` (or the kind's defaults when `None`) checked and
 /// filled in.

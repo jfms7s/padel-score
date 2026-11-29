@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::broadcast;
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 
-use crate::commands::MatchView;
+use crate::matches::commands::MatchView;
 
 /// How many messages a slow stream may fall behind before it lags (and re-reads the store).
 pub const CAPACITY: usize = 16;

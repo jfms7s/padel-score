@@ -27,8 +27,8 @@ use padel_scoring::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::results;
-use crate::store::{
+use crate::matches::results;
+use crate::matches::store::{
     EventState, Store, StoreError, StoredEvent, StoredMatch, Teams, Tx, append, delete_match_in,
     events_in, find_result_in, head_seq_in, is_event_match_in, lock_result, mark, match_by_id_in,
     save_result, set_start_in, touch,

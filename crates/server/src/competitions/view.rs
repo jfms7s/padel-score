@@ -23,10 +23,10 @@ use super::{
     Audience, Competition, EventTeam, Kind, Status, competition_by_id_in, competition_in, kinds,
     teams_in,
 };
-use crate::commands::view_of;
 use crate::hub::CourtPhones;
-use crate::results::FinalScore;
-use crate::store::{Store, StoreError, Teams, decode, events_in, match_by_id_in};
+use crate::matches::commands::view_of;
+use crate::matches::results::FinalScore;
+use crate::matches::store::{Store, StoreError, Teams, decode, events_in, match_by_id_in};
 
 /// An event as listed, and at the top of every detail. The spectator token sits beside it in
 /// [`EventDetail`], never in a list item.

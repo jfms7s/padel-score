@@ -45,10 +45,10 @@ use crate::AppState;
 use crate::accounts;
 use crate::accounts::auth::{AuthVia, Credential, CurrentUser, credential, credential_holds};
 use crate::api::{self, ApiError, ApiJson, ApiPath, internal};
-use crate::commands::{Authority, CommandRequest, MatchView, view_of};
 use crate::competitions::view::court_context;
 use crate::hub::Subscription;
-use crate::store::StoredMatch;
+use crate::matches::commands::{Authority, CommandRequest, MatchView, view_of};
+use crate::matches::store::StoredMatch;
 
 /// The most matches the live list holds.
 pub const LIVE_LIMIT: usize = 20;

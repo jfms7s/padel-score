@@ -8,8 +8,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::accounts::store::User;
+use crate::matches::store::{Store, StoreError};
 use crate::players::linked_history::{LinkedEntry, LinkedPlacing};
-use crate::store::{Store, StoreError};
 use crate::tokens::new_token;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

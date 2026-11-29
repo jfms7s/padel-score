@@ -37,7 +37,7 @@ use crate::competitions::view::{
     event_view,
 };
 use crate::hub::{PhoneGuard, Subscription};
-use crate::store::StoreError;
+use crate::matches::store::StoreError;
 
 pub fn routes() -> Router<AppState> {
     Router::new()

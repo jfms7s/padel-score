@@ -35,14 +35,14 @@ use crate::AppState;
 use crate::accounts;
 use crate::accounts::auth::SessionUser;
 use crate::api::{self, ApiError, ApiJson, ApiPath, internal, now};
-use crate::commands::{Authority, FinalRequest, record_final_executed};
 use crate::competitions::places::Place;
 use crate::competitions::view::{
     CourtOut, EventDetail, EventMatch, EventSummary, event_detail, event_id_of_match,
 };
 use crate::competitions::{CompetitionChange, EventTeam, NewCompetition, TeamChange};
 use crate::hub::Subscription;
-use crate::store::present;
+use crate::matches::commands::{Authority, FinalRequest, record_final_executed};
+use crate::matches::store::present;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -469,7 +469,7 @@ async fn stream(
     // Subscribe before the first read so no change can fall between the two.
     let subscription = state.hub.subscribe_event(&id);
     let first = detail(&state, &user.user.id, &id).await?;
-    let lapsed = crate::owned::lapsed(&state, &headers, &user)?;
+    let lapsed = crate::matches::owned::lapsed(&state, &headers, &user)?;
     let shutdown = state.shutdown.clone().cancelled_owned();
     let watch = EventWatch {
         subscription,

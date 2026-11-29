@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::Kind;
 use super::non_stop::{self, MAX_SCHEDULE_MATCHES, schedule_size};
-use crate::store::{StoreError, normalize_place, present};
+use crate::matches::store::{StoreError, normalize_place, present};
 
 pub const DEFAULT_MIN_TEAMS: u32 = 4;
 /// The bracket sizes a tournament can take.

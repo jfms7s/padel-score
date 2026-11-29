@@ -9,7 +9,7 @@ use sqlx::{Row, SqliteConnection};
 
 use crate::competitions::courts::{advance_court_in, courts_in, next_queued_in};
 use crate::competitions::{Competition, Kind, Status, competition_in, not_cancelled};
-use crate::store::{Store, StoreError, Tx};
+use crate::matches::store::{Store, StoreError, Tx};
 
 /// Start and Resume both count in for this long before the clock moves.
 pub const COUNT_IN_MS: i64 = 5000;

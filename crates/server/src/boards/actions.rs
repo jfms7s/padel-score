@@ -15,8 +15,8 @@ use super::{
     display_name_in, find_by_id_in, find_by_token_in, insert_piece_in, join_in, load_state_in,
     mine, settle_in, view_in,
 };
+use crate::matches::store::{Store, StoreError, Tx};
 use crate::push::{Notice, NoticeKind, queue_in};
-use crate::store::{Store, StoreError, Tx};
 
 /// The columns of a `board_games` row the actions need.
 pub(super) struct GameRow {
