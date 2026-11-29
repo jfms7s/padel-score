@@ -7,11 +7,13 @@
 #   docker buildx build --platform linux/amd64,linux/arm64 -t padel-score .
 #
 # Base images are fully qualified (docker.io/...) so podman/buildkit never ask.
+# Each base image carries its index (manifest-list) digest after the tag, so both platforms resolve;
+# Dependabot (docker ecosystem) refreshes them. The node major must match web/.nvmrc.
 # rust-toolchain.toml is deliberately not copied: the rust:1.97 image already is that toolchain,
 # and the file would make rustup fetch components the build doesn't need.
 
 # The scoring engine compiled to WASM, with its JS glue (scripts/build-wasm.sh).
-FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.97-bookworm AS wasm
+FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.97-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da44bd03019bd70bc0401e42e4a97 AS wasm
 # Must match the wasm-bindgen pin in crates/scoring-wasm/Cargo.toml (build-wasm.sh checks).
 ARG WASM_BINDGEN_VERSION=0.2.129
 RUN set -eu; \
@@ -27,7 +29,7 @@ RUN mkdir -p crates/server/src && echo 'fn main() {}' > crates/server/src/main.r
 COPY scripts/build-wasm.sh ./scripts/
 RUN bash scripts/build-wasm.sh
 
-FROM --platform=$BUILDPLATFORM docker.io/library/node:22-bookworm-slim AS web
+FROM --platform=$BUILDPLATFORM docker.io/library/node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS web
 WORKDIR /web
 COPY web/package.json web/package-lock.json web/.npmrc ./
 RUN npm ci
@@ -36,7 +38,7 @@ COPY --from=wasm /src/web/src/lib/wasm ./src/lib/wasm
 RUN npm run build \
  && grep -q '_app/' build/index.html
 
-FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.97-bookworm AS server
+FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.97-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da44bd03019bd70bc0401e42e4a97 AS server
 ARG ZIG_VERSION=0.13.0
 ARG ZIGBUILD_VERSION=0.20.1
 # Zig comes from PyPI (the ziglang package), which cargo-zigbuild finds on its own.
@@ -70,7 +72,7 @@ RUN touch crates/scoring/src/lib.rs crates/server/src/main.rs crates/server/src/
  && cp target/aarch64-unknown-linux-musl/release/padel-score /out/arm64/
 
 # distroless/static: CA certificates and a nonroot user, nothing else.
-FROM gcr.io/distroless/static-debian12:nonroot AS runtime
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab AS runtime
 ARG TARGETARCH
 # Read by the server at runtime (crates/server/src/config.rs).
 ARG APP_VERSION=
