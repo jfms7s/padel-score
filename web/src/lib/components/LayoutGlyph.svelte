@@ -15,7 +15,7 @@
 	{:else}
 		<rect x="3" y="2" width="10" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2" />
 		<path
-			d="M10 21.5h7a4 4 0 0 0 4-4V13.5M18.8 15.7l2.2-2.2 2.2 2.2"
+			d="M9.5 21.5h7a4 4 0 0 0 4-4V13.5M18.3 15.7l2.2-2.2 2.2 2.2"
 			fill="none"
 			stroke="currentColor"
 			stroke-width="2"

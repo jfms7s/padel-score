@@ -165,7 +165,7 @@
 {/snippet}
 
 {#snippet tools(tone: 'court' | 'board')}
-	{#if back && signedIn}<HomeTool {tone} />{/if}
+	{#if back && signedIn && tone === 'board'}<HomeTool {tone} />{/if}
 	<button type="button" class="tool {tone}" aria-label={f.layout[layoutPref]} title={f.layoutHint} onclick={toggleLayout}>
 		<LayoutGlyph layout={layoutPref} />
 	</button>
@@ -197,7 +197,9 @@
 	{:else if layout === 'court'}
 		<CourtView {model} banner={model.finished ? finishedBanner : undefined}>
 			{#snippet controls()}
-				<div class="court-left"></div>
+				<div class="court-left">
+					{#if back && signedIn}<HomeTool tone="court" />{/if}
+				</div>
 				{@render sync('court')}
 				<div class="court-right">{@render tools('court')}</div>
 			{/snippet}
@@ -383,30 +385,13 @@
 		background: var(--warn-fill);
 		border-color: var(--warn-fill);
 	}
-	.tool {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		min-width: var(--tap);
-		min-height: var(--tap);
-		padding: 0;
-		border-radius: 999px;
-		touch-action: manipulation;
-	}
-	.tool.court {
-		border: 0;
-		color: #fff;
-		background: rgba(5, 11, 18, 0.55);
-	}
-	.tool.board {
-		border: 1px solid var(--line);
-		color: var(--muted);
-		background: transparent;
-	}
 	.court-left,
 	.court-right {
 		display: flex;
 		gap: 8px;
+	}
+	.court-left {
+		justify-content: flex-end;
 	}
 	.finished {
 		display: flex;

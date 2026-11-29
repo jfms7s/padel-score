@@ -138,6 +138,29 @@ button {
 	cursor: pointer;
 }
 
+.tool {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: var(--tap);
+	min-height: var(--tap);
+	padding: 0;
+	border-radius: 999px;
+	text-decoration: none;
+	touch-action: manipulation;
+	pointer-events: auto;
+}
+.tool.court {
+	border: 0;
+	color: #fff;
+	background: rgba(5, 11, 18, 0.55);
+}
+.tool.board {
+	border: 1px solid var(--line);
+	color: var(--muted);
+	background: transparent;
+}
+
 :focus-visible {
 	outline: 3px solid var(--a);
 	outline-offset: 2px;

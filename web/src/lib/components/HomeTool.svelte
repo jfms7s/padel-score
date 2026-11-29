@@ -1,5 +1,5 @@
 <script lang="ts">
-	// The way back to the app from the scorer and spectator screens, styled as their round tools.
+	// The way back to the app from the scorer and spectator screens, styled as their round tools (global `.tool`).
 	import { strings } from '#lib/strings.ts';
 
 	let { tone }: { tone: 'court' | 'board' } = $props();
@@ -17,29 +17,3 @@
 		/>
 	</svg>
 </a>
-
-<style>
-	/* The same round tool as the buttons beside it (their parents style `.tool` button-wise;
-	   a link also needs the box and no underline). */
-	.tool {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		min-width: var(--tap);
-		min-height: var(--tap);
-		padding: 0;
-		border-radius: 999px;
-		text-decoration: none;
-		touch-action: manipulation;
-		pointer-events: auto;
-	}
-	.tool.court {
-		color: #fff;
-		background: rgba(5, 11, 18, 0.55);
-	}
-	.tool.board {
-		border: 1px solid var(--line);
-		color: var(--muted);
-		background: transparent;
-	}
-</style>

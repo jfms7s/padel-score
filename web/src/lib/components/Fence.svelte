@@ -339,7 +339,7 @@
 {/snippet}
 
 {#snippet tools(tone: Tone)}
-	{#if back && signedIn}<HomeTool {tone} />{/if}
+	{#if back && signedIn && tone === 'board'}<HomeTool {tone} />{/if}
 	{@render extraActions?.(tone)}
 	<button type="button" class="tool {tone}" aria-label={f.share} title={f.share} onclick={() => (shareOpen = true)}>
 		<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"
@@ -388,7 +388,10 @@
 	{:else if layout === 'court'}
 		<CourtView {model} onpoint={point} banner={model.finished ? finishedBanner : undefined}>
 			{#snippet controls()}
-				<div class="court-left"><UndoButton onundo={undoLast} disabled={!canUndo} tone="court" /></div>
+				<div class="court-left">
+					{#if back && signedIn}<HomeTool tone="court" />{/if}
+					<UndoButton onundo={undoLast} disabled={!canUndo} tone="court" />
+				</div>
 				{@render sync('court')}
 				<div class="court-right">{@render tools('court')}</div>
 			{/snippet}
@@ -494,26 +497,6 @@
 		border-radius: 50%;
 		background: var(--ball);
 		box-shadow: 0 0 0 1px rgba(5, 11, 18, 0.4);
-	}
-	.tool {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		min-width: var(--tap);
-		min-height: var(--tap);
-		padding: 0;
-		border-radius: 999px;
-		touch-action: manipulation;
-	}
-	.tool.court {
-		border: 0;
-		color: #fff;
-		background: rgba(5, 11, 18, 0.55);
-	}
-	.tool.board {
-		border: 1px solid var(--line);
-		color: var(--muted);
-		background: transparent;
 	}
 	.court-left,
 	.court-right {
