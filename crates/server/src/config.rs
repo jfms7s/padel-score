@@ -58,49 +58,66 @@ impl std::fmt::Display for ConfigError {
 
 /// Whether `origin` (trailing slashes already trimmed) is `http://` or `https://` (any case)
 /// followed by a host and an optional `:port`, with no userinfo, path, query or fragment. An
-/// IPv6 host must be bracketed (`[::1]`); a port is one to five ASCII digits that fit a `u16`.
+/// IPv6 host must be bracketed (`[::1]`); a port is ASCII digits that fit a `u16`.
 fn valid_origin(origin: &str) -> bool {
     let Some((scheme, authority)) = origin.split_once("://") else {
         return false;
     };
-    if !(scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http")) {
+    let scheme_ok = scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http");
+    let forbidden = |c: char| c.is_whitespace() || matches!(c, '/' | '?' | '#' | '@' | '\\');
+    if !scheme_ok || authority.contains(forbidden) {
         return false;
     }
-    if authority
-        .chars()
-        .any(|c| c.is_whitespace() || matches!(c, '/' | '?' | '#' | '@' | '\\'))
-    {
-        return false;
-    }
-    let (host, port) = if let Some(rest) = authority.strip_prefix('[') {
-        // A bracketed IPv6 host, then nothing or `:port`.
-        let Some((inside, after)) = rest.split_once(']') else {
-            return false;
-        };
+    split_host_port(authority).is_some_and(|(host, port)| {
+        !host.is_empty() && !host.contains('[') && port.is_none_or(valid_port)
+    })
+}
+
+/// `authority` as host and optional port: `[v6]`, `[v6]:port`, `host` or `host:port`. `None` for
+/// an unclosed bracket, text after `]` that is not `:port`, or a bracket in a plain host.
+fn split_host_port(authority: &str) -> Option<(&str, Option<&str>)> {
+    if let Some(rest) = authority.strip_prefix('[') {
+        let (inside, after) = rest.split_once(']')?;
         let port = match after {
             "" => None,
-            _ => match after.strip_prefix(':') {
-                Some(port) => Some(port),
-                None => return false,
-            },
+            _ => Some(after.strip_prefix(':')?),
         };
-        (inside, port)
-    } else {
-        let (host, port) = match authority.split_once(':') {
-            Some((host, port)) => (host, Some(port)),
-            None => (authority, None),
-        };
-        if host.contains(['[', ']']) {
-            return false;
-        }
-        (host, port)
-    };
-    if host.is_empty() || host.contains('[') {
-        return false;
+        return Some((inside, port));
     }
-    port.is_none_or(|p| {
-        !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u16>().is_ok()
-    })
+    let (host, port) = match authority.split_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (authority, None),
+    };
+    (!host.contains(['[', ']'])).then_some((host, port))
+}
+
+/// Whether `port` is one or more ASCII digits that fit a `u16` (no sign, no second colon).
+fn valid_port(port: &str) -> bool {
+    !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok()
+}
+
+/// `PORT`: unset or blank is 8080, anything that is not a `u16` is an error.
+fn parse_port(raw: Option<String>) -> Result<u16, ConfigError> {
+    match raw {
+        None => Ok(8080),
+        Some(raw) => raw.parse().map_err(|_| ConfigError::Port(raw)),
+    }
+}
+
+/// `PUBLIC_ORIGIN` with trailing slashes trimmed: unset or blank is `None`, a malformed value
+/// is an error.
+fn parse_public_origin(raw: Option<String>) -> Result<Option<String>, ConfigError> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim_end_matches('/');
+    if trimmed.is_empty() {
+        Ok(None)
+    } else if valid_origin(trimmed) {
+        Ok(Some(trimmed.to_owned()))
+    } else {
+        Err(ConfigError::PublicOrigin(raw))
+    }
 }
 
 impl std::error::Error for ConfigError {}
@@ -183,23 +200,8 @@ impl Config {
             )
         });
         let trusted_proxies = parse_trusted_proxies(&get("TRUSTED_PROXIES").unwrap_or_default())?;
-        let port = match get("PORT") {
-            None => 8080,
-            Some(raw) => raw.parse().map_err(|_| ConfigError::Port(raw))?,
-        };
-        let public_origin = match get("PUBLIC_ORIGIN") {
-            None => None,
-            Some(raw) => {
-                let trimmed = raw.trim_end_matches('/');
-                if trimmed.is_empty() {
-                    None
-                } else if valid_origin(trimmed) {
-                    Some(trimmed.to_owned())
-                } else {
-                    return Err(ConfigError::PublicOrigin(raw));
-                }
-            }
-        };
+        let port = parse_port(get("PORT"))?;
+        let public_origin = parse_public_origin(get("PUBLIC_ORIGIN"))?;
         Ok(Config {
             data_dir,
             database_url,
