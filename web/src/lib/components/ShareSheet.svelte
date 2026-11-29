@@ -1,6 +1,7 @@
 <script lang="ts">
-	// Two QR codes, "Scoring" (a second phone or a watch can keep score) and "Viewing" (read
-	// only), each with a copy-link button.
+	// The "Viewing" QR code (read only) comes first, with a copy-link button. "Scoring" (a second
+	// phone or a watch can keep score) sits below in a disclosure that is closed unless there is
+	// no viewing link to show.
 	import QrCode from '#lib/components/QrCode.svelte';
 	import { strings } from '#lib/strings.ts';
 
@@ -35,6 +36,20 @@
 	}
 </script>
 
+{#snippet figure(key: 'scoring' | 'viewing', label: string, hint: string, link: string)}
+	<figure class="qr">
+		<div class="code"><QrCode text={link} label={s.qr(label)} /></div>
+		<figcaption>
+			<strong>{label}</strong>
+			<span class="hint">{hint}</span>
+			<input class="link" readonly value={link} aria-label={label} onclick={(e) => e.currentTarget.select()} />
+			<button type="button" class="copy" onclick={() => copy(key, link)}>
+				{copied === key ? s.copied : s.copy}
+			</button>
+		</figcaption>
+	</figure>
+{/snippet}
+
 <dialog bind:this={dialog} onclose={() => (open = false)} aria-labelledby="share-title">
 	<div class="sheet">
 		<header>
@@ -44,27 +59,20 @@
 			</form>
 		</header>
 		<div class="codes">
-			{#each [{ key: 'scoring', label: s.scoring, hint: s.scoringHint, link: scoring }, { key: 'viewing', label: s.viewing, hint: s.viewingHint, link: viewing }] as item (item.key)}
-				{@const key = item.key as 'scoring' | 'viewing'}
+			{#if viewing}
+				{@render figure('viewing', s.viewing, s.viewingHint, viewing)}
+			{:else}
 				<figure class="qr">
-					{#if item.link}
-						<div class="code"><QrCode text={item.link} label={s.qr(item.label)} /></div>
-						<figcaption>
-							<strong>{item.label}</strong>
-							<span class="hint">{item.hint}</span>
-							<input class="link" readonly value={item.link} aria-label={item.label} onclick={(e) => e.currentTarget.select()} />
-							<button type="button" class="copy" onclick={() => copy(key, item.link ?? '')}>
-								{copied === key ? s.copied : s.copy}
-							</button>
-						</figcaption>
-					{:else}
-						<figcaption>
-							<strong>{item.label}</strong>
-							<span class="hint">{s.noViewing}</span>
-						</figcaption>
-					{/if}
+					<figcaption>
+						<strong>{s.viewing}</strong>
+						<span class="hint">{s.noViewing}</span>
+					</figcaption>
 				</figure>
-			{/each}
+			{/if}
+			<details open={viewing === null}>
+				<summary>{s.scoringMore}</summary>
+				{@render figure('scoring', s.scoring, s.scoringHint, scoring)}
+			</details>
 		</div>
 		{#if copyFailed}<p class="hint" role="alert">{s.copyFailed}</p>{/if}
 	</div>
@@ -100,9 +108,23 @@
 		font-variation-settings: 'wdth' 85;
 	}
 	.codes {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+		display: flex;
+		flex-direction: column;
 		gap: 16px;
+	}
+	summary {
+		display: flex;
+		align-items: center;
+		min-height: var(--tap);
+		padding: 0 14px;
+		border: 1px solid var(--line);
+		border-radius: 16px;
+		background: var(--glass);
+		font-weight: 650;
+		cursor: pointer;
+	}
+	details[open] summary {
+		margin-bottom: 10px;
 	}
 	.qr {
 		margin: 0;
