@@ -77,7 +77,7 @@ pub fn routes() -> Router<AppState> {
         .merge(crate::linking_api::routes())
         .merge(crate::device::routes())
         .merge(crate::competitions::api::routes())
-        .merge(crate::push_api::routes())
+        .merge(crate::push::api::routes())
         .merge(crate::boards::api::routes())
         .merge(crate::scheduled::api::routes())
         .merge(crate::calendar_api::routes())

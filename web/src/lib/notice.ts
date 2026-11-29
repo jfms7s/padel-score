@@ -1,5 +1,5 @@
 // The text of a push notification, made on the phone: the server sends a kind and data (see
-// crates/server/src/push.rs `Payload`), and the service worker turns it into words here, in the
+// crates/server/src/push/mod.rs `Payload`), and the service worker turns it into words here, in the
 // device's own time zone. The service worker imports this file, so it may use no DOM API.
 
 import { dayLabel, timeRange, timeText } from './dates';

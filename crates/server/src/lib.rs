@@ -25,7 +25,6 @@ pub mod players;
 pub mod players_api;
 pub mod privacy;
 pub mod push;
-pub mod push_api;
 pub mod ratelimit;
 pub mod results;
 pub mod retention;

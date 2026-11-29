@@ -171,7 +171,7 @@ export interface CreatedMatch {
 }
 
 /**
- * What a push carries (crates/server/src/push.rs `Payload`): a kind, a same-origin path and
+ * What a push carries (crates/server/src/push/mod.rs `Payload`): a kind, a same-origin path and
  * the fields that kind uses. The kind is open: a newer server may send one this build lacks.
  */
 export interface NoticePayload {

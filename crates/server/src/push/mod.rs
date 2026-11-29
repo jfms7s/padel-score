@@ -6,6 +6,8 @@
 //! rolled back. The text is made on the phone: a [`Payload`] carries a kind, a same-origin path
 //! and instants, and the service worker formats them in the device's time zone.
 
+pub mod api;
+
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
