@@ -9,6 +9,7 @@
 //! transaction and only queues notices ([`queue_in`]); the HTTP layer wakes the push sender. No
 //! notice goes to the user whose request caused it.
 
+pub mod api;
 mod calendar;
 mod organised;
 
