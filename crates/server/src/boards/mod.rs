@@ -20,8 +20,10 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
 
+use crate::matches::store::{
+    MAX_NAME_CHARS, Store, StoreError, Tx, clean_text, normalize_place, present,
+};
 use crate::push::{Notice, NoticeKind, Payload, queue_in};
-use crate::store::{MAX_NAME_CHARS, Store, StoreError, Tx, clean_text, normalize_place, present};
 use crate::tokens::new_token;
 use formation::{BoardState, Game, Hold, Member, PLACES, SLOT_SECS, Step, settle, uncovered};
 use ranges::{Piece, trim, uncovered_parts};

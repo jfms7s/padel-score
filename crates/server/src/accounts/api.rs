@@ -74,7 +74,7 @@ use crate::accounts::store::{
 };
 use crate::api::{ApiError, ApiJson, now};
 use crate::client_ip::{ClientIp, rate_key};
-use crate::store::StoreError;
+use crate::matches::store::StoreError;
 use crate::tokens::{hash_token, new_user_code};
 
 /// The shortest email accepted, in chars.

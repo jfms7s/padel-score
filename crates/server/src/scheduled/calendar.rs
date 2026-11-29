@@ -5,8 +5,8 @@ use sqlx::SqliteConnection;
 
 use super::{PLACES, filled_in, state_of};
 use crate::calendar::{CalendarItem, MAX_ITEMS, MAX_OPEN, OpenItem, Role};
+use crate::matches::store::{StoreError, Tx};
 use crate::push::{Notice, NoticeKind, Payload, queue_in};
-use crate::store::{StoreError, Tx};
 
 /// `(id, owner, owner name, join token, starts at, place, cancelled, started)`.
 type MatchRow = (

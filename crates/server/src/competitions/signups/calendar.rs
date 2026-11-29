@@ -6,8 +6,8 @@ use sqlx::{Row, SqliteConnection};
 use super::{Entry, MyEntry, layout_in};
 use crate::calendar::{CalendarItem, MAX_ITEMS, MAX_OPEN, OpenItem, Role, WaitingItem};
 use crate::competitions::{Kind, MAX_TEAMS, competition_by_id_in};
+use crate::matches::store::{StoreError, Tx};
 use crate::push::{Notice, NoticeKind, Payload, queue_in};
-use crate::store::{StoreError, Tx};
 
 /// The dated events starting at or after `from` that `user` organises or is signed up for
 /// (cancelled ones too), each with its id for sorting.

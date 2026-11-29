@@ -8,7 +8,7 @@ use sqlx::{Row, SqliteConnection};
 
 use super::courts::{courts_in, event_matches_in};
 use super::{Competition, EventTeam, Status, competition_in, kinds, not_cancelled, teams_in};
-use crate::store::{Store, StoreError, Tx, rotate_scorer_token_in};
+use crate::matches::store::{Store, StoreError, Tx, rotate_scorer_token_in};
 
 /// A place, or a tied range of places (`place` to `place_to`, both included).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

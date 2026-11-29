@@ -7,15 +7,15 @@ use std::time::Duration;
 use sqlx::SqliteConnection;
 
 use crate::AppState;
-use crate::commands::{
-    Authority, Command, CommandOutcome, CommandRequest, MatchView, apply_command, view_of,
-};
 use crate::competitions::non_stop::clock::{
     any_running_non_stop_in, clear_time_up_in, due_go_in, due_slots_in, mark_done_in,
     next_deadline_in, pending_time_up_in, went_in,
 };
-use crate::results;
-use crate::store::{
+use crate::matches::commands::{
+    Authority, Command, CommandOutcome, CommandRequest, MatchView, apply_command, view_of,
+};
+use crate::matches::results;
+use crate::matches::store::{
     EventState, Store, StoreError, StoredMatch, Tx, events_in, mark, match_by_id_in, touch,
 };
 

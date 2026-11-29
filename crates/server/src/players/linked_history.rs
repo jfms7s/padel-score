@@ -9,12 +9,12 @@ use padel_scoring::Team;
 use serde::Serialize;
 use sqlx::{QueryBuilder, Row, Sqlite};
 
-use crate::results::{
+use crate::matches::results::{
     Cursor, EventContext, FinalScore, Outcome, Record, entry_from_row, event_joins,
     history_columns, outcome_of, parse_team, placing_from_row, push_page, record_columns,
     record_from_row, split_page,
 };
-use crate::store::{Store, StoreError, Teams};
+use crate::matches::store::{Store, StoreError, Teams};
 
 /// One match in a combined history. The full form shows names, the coordinator and the match
 /// link; the redacted form (`redacted: true`) has none of those keys.

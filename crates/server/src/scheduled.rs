@@ -21,11 +21,11 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Row, SqliteConnection};
 
 use crate::boards::formation::FILL_CUTOFF_SECS;
+use crate::matches::store::{Store, StoreError, Tx, decode, encode, normalize_place, present};
 use crate::players::linked_player_in;
 use crate::players::linking::auto_entry_in;
 use crate::push::{Notice, NoticeKind, Payload, queue_in};
 use crate::starting::{StartPlayer, StartPlayers, StartedFrom, check_window};
-use crate::store::{Store, StoreError, Tx, decode, encode, normalize_place, present};
 use crate::tokens::new_token;
 
 /// How long a match lasts for the "past" mark, the longest game.

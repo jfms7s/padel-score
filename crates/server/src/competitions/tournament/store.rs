@@ -15,7 +15,7 @@ use crate::competitions::places::{Place, validate_places, write_placings_in};
 use crate::competitions::{
     Audience, Competition, Kind, Status, competition_in, not_cancelled, teams_in,
 };
-use crate::store::{Store, StoreError, Tx};
+use crate::matches::store::{Store, StoreError, Tx};
 
 fn to_u32(n: i64) -> Result<u32, StoreError> {
     u32::try_from(n).map_err(|e| StoreError::Db(sqlx::Error::Decode(Box::new(e))))

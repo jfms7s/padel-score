@@ -18,10 +18,10 @@ use sqlx::{Row, SqliteConnection};
 use super::{
     Competition, Status, clean_name, competition_by_id_in, competition_in, not_cancelled, team_in,
 };
-use crate::players::insert_match_players_in;
-use crate::store::{
+use crate::matches::store::{
     NewMatch, Store, StoreError, Teams, Tx, create_match_in, rotate_scorer_token_in,
 };
+use crate::players::insert_match_players_in;
 use crate::tokens::new_token;
 
 /// The most courts one event holds.

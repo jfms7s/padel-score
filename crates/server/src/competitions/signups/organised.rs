@@ -5,8 +5,8 @@ use sqlx::SqliteConnection;
 use super::layout_in;
 use crate::competitions::competition_by_id_in;
 use crate::competitions::view::EventSummary;
+use crate::matches::store::StoreError;
 use crate::organised::OrganisedEvent;
-use crate::store::StoreError;
 
 /// Every event `user` owns, newest first, each with its team and court counts as
 /// `GET /api/events` lists them and its sign-up counts.

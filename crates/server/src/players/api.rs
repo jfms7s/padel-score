@@ -29,11 +29,11 @@ use crate::AppState;
 use crate::accounts;
 use crate::accounts::auth::SessionUser;
 use crate::api::{ApiError, ApiJson, ApiPath, now};
-use crate::players::linking::Link;
-use crate::players::{Player, PlayerChange};
-use crate::results::{
+use crate::matches::results::{
     Cursor, DEFAULT_PAGE, HistoryEntry, MAX_PAGE, Placing, PlayerHistoryEntry, Record,
 };
+use crate::players::linking::Link;
+use crate::players::{Player, PlayerChange};
 
 pub fn routes() -> Router<AppState> {
     Router::new()

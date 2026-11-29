@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use crate::AppState;
-use crate::store::{Store, StoreError};
+use crate::matches::store::{Store, StoreError};
 
 /// How long (30 days) an idle match, its stored command results or an ended board is kept.
 pub const RETENTION_SECS: i64 = 2_592_000;

@@ -48,7 +48,7 @@ use crate::accounts::store::{
 };
 use crate::api::{ApiError, ApiJson, ApiPath, now};
 use crate::client_ip::{ClientIp, rate_key};
-use crate::store::StoreError;
+use crate::matches::store::StoreError;
 
 /// The page that shows the code's entry form, relative to the server.
 pub const VERIFICATION_URI: &str = "/link";

@@ -2,8 +2,8 @@
 
 use sqlx::SqliteConnection;
 
+use crate::matches::store::StoreError;
 use crate::organised::{MAX_BOARDS, OrganisedBoard};
-use crate::store::StoreError;
 
 /// `(token, title, place, starts at, ends at, members, games)`.
 type BoardRow = (String, String, Option<String>, i64, i64, i64, i64);

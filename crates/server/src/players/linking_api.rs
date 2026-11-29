@@ -58,11 +58,11 @@ use crate::accounts::auth::SessionUser;
 use crate::accounts::privacy::{Viewer, Visibility, redact, redact_placing, viewer_of};
 use crate::accounts::{self, fragment_url};
 use crate::api::{ApiError, ApiJson, ApiPath, now};
+use crate::matches::results::Record;
 use crate::players::api::{Page, PageQuery, page_of};
 use crate::players::claims::{Claim, ClaimTarget, EventSlotState, MyClaim, SlotState};
 use crate::players::linked_history::{LinkedEntry, LinkedPlacing};
 use crate::players::linking::{ClaimPreview, MyLink};
-use crate::results::Record;
 
 /// Where the PWA's link page lives; the code follows in the fragment.
 const LINK_PAGE: &str = "/link-player";

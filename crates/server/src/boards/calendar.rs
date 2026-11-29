@@ -7,8 +7,8 @@ use sqlx::SqliteConnection;
 
 use super::{BoardTuple, RequestKind, game_state, view_in};
 use crate::calendar::{BoardStrip, CalendarItem, MAX_ITEMS, WaitingItem};
+use crate::matches::store::{StoreError, Tx};
 use crate::push::{Notice, NoticeKind, Payload, queue_in};
-use crate::store::{StoreError, Tx};
 
 /// `(id, starts at, ends at, played, board token, board title, board place)`.
 type GameRow = (String, i64, i64, bool, String, String, Option<String>);

@@ -17,9 +17,9 @@ use serde::{Deserialize, Serialize};
 use sqlx::sqlite::SqliteRow;
 use sqlx::{QueryBuilder, Row, Sqlite};
 
-use crate::commands::view_of;
+use crate::matches::commands::view_of;
+use crate::matches::store::{Store, StoreError, StoredMatch, Teams, Tx, events_in, match_by_id_in};
 use crate::players::PlayerSlots;
-use crate::store::{Store, StoreError, StoredMatch, Teams, Tx, events_in, match_by_id_in};
 
 /// The final score as stored in `match_results.score` (JSON).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

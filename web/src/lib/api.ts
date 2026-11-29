@@ -1,4 +1,4 @@
-// The match API (crates/server/src/api.rs). Paths are relative: in production the same binary
+// The match API (crates/server/src/matches/api.rs). Paths are relative: in production the same binary
 // serves the app and the API, and in dev vite proxies /api to it.
 
 import { int, isMatchView, isObj, str } from './guards';

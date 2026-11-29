@@ -8,7 +8,7 @@ use sqlx::SqliteConnection;
 
 use super::places::Place;
 use super::{Audience, Competition, EventTeam, Status};
-use crate::store::{StoreError, Tx};
+use crate::matches::store::{StoreError, Tx};
 
 use bracket::{Layout, Plan};
 
