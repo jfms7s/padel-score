@@ -29,7 +29,7 @@ use crate::AppState;
 use crate::accounts;
 use crate::accounts::auth::SessionUser;
 use crate::api::{ApiError, ApiJson, ApiPath, now};
-use crate::linking::Link;
+use crate::players::linking::Link;
 use crate::players::{Player, PlayerChange};
 use crate::results::{
     Cursor, DEFAULT_PAGE, HistoryEntry, MAX_PAGE, Placing, PlayerHistoryEntry, Record,

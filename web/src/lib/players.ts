@@ -1,4 +1,4 @@
-// The signed-in user's player list (crates/server/src/players_api.rs) and history, typed, plus
+// The signed-in user's player list (crates/server/src/players/api.rs) and history, typed, plus
 // the pure helpers the picker and the list page share.
 //
 // Every call goes through api.ts's accountRequest with `signedIn`, so it gets the account

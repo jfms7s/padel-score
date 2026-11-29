@@ -1,5 +1,5 @@
 // Linking player entries to accounts, claims and the combined history
-// (crates/server/src/linking_api.rs), typed, plus the pure helpers the pages share.
+// (crates/server/src/players/linking_api.rs), typed, plus the pure helpers the pages share.
 //
 // Every call goes through api.ts's accountRequest. `signedIn` marks the calls that need a
 // session. Codes travel in request bodies only, never in a path or query. `getProfile` is the one

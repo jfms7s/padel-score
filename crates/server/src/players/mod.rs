@@ -1,6 +1,12 @@
 //! The coordinator's player list: named people a signed-in user picks from when setting up a
 //! match. Players are archived, never deleted, and unique per owner on [`name_key`].
 
+pub mod api;
+pub mod claims;
+pub mod linked_history;
+pub mod linking;
+pub mod linking_api;
+
 use serde::{Deserialize, Serialize};
 use sqlx::sqlite::SqliteRow;
 use sqlx::{Row, SqliteConnection};

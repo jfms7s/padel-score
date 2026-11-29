@@ -8,7 +8,7 @@ use padel_scoring::Team;
 use serde::{Deserialize, Serialize};
 use sqlx::{Row, SqliteConnection};
 
-use crate::linking::{ClaimPreview, link_in, preview_in};
+use crate::players::linking::{ClaimPreview, link_in, preview_in};
 use crate::results::parse_team;
 use crate::store::{Store, StoreError};
 

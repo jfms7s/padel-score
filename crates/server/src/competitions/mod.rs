@@ -2,7 +2,7 @@
 //! UI word; here it is a competition, because the `events` table is the per-match point log.
 //!
 //! The kind-specific parts (tournament, non-stop) sit behind [`kinds`]; this module holds what
-//! both share. Like `players.rs`, it takes `now` as a parameter, writes inside
+//! both share. Like `players/mod.rs`, it takes `now` as a parameter, writes inside
 //! [`Store::begin`], and exposes `*_in` variants for callers already in a transaction.
 
 pub mod api;

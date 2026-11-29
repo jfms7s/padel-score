@@ -32,7 +32,7 @@ use super::{
     Competition, Kind, MAX_TEAMS, Status, add_team_in, cancel_in, clean_name, competition_by_id_in,
     competition_by_join_token_in, competition_in, not_cancelled,
 };
-use crate::linking::{auto_entry_in, plain_entry_in};
+use crate::players::linking::{auto_entry_in, plain_entry_in};
 use crate::push::{Notice, NoticeKind, Payload, queue_in};
 use crate::store::{Store, StoreError, Tx};
 use crate::tokens::new_token;

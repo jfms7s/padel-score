@@ -11,7 +11,7 @@
 //!   409 `player_linked` / `link_overlaps`.
 //! - `POST /api/players/{id}/link-me` and `DELETE /api/players/{id}/link` are 204, or 404.
 //!
-//! Claims (see [`crate::claims`]), all for a session user:
+//! Claims (see [`crate::players::claims`]), all for a session user:
 //!
 //! - `GET /api/view/{token}/slots` is `{items: [SlotState]}`, or 404 for an unknown token.
 //! - `GET /api/event-view/{token}/slots` is `{items: [EventSlotState]}` (each team's two players,
@@ -29,7 +29,8 @@
 //!   409 `claim_decided`.
 //! - `GET /api/me/links` is `{items: [MyLink]}`; `DELETE /api/me/links/{player_id}` is 204 or 404.
 //!
-//! Combined history and privacy (see [`crate::accounts::privacy`], [`crate::linked_history`]):
+//! Combined history and privacy (see [`crate::accounts::privacy`],
+//! [`crate::players::linked_history`]):
 //!
 //! - `GET /api/me/results?before=&limit=` is the caller's `LinkedHistory`, all in full form.
 //! - `GET /api/me/privacy` and `PUT /api/me/privacy` `{visibility}` are the `Privacy`; a missing
@@ -57,10 +58,10 @@ use crate::accounts::auth::SessionUser;
 use crate::accounts::privacy::{Viewer, Visibility, redact, redact_placing, viewer_of};
 use crate::accounts::{self, fragment_url};
 use crate::api::{ApiError, ApiJson, ApiPath, now};
-use crate::claims::{Claim, ClaimTarget, EventSlotState, MyClaim, SlotState};
-use crate::linked_history::{LinkedEntry, LinkedPlacing};
-use crate::linking::{ClaimPreview, MyLink};
-use crate::players_api::{Page, PageQuery, page_of};
+use crate::players::api::{Page, PageQuery, page_of};
+use crate::players::claims::{Claim, ClaimTarget, EventSlotState, MyClaim, SlotState};
+use crate::players::linked_history::{LinkedEntry, LinkedPlacing};
+use crate::players::linking::{ClaimPreview, MyLink};
 use crate::results::Record;
 
 /// Where the PWA's link page lives; the code follows in the fragment.
