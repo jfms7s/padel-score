@@ -21,9 +21,10 @@ updates:
     schedule:
       interval: weekly
     ignore:
+      # The wildcards match whatever form Dependabot records (`rust`, `library/rust`, `docker.io/library/rust`).
       # The Rust toolchain is pinned in rust-toolchain.toml and ci.yml; only refresh the digest.
-      - dependency-name: "docker.io/library/rust"
+      - dependency-name: "*rust"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
       # The Node major is pinned by web/.nvmrc; only refresh the digest and minor/patch.
-      - dependency-name: "docker.io/library/node"
+      - dependency-name: "*node"
         update-types: ["version-update:semver-major"]

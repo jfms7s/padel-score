@@ -38,4 +38,10 @@ check pass "quoted value" "$(scratch quoted "        uses: \"actions/checkout@$s
 check pass "FROM earlier stage and scratch" "$(scratch stage "      - uses: ./x" "$good_from
 FROM b AS c
 FROM scratch")"
+check pass "FROM earlier stage with different case" "$(scratch stagecase "      - uses: ./x" "FROM docker.io/library/rust:1@sha256:$dig AS Build
+FROM build AS c")"
+check fail "quoted key with tag-pinned action" "$(scratch quotedkey "      - \"uses\": actions/checkout@v4" "$good_from")"
+check fail "single-quoted key with tag-pinned action" "$(scratch squotedkey "        'uses': actions/checkout@v4" "$good_from")"
+mkdir -p "$tmp/empty"
+check fail "empty root" "$tmp/empty"
 exit $fail

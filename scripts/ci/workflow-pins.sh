@@ -19,8 +19,8 @@ for f in "$root"/.github/workflows/*.yml "$root"/.github/workflows/*.yaml; do
   n=0
   while IFS= read -r line || [ -n "$line" ]; do
     n=$((n + 1))
-    [[ "$line" =~ ^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*(.*)$ ]] || continue
-    val="${BASH_REMATCH[2]}"
+    [[ "$line" =~ ^[[:space:]]*(-[[:space:]]+)?([\"\']?)uses([\"\']?):[[:space:]]*(.*)$ ]] || continue
+    val="${BASH_REMATCH[4]}"
     if [[ "$val" =~ ^\"([^\"]*)\" ]] || [[ "$val" =~ ^\'([^\']*)\' ]]; then
       val="${BASH_REMATCH[1]}"
     else
@@ -53,14 +53,19 @@ if [ -f "$df" ]; then
     for i in "${!words[@]}"; do
       if [[ "${words[$i]}" =~ ^[Aa][Ss]$ ]]; then alias="${words[$((i + 1))]:-}"; fi
     done
-    if [ "$img" != scratch ] && [[ "$stages" != *" $img "* ]]; then
+    lc_img="${img,,}"
+    if [ "$lc_img" != scratch ] && [[ "$stages" != *" $lc_img "* ]]; then
       checked=$((checked + 1))
       [[ "$img" =~ @sha256:[0-9a-f]{64}$ ]] || offend "Dockerfile:$n" "$img"
     fi
-    [ -z "$alias" ] || stages="$stages$alias "
+    [ -z "$alias" ] || stages="$stages${alias,,} "
   done <"$df"
 fi
 
+if [ "$checked" -eq 0 ]; then
+  echo "workflow-pins: found no references to check under $root (missing .github/workflows?)" >&2
+  exit 1
+fi
 if [ "$bad" -gt 0 ]; then
   echo "workflow-pins: $bad of $checked failed. Pin actions to a commit SHA and images to an index digest." >&2
   exit 1

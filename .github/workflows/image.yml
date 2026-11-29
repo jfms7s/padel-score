@@ -12,9 +12,9 @@ on:
       - Cargo.lock
       - rust-toolchain.toml
       - crates/**
-      - web/package.json
-      - web/package-lock.json
+      - web/**
       - scripts/build-wasm.sh
+      - scripts/ci/wait-healthy.sh
       - .github/workflows/image.yml
   push:
     branches: [main]
@@ -25,9 +25,9 @@ on:
       - Cargo.lock
       - rust-toolchain.toml
       - crates/**
-      - web/package.json
-      - web/package-lock.json
+      - web/**
       - scripts/build-wasm.sh
+      - scripts/ci/wait-healthy.sh
       - .github/workflows/image.yml
 
 permissions: {}
