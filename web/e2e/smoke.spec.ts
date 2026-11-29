@@ -20,6 +20,17 @@ test('set up, sign in, score a match, undo, reload', async ({ page }) => {
 		if (!sessionProbe) problems.push(`console.error: ${m.text()} (${m.location().url})`);
 	});
 
+	// The page's CSP is a <meta> tag; a violation (a blocked script, wasm, style or request) is
+	// reported as a DOM event, which the console does not always echo.
+	await page.addInitScript(() => {
+		const w = window as unknown as { cspViolations: string[] };
+		w.cspViolations = [];
+		document.addEventListener('securitypolicyviolation', (e) => {
+			w.cspViolations.push(`${e.violatedDirective} blocked ${e.blockedURI}`);
+		});
+	});
+	const cspViolations = () => page.evaluate(() => (window as unknown as { cspViolations: string[] }).cspViolations);
+
 	await page.goto('/setup');
 	await page.getByLabel('Setup code').fill('e2e-setup-code');
 	await page.getByLabel('Your name').fill('E2E Admin');
@@ -67,5 +78,6 @@ test('set up, sign in, score a match, undo, reload', async ({ page }) => {
 	await page.reload();
 	await expect(score('30', '0')).toBeAttached();
 
+	expect(await cspViolations()).toEqual([]);
 	expect(problems).toEqual([]);
 });
