@@ -532,7 +532,7 @@ async fn send(s: &Store, match_id: &str, client_id: &str, commands: Vec<Command>
         base_revision: 0,
         commands,
     };
-    match apply_command(s, &m, req, NOW, Authority::Owner)
+    match apply_command(s, &m, req, Authority::Owner, NOW)
         .await
         .unwrap()
     {

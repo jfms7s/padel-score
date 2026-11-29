@@ -152,7 +152,7 @@ async fn finish_by_scorer(s: &Store, match_id: &str) {
         commands: vec![Command::Point { team: Team::A }; 24],
     };
     applied(
-        apply_command(s, &m, req, NOW, Authority::Scorer)
+        apply_command(s, &m, req, Authority::Scorer, NOW)
             .await
             .unwrap(),
     );
@@ -213,7 +213,7 @@ async fn scorer_command(s: &Store, scorer_token: &str, command: Command) -> Comm
         base_revision: m.revision,
         commands: vec![command],
     };
-    apply_command(s, &m, req, NOW, Authority::Scorer)
+    apply_command(s, &m, req, Authority::Scorer, NOW)
         .await
         .unwrap()
 }

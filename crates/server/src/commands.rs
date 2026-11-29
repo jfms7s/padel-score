@@ -222,10 +222,10 @@ pub async fn apply_command(
     store: &Store,
     m: &StoredMatch,
     req: CommandRequest,
-    now: i64,
     authority: Authority,
+    now: i64,
 ) -> Result<CommandOutcome, StoreError> {
-    Ok(apply_command_executed(store, m, req, now, authority)
+    Ok(apply_command_executed(store, m, req, authority, now)
         .await?
         .outcome)
 }
@@ -236,8 +236,8 @@ pub async fn apply_command_executed(
     store: &Store,
     m: &StoredMatch,
     req: CommandRequest,
-    now: i64,
     authority: Authority,
+    now: i64,
 ) -> Result<Executed, StoreError> {
     let guard = if req.batch {
         Guard::Batch {
@@ -264,10 +264,10 @@ pub async fn replace_from(
     store: &Store,
     m: &StoredMatch,
     req: ReplaceRequest,
-    now: i64,
     authority: Authority,
+    now: i64,
 ) -> Result<CommandOutcome, StoreError> {
-    Ok(replace_from_executed(store, m, req, now, authority)
+    Ok(replace_from_executed(store, m, req, authority, now)
         .await?
         .outcome)
 }
@@ -277,8 +277,8 @@ pub async fn replace_from_executed(
     store: &Store,
     m: &StoredMatch,
     req: ReplaceRequest,
-    now: i64,
     authority: Authority,
+    now: i64,
 ) -> Result<Executed, StoreError> {
     let guard = Guard::Replace {
         base_revision: req.base_revision,

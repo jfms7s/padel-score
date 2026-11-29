@@ -960,7 +960,7 @@ async fn win_for_a(s: &Store, match_id: &str) {
         base_revision: 0,
         commands: vec![Command::Point { team: Team::A }; 24],
     };
-    match apply_command(s, &m, req, 50, Authority::Scorer)
+    match apply_command(s, &m, req, Authority::Scorer, 50)
         .await
         .unwrap()
     {

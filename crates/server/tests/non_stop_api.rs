@@ -148,7 +148,7 @@ impl Ev {
             base_revision: m.revision,
             commands,
         };
-        match apply_command(self.store(), &m, req, NOW, Authority::Owner)
+        match apply_command(self.store(), &m, req, Authority::Owner, NOW)
             .await
             .unwrap()
         {
@@ -557,7 +557,7 @@ async fn replace_dropping_time_up_is_reasserted() {
         base_seq: time_up_seq - 1,
         commands: points(&[Team::B, Team::B]),
     };
-    match replace_from(ev.store(), &m, req, NOW, Authority::Scorer)
+    match replace_from(ev.store(), &m, req, Authority::Scorer, NOW)
         .await
         .unwrap()
     {
@@ -615,7 +615,7 @@ async fn undo_of_time_up_is_reasserted() {
             target_seq: time_up_seq,
         }],
     };
-    match apply_command(ev.store(), &m, req, NOW, Authority::Scorer)
+    match apply_command(ev.store(), &m, req, Authority::Scorer, NOW)
         .await
         .unwrap()
     {

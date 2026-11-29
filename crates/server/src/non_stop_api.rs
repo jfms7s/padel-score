@@ -342,7 +342,7 @@ async fn time_up_match(
         base_revision: m.revision,
         commands: vec![Command::TimeUp],
     };
-    let outcome = apply_command(&state.store, &m, req, now_secs, Authority::Owner).await?;
+    let outcome = apply_command(&state.store, &m, req, Authority::Owner, now_secs).await?;
     match &outcome {
         CommandOutcome::Applied(_) => {}
         CommandOutcome::Replayed { status, .. } => {
