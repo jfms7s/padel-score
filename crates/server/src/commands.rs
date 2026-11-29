@@ -222,10 +222,10 @@ pub async fn apply_command(
     store: &Store,
     m: &StoredMatch,
     req: CommandRequest,
-    now: i64,
     authority: Authority,
+    now: i64,
 ) -> Result<CommandOutcome, StoreError> {
-    Ok(apply_command_executed(store, m, req, now, authority)
+    Ok(apply_command_executed(store, m, req, authority, now)
         .await?
         .outcome)
 }
@@ -236,8 +236,8 @@ pub async fn apply_command_executed(
     store: &Store,
     m: &StoredMatch,
     req: CommandRequest,
-    now: i64,
     authority: Authority,
+    now: i64,
 ) -> Result<Executed, StoreError> {
     let guard = if req.batch {
         Guard::Batch {
@@ -264,10 +264,10 @@ pub async fn replace_from(
     store: &Store,
     m: &StoredMatch,
     req: ReplaceRequest,
-    now: i64,
     authority: Authority,
+    now: i64,
 ) -> Result<CommandOutcome, StoreError> {
-    Ok(replace_from_executed(store, m, req, now, authority)
+    Ok(replace_from_executed(store, m, req, authority, now)
         .await?
         .outcome)
 }
@@ -277,8 +277,8 @@ pub async fn replace_from_executed(
     store: &Store,
     m: &StoredMatch,
     req: ReplaceRequest,
-    now: i64,
     authority: Authority,
+    now: i64,
 ) -> Result<Executed, StoreError> {
     let guard = Guard::Replace {
         base_revision: req.base_revision,
@@ -481,6 +481,42 @@ fn plan(effective: Vec<Candidate>, head_seq: i64, commands: &[Command]) -> Optio
     Some(plan)
 }
 
+/// The seqs a guard marks replaced, or `None` when it refuses the request (a conflict).
+/// - `Live`: always accepted, replaces nothing.
+/// - `Batch`: accepted only on the current `revision`, replaces nothing.
+/// - `Replace`: accepted only on the current `revision` with `0 <= base_seq <= head_seq`;
+///   replaces the effective events after `base_seq`.
+/// - `Final`: accepted without a `base_revision` or on the current one; replaces every
+///   effective event.
+fn replaced_by(
+    guard: &Guard,
+    revision: i64,
+    events: &[StoredEvent],
+    head_seq: i64,
+) -> Option<Vec<i64>> {
+    match *guard {
+        Guard::Live => Some(Vec::new()),
+        Guard::Batch { base_revision } => (base_revision == revision).then(Vec::new),
+        Guard::Replace {
+            base_revision,
+            base_seq,
+        } => (base_revision == revision && (0..=head_seq).contains(&base_seq))
+            .then(|| effective_seqs_after(events, base_seq)),
+        Guard::Final { base_revision } => base_revision
+            .is_none_or(|r| r == revision)
+            .then(|| effective_seqs_after(events, i64::MIN)),
+    }
+}
+
+/// The seqs of the effective events after `after`.
+fn effective_seqs_after(events: &[StoredEvent], after: i64) -> Vec<i64> {
+    events
+        .iter()
+        .filter(|e| e.state == EventState::Effective && e.seq > after)
+        .map(|e| e.seq)
+        .collect()
+}
+
 async fn save(
     tx: &mut Tx<'_>,
     match_id: &str,
@@ -526,38 +562,8 @@ async fn execute(
         Ok(CommandOutcome::Conflict(view_of(&m, &events).map_err(corrupt)?).into())
     };
     let locks = authority == Authority::Owner && matches!(guard, Guard::Final { .. });
-
-    let replaced: Vec<i64> = match guard {
-        Guard::Live => Vec::new(),
-        Guard::Batch { base_revision } => {
-            if base_revision != m.revision {
-                return conflict();
-            }
-            Vec::new()
-        }
-        Guard::Replace {
-            base_revision,
-            base_seq,
-        } => {
-            if base_revision != m.revision || base_seq < 0 || base_seq > head_seq {
-                return conflict();
-            }
-            events
-                .iter()
-                .filter(|e| e.state == EventState::Effective && e.seq > base_seq)
-                .map(|e| e.seq)
-                .collect()
-        }
-        Guard::Final { base_revision } => {
-            if base_revision.is_some_and(|r| r != m.revision) {
-                return conflict();
-            }
-            events
-                .iter()
-                .filter(|e| e.state == EventState::Effective)
-                .map(|e| e.seq)
-                .collect()
-        }
+    let Some(replaced) = replaced_by(&guard, m.revision, &events, head_seq) else {
+        return conflict();
     };
 
     let effective = events
@@ -613,4 +619,136 @@ async fn execute(
     save(&mut tx, match_id, client_id, &outcome).await?;
     tx.commit().await?;
     Ok(Executed { outcome, withdrawn })
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
+mod tests {
+    use super::*;
+
+    const REVISION: i64 = 3;
+
+    fn event(seq: i64, state: EventState) -> StoredEvent {
+        StoredEvent {
+            seq,
+            event: Event::TimeUp,
+            client_id: format!("c{seq}"),
+            state,
+            created_at: 0,
+        }
+    }
+
+    /// Seqs 1..=5, with 2 undone and 4 replaced; head is 5.
+    fn log() -> Vec<StoredEvent> {
+        vec![
+            event(1, EventState::Effective),
+            event(2, EventState::Undone),
+            event(3, EventState::Effective),
+            event(4, EventState::Replaced),
+            event(5, EventState::Effective),
+        ]
+    }
+
+    #[test]
+    fn replaced_by_follows_each_guard_rule() {
+        let cases: Vec<(&str, Guard, Option<Vec<i64>>)> = vec![
+            ("live accepts", Guard::Live, Some(vec![])),
+            (
+                "batch current revision accepts",
+                Guard::Batch {
+                    base_revision: REVISION,
+                },
+                Some(vec![]),
+            ),
+            (
+                "batch stale revision refuses",
+                Guard::Batch {
+                    base_revision: REVISION - 1,
+                },
+                None,
+            ),
+            (
+                "replace valid accepts, only effective seqs after base_seq",
+                Guard::Replace {
+                    base_revision: REVISION,
+                    base_seq: 1,
+                },
+                Some(vec![3, 5]),
+            ),
+            (
+                "replace at base_seq 0 takes every effective seq",
+                Guard::Replace {
+                    base_revision: REVISION,
+                    base_seq: 0,
+                },
+                Some(vec![1, 3, 5]),
+            ),
+            (
+                "replace at head accepts and replaces nothing",
+                Guard::Replace {
+                    base_revision: REVISION,
+                    base_seq: 5,
+                },
+                Some(vec![]),
+            ),
+            (
+                "replace stale revision refuses",
+                Guard::Replace {
+                    base_revision: REVISION + 1,
+                    base_seq: 1,
+                },
+                None,
+            ),
+            (
+                "replace negative base_seq refuses",
+                Guard::Replace {
+                    base_revision: REVISION,
+                    base_seq: -1,
+                },
+                None,
+            ),
+            (
+                "replace base_seq past head refuses",
+                Guard::Replace {
+                    base_revision: REVISION,
+                    base_seq: 6,
+                },
+                None,
+            ),
+            (
+                "final current revision accepts, every effective seq",
+                Guard::Final {
+                    base_revision: Some(REVISION),
+                },
+                Some(vec![1, 3, 5]),
+            ),
+            (
+                "final without a revision accepts, every effective seq",
+                Guard::Final {
+                    base_revision: None,
+                },
+                Some(vec![1, 3, 5]),
+            ),
+            (
+                "final stale revision refuses",
+                Guard::Final {
+                    base_revision: Some(REVISION - 1),
+                },
+                None,
+            ),
+        ];
+        let events = log();
+        for (name, guard, expected) in cases {
+            assert_eq!(
+                replaced_by(&guard, REVISION, &events, 5),
+                expected,
+                "{name}"
+            );
+        }
+    }
 }

@@ -96,7 +96,7 @@ async fn pretty_matches_serde_for_a_real_match_view() {
         base_revision: 0,
         commands: vec![Command::Point { team: Team::A }; 3],
     };
-    let CommandOutcome::Applied(view) = apply_command(&s, &m, req, 1_001, Authority::Scorer)
+    let CommandOutcome::Applied(view) = apply_command(&s, &m, req, Authority::Scorer, 1_001)
         .await
         .unwrap()
     else {

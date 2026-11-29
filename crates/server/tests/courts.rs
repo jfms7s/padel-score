@@ -128,7 +128,7 @@ async fn finish_as(s: &Store, match_id: &str, authority: Authority) {
         base_revision: 0,
         commands: vec![Command::Point { team: Team::A }; 24],
     };
-    match apply_command(s, &m, req, NOW, authority).await.unwrap() {
+    match apply_command(s, &m, req, authority, NOW).await.unwrap() {
         CommandOutcome::Applied(_) => {}
         other => panic!("expected Applied, got {other:?}"),
     }

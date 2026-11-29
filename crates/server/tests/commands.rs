@@ -100,7 +100,7 @@ fn conflict(o: CommandOutcome) -> MatchView {
 }
 
 async fn run(s: &Store, m: &StoredMatch, req: CommandRequest) -> CommandOutcome {
-    apply_command(s, m, req, NOW + 1, Authority::Scorer)
+    apply_command(s, m, req, Authority::Scorer, NOW + 1)
         .await
         .unwrap()
 }
@@ -173,8 +173,8 @@ async fn a_batch_of_points_shares_one_recorded_time() {
                 base_revision: v.revision,
                 ..live("c1", vec![point(Team::A)])
             },
-            NOW + 60,
             Authority::Scorer,
+            NOW + 60,
         )
         .await
         .unwrap(),
@@ -342,8 +342,8 @@ async fn replace_marks_server_tail_and_appends_mine() {
                 base_seq: 1,
                 commands: vec![point(Team::B), point(Team::B)],
             },
-            NOW + 2,
             Authority::Scorer,
+            NOW + 2,
         )
         .await
         .unwrap(),
@@ -419,8 +419,8 @@ async fn conflict_is_not_saved_so_replace_can_follow() {
                 base_seq: 0,
                 commands: vec![point(Team::B)],
             },
-            NOW + 2,
             Authority::Scorer,
+            NOW + 2,
         )
         .await
         .unwrap(),
@@ -481,19 +481,19 @@ async fn replace_rejects_stale_revision() {
         commands: vec![point(Team::B)],
     };
     let v = conflict(
-        replace_from(&s, &m, req("r1", 1, 0), NOW, Authority::Scorer)
+        replace_from(&s, &m, req("r1", 1, 0), Authority::Scorer, NOW)
             .await
             .unwrap(),
     );
     assert_eq!(v.revision, 2);
     // base_seq beyond head_seq, or negative, is a conflict too.
     conflict(
-        replace_from(&s, &m, req("r2", 2, 3), NOW, Authority::Scorer)
+        replace_from(&s, &m, req("r2", 2, 3), Authority::Scorer, NOW)
             .await
             .unwrap(),
     );
     conflict(
-        replace_from(&s, &m, req("r3", 2, -1), NOW, Authority::Scorer)
+        replace_from(&s, &m, req("r3", 2, -1), Authority::Scorer, NOW)
             .await
             .unwrap(),
     );
@@ -804,8 +804,8 @@ async fn locked_match_refuses_scorer_commands() {
                 base_seq: 0,
                 commands: vec![point(Team::B)],
             },
-            NOW + 3,
             Authority::Scorer,
+            NOW + 3,
         )
         .await
         .unwrap(),
@@ -847,8 +847,8 @@ async fn owner_commands_ignore_lock() {
             &s,
             &m,
             live("u1", vec![undo(v.head_seq)]),
-            NOW + 3,
             Authority::Owner,
+            NOW + 3,
         )
         .await
         .unwrap(),

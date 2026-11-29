@@ -390,7 +390,7 @@ pub(crate) async fn run_command(
     let store = state.store.clone();
     let (match_id, owner) = (m.id.clone(), m.owner_user_id.clone());
     run_detached(state, match_id, owner, async move {
-        apply_command_executed(&store, &m, req, now(), authority).await
+        apply_command_executed(&store, &m, req, authority, now()).await
     })
     .await
 }
@@ -404,7 +404,7 @@ async fn replace(
     let store = state.store.clone();
     let (match_id, owner) = (m.id.clone(), m.owner_user_id.clone());
     run_detached(&state, match_id, owner, async move {
-        replace_from_executed(&store, &m, req, now(), Authority::Scorer).await
+        replace_from_executed(&store, &m, req, Authority::Scorer, now()).await
     })
     .await
 }

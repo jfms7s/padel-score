@@ -102,7 +102,7 @@ async fn play(format: Format, script: &str) -> MatchView {
             commands: vec![command],
         };
         let now = T0 + 20 * (i as i64 + 1);
-        let outcome = apply_command(&store, &m, req, now, Authority::Scorer)
+        let outcome = apply_command(&store, &m, req, Authority::Scorer, now)
             .await
             .unwrap();
         assert!(

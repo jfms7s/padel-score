@@ -84,8 +84,8 @@ async fn finish(s: &Store, m: &StoredMatch, team: Team, now: i64) -> MatchView {
             s,
             m,
             live("finish", points(team, 24)),
-            now,
             Authority::Scorer,
+            now,
         )
         .await
         .unwrap(),
@@ -166,8 +166,8 @@ async fn in_progress_match_has_no_result() {
             &s,
             &m,
             live("c1", points(Team::A, 23)),
-            NOW + 1,
             Authority::Scorer,
+            NOW + 1,
         )
         .await
         .unwrap(),
@@ -191,8 +191,8 @@ async fn undo_after_finish_retracts_result() {
                     target_seq: v.head_seq,
                 }],
             ),
-            NOW + 6,
             Authority::Scorer,
+            NOW + 6,
         )
         .await
         .unwrap(),
@@ -215,8 +215,8 @@ async fn refinish_counts_once() {
                     target_seq: v.head_seq,
                 }],
             ),
-            NOW + 6,
             Authority::Scorer,
+            NOW + 6,
         )
         .await
         .unwrap(),
@@ -226,8 +226,8 @@ async fn refinish_counts_once() {
             &s,
             &m,
             live("again", points(Team::A, 1)),
-            NOW + 7,
             Authority::Scorer,
+            NOW + 7,
         )
         .await
         .unwrap(),
@@ -252,8 +252,8 @@ async fn batch_and_replace_sync_too() {
                 base_revision: 0,
                 commands: points(Team::B, 24),
             },
-            NOW + 3,
             Authority::Scorer,
+            NOW + 3,
         )
         .await
         .unwrap(),
@@ -274,8 +274,8 @@ async fn batch_and_replace_sync_too() {
                 base_seq: 1,
                 commands: points(Team::A, 1),
             },
-            NOW + 4,
             Authority::Scorer,
+            NOW + 4,
         )
         .await
         .unwrap(),
@@ -301,7 +301,7 @@ async fn timed_draw_has_null_winner() {
     }
     commands.push(Command::TimeUp);
     applied(
-        apply_command(&s, &m, live("timed", commands), NOW + 2, Authority::Scorer)
+        apply_command(&s, &m, live("timed", commands), Authority::Scorer, NOW + 2)
             .await
             .unwrap(),
     );
@@ -322,8 +322,8 @@ async fn rejected_command_leaves_result() {
         &s,
         &m,
         live("late", points(Team::B, 1)),
-        NOW + 9,
         Authority::Scorer,
+        NOW + 9,
     )
     .await
     .unwrap();
@@ -353,8 +353,8 @@ async fn backfill_fills_old_finished_matches() {
             &s,
             &open,
             live("c1", points(Team::A, 3)),
-            NOW + 6,
             Authority::Scorer,
+            NOW + 6,
         )
         .await
         .unwrap(),
@@ -411,8 +411,8 @@ async fn backfill_picks_up_a_match_that_finishes_after_a_run() {
             &s,
             &m,
             live("c1", points(Team::A, 3)),
-            NOW + 1,
             Authority::Scorer,
+            NOW + 1,
         )
         .await
         .unwrap(),
@@ -425,8 +425,8 @@ async fn backfill_picks_up_a_match_that_finishes_after_a_run() {
             &s,
             &m,
             live("c2", points(Team::A, 21)),
-            NOW + 5,
             Authority::Scorer,
+            NOW + 5,
         )
         .await
         .unwrap(),
@@ -455,8 +455,8 @@ async fn backfill_follows_a_retracted_result() {
                     target_seq: v.head_seq,
                 }],
             ),
-            NOW + 6,
             Authority::Scorer,
+            NOW + 6,
         )
         .await
         .unwrap(),
@@ -471,8 +471,8 @@ async fn backfill_follows_a_retracted_result() {
             &s,
             &m,
             live("again", points(Team::A, 1)),
-            NOW + 7,
             Authority::Scorer,
+            NOW + 7,
         )
         .await
         .unwrap(),
@@ -532,7 +532,7 @@ async fn draw(s: &Store, m: &StoredMatch, now: i64) {
     }
     commands.push(Command::TimeUp);
     applied(
-        apply_command(s, m, live("timed", commands), now, Authority::Scorer)
+        apply_command(s, m, live("timed", commands), Authority::Scorer, now)
             .await
             .unwrap(),
     );
@@ -582,8 +582,8 @@ async fn history_lists_finished_owned_matches_newest_first() {
             &s,
             &open,
             live("c1", points(Team::A, 3)),
-            NOW + 9,
             Authority::Scorer,
+            NOW + 9,
         )
         .await
         .unwrap(),
@@ -706,8 +706,8 @@ async fn record_counts_both_players_of_a_team() {
             &s,
             &open,
             live("c1", points(Team::B, 3)),
-            NOW + 6,
             Authority::Scorer,
+            NOW + 6,
         )
         .await
         .unwrap(),
