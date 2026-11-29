@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { courtTile, deskTabs, groupMatches, isJumpKey, moveRow, nextUnfinished, resolveTab } from './desk';
-import type { EventMatch, EventTeam, FinalScore, Score } from './types';
+import {
+	courtTile,
+	deskTabs,
+	groupMatches,
+	isJumpKey,
+	moveRow,
+	nextUnfinished,
+	resolveTab,
+	startBlocker
+} from './desk';
+import type { CourtOut, EventDetail, EventMatch, EventTeam, FinalScore, Score } from './types';
 
 function team(id: string, name: string): EventTeam {
 	const [p0, p1] = name.split(' / ');
@@ -236,5 +245,40 @@ describe('courtTile', () => {
 	it('is idle with a queued match', () => {
 		const t = courtTile({ current: null, queue: ['m2'] }, [match('m2')], teams);
 		expect(t).toEqual({ state: 'idle', nextLabel: 'Match m2' });
+	});
+});
+
+describe('startBlocker', () => {
+	const court = { id: 'c1', name: 'Court 1', position: 1 } as CourtOut;
+	function detail(
+		kind: 'tournament' | 'non_stop',
+		n: number,
+		courts: number
+	): Pick<EventDetail, 'event' | 'teams' | 'courts'> {
+		return {
+			event: { kind } as EventDetail['event'],
+			teams: Array.from({ length: n }, (_, i) => team(`t${i}`, 'A / B')),
+			courts: Array.from({ length: courts }, () => court)
+		};
+	}
+	const few = 'Add at least two teams first.';
+	const bracket = (n: number, rest: string) => `${n} teams don’t make a bracket: ${rest}.`;
+
+	it.each([
+		['tournament', 0, 0, few],
+		['tournament', 0, 1, few],
+		['tournament', 1, 0, few],
+		['tournament', 1, 1, few],
+		['tournament', 2, 0, 'Add a court first.'],
+		['non_stop', 2, 0, 'Add a court first.'],
+		['tournament', 2, 1, bracket(2, 'add 2 teams to make 4')],
+		['tournament', 3, 1, bracket(3, 'add 1 team to make 4')],
+		['tournament', 6, 1, bracket(6, 'add 2 teams to make 8, or remove 2 teams to make 4')],
+		['tournament', 4, 1, null],
+		['tournament', 8, 1, null],
+		['non_stop', 3, 1, 'A non-stop needs an even number of teams.'],
+		['non_stop', 4, 1, null]
+	] as const)('%s with %i teams and %i courts', (kind, n, courts, expected) => {
+		expect(startBlocker(detail(kind, n, courts))).toBe(expected);
 	});
 });

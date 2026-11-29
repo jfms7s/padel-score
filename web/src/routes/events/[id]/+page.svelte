@@ -185,6 +185,9 @@
 
 	/** Swap the tab in place: no new history entry, and scroll and focus stay put. */
 	function select(tab: DeskTab): Promise<void> {
+		// A lifecycle error belongs to the tab it came from; the other failures stay put.
+		const { lifecycle: _gone, ...rest } = failures;
+		failures = rest;
 		return goto(`?tab=${tab}`, { replace: true, reset: false });
 	}
 

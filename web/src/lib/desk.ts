@@ -3,7 +3,9 @@
 
 import { teamText } from './events';
 import { scoreText } from './players';
-import type { EventMatch, EventStatus, EventTeam, EventViewMatch, Score, Team } from './types';
+import { strings } from './strings';
+import { teamCountHint } from './tournament';
+import type { EventDetail, EventMatch, EventStatus, EventTeam, EventViewMatch, Score, Team } from './types';
 import { pointLabel } from './view';
 
 export type DeskTab = 'live' | 'matches' | 'kind' | 'teams' | 'signups' | 'courts' | 'finish';
@@ -174,4 +176,18 @@ export function courtTile(
 		};
 	}
 	return { state: 'ready', label: m.label, a: names[0], b: names[1], nextLabel };
+}
+
+/**
+ * Why a setup event can't start yet, in one sentence; null when nothing is missing. Mirrors the
+ * server's start rules (the schedule's size is checked there only).
+ */
+export function startBlocker(detail: Pick<EventDetail, 'event' | 'teams' | 'courts'>): string | null {
+	const errors = strings.events.errors;
+	const n = detail.teams.length;
+	if (n < 2) return errors.too_few_teams;
+	if (detail.courts.length === 0) return errors.no_courts;
+	if (detail.event.kind === 'tournament') return teamCountHint(n);
+	if (detail.event.kind === 'non_stop' && n % 2 !== 0) return errors.odd_teams;
+	return null;
 }
