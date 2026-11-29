@@ -3,6 +3,7 @@
 //! worked out on read from `match_results` (`standings`).
 
 pub mod clock;
+pub mod runner;
 mod schedule;
 pub mod standings;
 

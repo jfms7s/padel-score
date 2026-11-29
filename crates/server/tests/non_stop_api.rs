@@ -19,8 +19,8 @@ use padel_score_server::commands::{
     apply_command, record_final, replace_from, view_of,
 };
 use padel_score_server::competitions::non_stop::clock::{COUNT_IN_MS, ClockAction};
+use padel_score_server::competitions::non_stop::runner::{end_slot, fire_due, go_slot, run_clock};
 use padel_score_server::competitions::{Audience, Kind, NewCompetition, competition_in, kinds};
-use padel_score_server::non_stop_api::{end_slot, fire_due, go_slot, run_clock};
 use padel_score_server::store::{Store, events_in, match_by_id_in};
 use padel_score_server::{AppState, hub::Subscription};
 use padel_scoring::{DeuceRule, Event, FinalScore, Format, Status, Team};

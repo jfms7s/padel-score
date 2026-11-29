@@ -1,6 +1,6 @@
 //! The non-stop clock: one slot (a wave of a round) runs at a time. The coordinator's taps
 //! (`clock_action`) move a slot between `ready`, `running`, `paused` and `done`; the runner
-//! (`non_stop_api::run_clock`) uses the `*_in` helpers below to clear practice points at the go
+//! (`runner::run_clock`) uses the `*_in` helpers below to clear practice points at the go
 //! and call time at the end. Clock times are unix milliseconds.
 
 use serde::{Deserialize, Serialize};
