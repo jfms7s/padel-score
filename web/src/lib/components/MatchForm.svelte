@@ -413,17 +413,18 @@
 	}
 	.start {
 		position: sticky;
-		/* Clear of the tab bar (60px plus the safe area), which is hidden from 700px up. */
-		bottom: calc(60px + env(safe-area-inset-bottom));
+		bottom: 0;
 		z-index: 1;
 		display: flex;
 		flex-direction: column;
 		padding: 8px 0;
 		background: var(--page);
 	}
-	@media (min-width: 700px) {
-		.start {
-			bottom: 0;
+	/* Clear of the tab bar (60px plus the safe area), which the layout shows only signed in and
+	   below 700px; .has-nav is the layout's marker for it. */
+	@media (max-width: 699.98px) {
+		:global(.has-nav) .start {
+			bottom: calc(60px + env(safe-area-inset-bottom));
 		}
 	}
 	.primary:disabled {
