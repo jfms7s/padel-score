@@ -66,7 +66,8 @@ jobs:
           cache-bin: true
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "22"
+          # Keep the Dockerfile's node:22 base in step with web/.nvmrc.
+          node-version-file: web/.nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
       # Must match the wasm-bindgen pin in crates/scoring-wasm/Cargo.toml (build-wasm.sh checks).
@@ -137,11 +138,12 @@ jobs:
           persist-credentials: false
       - uses: EmbarkStudios/cargo-deny-action@81891abc19297b21343b15ef67dc61e4aea74fda # v2.1.4
         with:
-          command: check advisories
+          command: check advisories bans sources
 
-  # eng-metrics-lab: duplication, complexity, dead code and coverage, ratcheted against
-  # .quality-baseline.json; the collector picks up the quality-report artifact. It runs on
-  # a red run too (coverage is then null) so the report is still published.
+  # eng-metrics-lab: duplication, complexity, dead code and coverage. The
+  # jfms7s/eng-metrics-lab/action step fails this job when a metric regresses against
+  # .quality-baseline.json (the ratchet). The collector picks up the quality-report artifact.
+  # It runs on a red run too (coverage is then null) so the report is still published.
   quality:
     needs: [checks, web]
     if: ${{ !cancelled() }}
@@ -159,4 +161,4 @@ jobs:
           merge-multiple: true
           path: .quality
         continue-on-error: true
-      - uses: jfms7s/eng-metrics-lab/action@v0
+      - uses: jfms7s/eng-metrics-lab/action@961b196f18ec58c1fc42cdd0e7e000094a39f545 # v0
