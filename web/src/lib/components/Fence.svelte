@@ -386,7 +386,7 @@
 			{#if offline}<p class="sync board off" role="status">{f.offline}</p>{/if}
 		</div>
 	{:else if layout === 'court'}
-		<CourtView {model} onpoint={point} banner={model.finished ? finishedBanner : undefined}>
+		<CourtView {model} onpoint={point} pack={back && signedIn} banner={model.finished ? finishedBanner : undefined}>
 			{#snippet controls()}
 				<div class="court-left">
 					{#if back && signedIn}<HomeTool tone="court" />{/if}

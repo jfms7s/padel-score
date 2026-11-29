@@ -13,13 +13,16 @@
 		model,
 		onpoint,
 		controls,
-		banner
+		banner,
+		pack = false
 	}: {
 		model: FenceModel;
 		/** Absent on the spectator view: the halves are then plain, not tappable. */
 		onpoint?: (team: Team) => void;
 		controls?: Snippet;
 		banner?: Snippet;
+		/** Centre the controls as one cluster instead of keeping the middle item on the net; for when one side is wider. */
+		pack?: boolean;
 	} = $props();
 
 	const ball = $derived(ballPosition(model));
@@ -73,7 +76,7 @@
 		<span class="callout ends" role="status">{strings.changeEnds.short}</span>
 	{/if}
 
-	{#if controls}<div class="controls">{@render controls()}</div>{/if}
+	{#if controls}<div class="controls" class:pack>{@render controls()}</div>{/if}
 
 	{#if banner}<div class="banner">{@render banner()}</div>{/if}
 </div>
@@ -254,6 +257,10 @@
 		gap: 8px;
 		width: min(100% - 32px, 26rem);
 		pointer-events: none;
+	}
+	.controls.pack {
+		grid-template-columns: auto auto auto;
+		justify-content: center;
 	}
 	.controls :global(button) {
 		pointer-events: auto;
