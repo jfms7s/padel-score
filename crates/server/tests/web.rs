@@ -101,6 +101,39 @@ async fn non_get_page_is_405() {
     assert_eq!(res.status(), StatusCode::METHOD_NOT_ALLOWED);
 }
 
+#[tokio::test]
+async fn every_response_carries_the_security_headers() {
+    for path in [
+        "/",
+        "/s/abc",
+        "/api/health",
+        "/api/nope",
+        "/_app/immutable/missing.js",
+    ] {
+        let (_, headers, _) = get(path).await;
+        for (name, value) in [
+            ("content-security-policy", "frame-ancestors 'none'"),
+            ("x-frame-options", "DENY"),
+            ("x-content-type-options", "nosniff"),
+            ("referrer-policy", "no-referrer"),
+        ] {
+            assert_eq!(headers[name], value, "{name} on {path}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn method_not_allowed_carries_the_security_headers() {
+    let res = app()
+        .await
+        .oneshot(Request::post("/api/health").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::METHOD_NOT_ALLOWED);
+    assert_eq!(res.headers()["x-frame-options"], "DENY");
+    assert_eq!(res.headers()["content-security-policy"], "frame-ancestors 'none'");
+}
+
 #[test]
 fn config_defaults() {
     let c = Config::from_map(&HashMap::new()).unwrap();

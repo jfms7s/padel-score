@@ -46,8 +46,9 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, MatchedPath, State};
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Json};
+use axum::http::{HeaderName, HeaderValue, StatusCode, header};
+use axum::middleware::map_response;
+use axum::response::{IntoResponse, Json, Response};
 use axum::routing::get;
 use serde_json::json;
 use tokio::sync::Semaphore;
@@ -120,7 +121,26 @@ pub fn router(state: AppState) -> Router {
         .method_not_allowed_fallback(api::method_not_allowed)
         .fallback(web::static_handler)
         .layer(DefaultBodyLimit::max(api::MAX_BODY_BYTES))
+        // Outermost, so the fallbacks and error responses carry the headers too.
+        .layer(map_response(security_headers))
         .with_state(state)
+}
+
+/// Headers on every response. The page's own script and style policy is the `<meta>` CSP that
+/// SvelteKit writes into `index.html`; a meta tag cannot carry `frame-ancestors`, so framing is
+/// refused here. No handler sets these headers, so they are set unconditionally.
+async fn security_headers(mut res: Response) -> Response {
+    const HEADERS: [(HeaderName, &str); 4] = [
+        (header::CONTENT_SECURITY_POLICY, "frame-ancestors 'none'"),
+        (header::X_FRAME_OPTIONS, "DENY"),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::REFERRER_POLICY, "no-referrer"),
+    ];
+    for (name, value) in HEADERS {
+        res.headers_mut()
+            .insert(name, HeaderValue::from_static(value));
+    }
+    res
 }
 
 async fn health(State(state): State<AppState>) -> impl IntoResponse {
