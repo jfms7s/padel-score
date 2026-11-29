@@ -252,7 +252,7 @@
 		grid-template-columns: 1fr auto 1fr;
 		align-items: center;
 		gap: 8px;
-		width: min(100% - 32px, 26rem);
+		width: min(100% - 32px, 32rem);
 		pointer-events: none;
 	}
 	.controls :global(button) {
