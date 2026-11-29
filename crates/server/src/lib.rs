@@ -8,6 +8,7 @@ pub mod calendar;
 pub mod calendar_api;
 pub mod claims;
 pub mod client_ip;
+pub mod clock;
 pub mod commands;
 pub mod competitions;
 pub mod config;

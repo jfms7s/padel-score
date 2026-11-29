@@ -81,7 +81,7 @@ pub async fn vapid_keys(store: &Store) -> Result<VapidKeys, StoreError> {
                 "INSERT OR IGNORE INTO push_keys (id, private_key, created_at) VALUES (1, ?, ?)",
             )
             .bind(fresh)
-            .bind(crate::api::now())
+            .bind(crate::clock::now())
             .execute(store.pool())
             .await?;
             read_vapid_key(store)
@@ -783,7 +783,7 @@ pub async fn run_sender(state: AppState) {
             _ = ticker.tick() => {}
         }
         loop {
-            let (report, taken) = send_batch(&state, crate::api::now()).await;
+            let (report, taken) = send_batch(&state, crate::clock::now()).await;
             if report.sent + report.gone + report.failed > 0 {
                 tracing::info!(
                     sent = report.sent,

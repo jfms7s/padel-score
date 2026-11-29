@@ -13,6 +13,7 @@ mod support;
 use std::time::Duration;
 
 use axum::http::{Method, StatusCode, header};
+use padel_score_server::clock::now_ms;
 use padel_score_server::commands::{
     Authority, Command, CommandOutcome, CommandRequest, FinalRequest, MatchView, ReplaceRequest,
     apply_command, record_final, replace_from, view_of,
@@ -41,13 +42,6 @@ fn timed() -> Format {
         deuce: DeuceRule::GoldenPoint,
         draws_allowed: false,
     }
-}
-
-fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as i64
 }
 
 struct Ev {

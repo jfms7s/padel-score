@@ -61,7 +61,7 @@ pub async fn run(state: AppState) {
             () = state.shutdown.cancelled() => return,
             _ = ticker.tick() => {}
         }
-        let report = tick_once(&state, crate::api::now()).await;
+        let report = tick_once(&state, crate::clock::now()).await;
         if report.pruned + report.expired_requests + report.closed_signups + report.reminders > 0 {
             tracing::info!(
                 pruned = report.pruned,

@@ -19,7 +19,7 @@
 
 use std::convert::Infallible;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use axum::Router;
 use axum::extract::rejection::JsonRejection;
@@ -58,12 +58,7 @@ pub const KEEP_ALIVE: Duration = Duration::from_secs(10);
 /// The longest a stream's store re-read may take before the stream ends instead.
 pub const REREAD_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// The current time in unix seconds: the one clock read for the whole API.
-pub fn now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
-}
+pub use crate::clock::now;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
