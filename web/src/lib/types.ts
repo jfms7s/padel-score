@@ -831,7 +831,7 @@ export type EngineError = { kind: ErrorKind; index: number } | { kind: 'bad_json
 
 export type ReplayResult = { ok: Score } | { err: EngineError };
 
-// ---- game boards (crates/server/src/boards/mod.rs, boards_api.rs) -------------------------
+// ---- game boards (crates/server/src/boards/mod.rs, boards/api.rs) -------------------------
 
 /** The board routes' 409 codes (the 422 fields are `range`, `title`, `place`, `time_zone`, `week`). */
 export type BoardErrorCode =

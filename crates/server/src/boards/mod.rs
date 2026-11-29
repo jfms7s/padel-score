@@ -6,6 +6,7 @@
 //! Every write ends with [`settle_in`], so no write path fills or forms a game on its own.
 
 mod actions;
+pub mod api;
 pub mod formation;
 pub mod guests;
 pub mod ranges;

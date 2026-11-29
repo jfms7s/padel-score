@@ -51,8 +51,8 @@ One scoring engine, four consumers:
   - Accounts: `accounts`, `accounts_store`, `auth`, `device`, `privacy`, `tokens` (which secrets are hashed).
   - Players: `players`, `players_api`, `linking`, `linking_api`, `claims`, `linked_history`.
   - Competitions: `competitions/` (tournament, non-stop, sign-ups, courts), `events_api`, `tournament_api`, `non_stop_api` (routes; the clock runner is `competitions/non_stop/runner.rs`), `signups_api`.
-  - Boards: `boards/`, `boards_api`.
-  - Scheduling: `scheduled` (and `scheduled/`), `scheduled_api`, `starting`, `calendar`, `calendar_api`, `organised`, `organised_api`.
+  - Boards: `boards/`, `boards/api`.
+  - Scheduling: `scheduled` (and `scheduled/`), `scheduled/api`, `starting`, `calendar`, `calendar_api`, `organised`, `organised_api`.
   - Push and timed jobs: `push`, `push_api`, `tick` (the minute tick).
   - Operations: `retention`, `ratelimit`, `client_ip`, `config`, `db`, `web`, `clock` (the one system-clock read), `ids` (guest id shape).
 
