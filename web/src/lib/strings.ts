@@ -157,6 +157,7 @@ export const strings = {
 		scoring: 'Scoring',
 		viewing: 'Viewing',
 		scoringHint: 'Anyone with this code can score.',
+		scoringMore: 'Let someone else score',
 		viewingHint: 'Read only, for the bench and the bar.',
 		copy: 'Copy link',
 		copied: 'Copied',
