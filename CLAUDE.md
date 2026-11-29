@@ -53,7 +53,7 @@ One scoring engine, four consumers:
   - Competitions: `competitions/` (tournament, non-stop, sign-ups, courts) and its HTTP layer `competitions/api/` (`events`, `court` for court phone and event spectator routes, `tournament`, `non_stop` — the clock runner is `competitions/non_stop/runner.rs` — and `signups`).
   - Boards: `boards/`, `boards/api`.
   - Scheduling: `scheduled` (and `scheduled/`), `scheduled/api`, `starting`, `calendar`, `calendar_api`, `organised`, `organised_api`.
-  - Push and timed jobs: `push`, `push_api`, `tick` (the minute tick).
+  - Push and timed jobs: `push/`, `push/api`, `tick` (the minute tick).
   - Operations: `retention`, `ratelimit`, `client_ip`, `config`, `db`, `web`, `clock` (the one system-clock read), `ids` (guest id shape).
 
   `*_api.rs` files are the HTTP layers. `api.rs` holds the match routes and `api::routes()` merges every other module's routes, which `lib.rs`'s `router` then mounts beside its own `/api/health` and `/api` not-found routes. `accounts.rs`, `owned.rs` and `device.rs` hold their own routes. Moving them is a later refactor.

@@ -1,5 +1,5 @@
 // Web push on this device: whether the browser can, turning it on and off, and a test.
-// The server routes are crates/server/src/push_api.rs; the text of a push is #lib/notice.ts.
+// The server routes are crates/server/src/push/api.rs; the text of a push is #lib/notice.ts.
 
 import { accountRequest } from './api';
 import { safeStorage } from './storage';
