@@ -4,6 +4,7 @@
 	// away behind an "Earlier hours" button unless someone's free time or a game uses them. The view
 	// opens at the earliest painted hour (18:00 when nothing is painted) and the rest scrolls. Drag to add a range, or tap one half hour and then another on the same
 	// day. Tap a half hour to see who is free then; tap one of your ranges to trim it.
+	import { tick, untrack } from 'svelte';
 	import { browserTimeZone, dayLabel, timeText, timeRange, weekDays } from '#lib/dates.ts';
 	import {
 		EARLY_ROWS,
@@ -17,7 +18,9 @@
 		mergedRanges,
 		orientation,
 		rangeFromCells,
+		scrollTargetRow,
 		shade,
+		shouldAutoUnfold,
 		steppedRow,
 		type Range
 	} from '#lib/grid.ts';
@@ -105,14 +108,43 @@
 		return [...rows];
 	});
 
-	// 00:00-07:00 stays folded unless it is used; a live update that uses it unfolds it, and nothing folds it again.
+	// 00:00-07:00 stays folded unless it is used. A live update that starts to use it unfolds it
+	// (once, when it turns from unused to used, and not during a press); nothing folds it again.
 	// svelte-ignore state_referenced_locally
 	let showEarly = $state(earlyHoursUsed(paintedRows));
+	// svelte-ignore state_referenced_locally
+	let wasUsed = earlyHoursUsed(paintedRows);
+	let unfoldPending = false;
+
+	async function applyUnfold() {
+		if (!unfoldPending || press !== null || drag !== null) return;
+		unfoldPending = false;
+		if (showEarly) return;
+		const el = scroller;
+		const wide = !vertical;
+		const before = el ? (wide ? el.scrollWidth : el.scrollHeight) : 0;
+		showEarly = true;
+		await tick();
+		// Keep the hours that were in view where they were: the rows came in above them.
+		if (!el) return;
+		if (wide) el.scrollLeft += el.scrollWidth - before;
+		else el.scrollTop += el.scrollHeight - before;
+	}
+
 	$effect(() => {
-		if (earlyHoursUsed(paintedRows)) showEarly = true;
+		const now = earlyHoursUsed(paintedRows);
+		if (shouldAutoUnfold(wasUsed, now)) unfoldPending = true;
+		wasUsed = now;
+		void drag;
+		untrack(() => void applyUnfold());
 	});
 	/** The first clock row that is drawn. */
 	const base = $derived(showEarly ? 0 : EARLY_ROWS);
+	// Folding hides the rows an anchor or focus sat on.
+	$effect(() => {
+		if (anchor !== null && (model.byTime.get(anchor)?.row ?? base) < base) anchor = null;
+		if (focusT !== null && (model.byTime.get(focusT)?.row ?? base) < base) focusT = null;
+	});
 	const shownCells = $derived(model.cells.filter((c) => c.row >= base));
 	const shownLabels = $derived([...model.rowLabels].filter(([row]) => row >= base));
 
@@ -178,7 +210,12 @@
 		const wide = !vertical;
 		// After the grid has been laid out in its new orientation.
 		requestAnimationFrame(() => {
-			const row = Math.max(firstShownRow(paintedRows), base);
+			const row = scrollTargetRow(
+				paintedRows,
+				model.cells.filter((c) => c.row >= base).map((c) => c.row),
+				base
+			);
+			if (row === null) return;
 			const target = model.byKey.get(`${model.days.findIndex((_, di) => model.byKey.has(`${di}:${row}`))}:${row}`);
 			const cell = target && el.querySelector<HTMLElement>(`[data-t="${target.t}"]`);
 			const corner = el.querySelector<HTMLElement>('.corner');
@@ -249,6 +286,7 @@
 		if (press?.timer) clearTimeout(press.timer);
 		press = null;
 		drag = null;
+		void applyUnfold();
 	}
 
 	function down(e: PointerEvent) {
@@ -753,15 +791,17 @@
 		inset: -10px;
 	}
 	/* The phone's ✕ is 22 px in a column about 46 px wide: its hit area grows down and to the
-	   left (44 px wide with the ✕), inside its own column, so it never takes taps from the next
-	   column or the cell above. It stops at the block's own bottom edge (the block is a size
+	   left: 44 px wide where the column allows, otherwise the block's width plus its own 3 px
+	   side margin (about 41 px at 375 px), so it never reaches into the next day or the cell
+	   above. It stops at the block's own bottom edge (the block is a size
 	   container, as .game is): a one-slot block is 28 px (40 px on touch, so 44 x 40), and a tap on
 	   the cell below it must not remove the range. */
 	.grid.cols .mine {
 		container-type: size;
 	}
 	.grid.cols .x::before {
-		inset: 0 0 auto -22px;
+		inset: 0 0 auto auto;
+		width: min(44px, calc(100cqw + 3px));
 		height: min(44px, 100cqh);
 	}
 	.grid.cols .x {

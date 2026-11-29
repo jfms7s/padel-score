@@ -66,6 +66,21 @@ export function firstShownRow(rows: number[]): number {
 /** Does any row fall in the folded early hours? (The repeated hour of a 25-hour day is after them.) */
 export const earlyHoursUsed = (rows: number[]): boolean => rows.some((r) => r < EARLY_ROWS);
 
+/** Unfold the early hours only when they become used (false to true); never fold them again. */
+export const shouldAutoUnfold = (wasUsed: boolean, nowUsed: boolean): boolean => !wasUsed && nowUsed;
+
+/**
+ * The row the view first scrolls to: the opening row (or the first drawn row, if later) or, where
+ * no day has a cell on it (a 30-minute-offset zone), the nearest existing row after it. Null when
+ * there is none.
+ */
+export function scrollTargetRow(painted: number[], existing: Iterable<number>, base: number): number | null {
+	const want = Math.max(firstShownRow(painted), base);
+	let best: number | null = null;
+	for (const r of existing) if (r >= want && (best === null || r < best)) best = r;
+	return best;
+}
+
 /**
  * The row an arrow key moves to: the nearest row from `row` in the direction `dir` (1 later, -1
  * earlier) that the day has a cell on, or null at the end of the day. A day where the clocks

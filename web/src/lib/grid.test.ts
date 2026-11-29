@@ -5,6 +5,8 @@ import {
 	EARLY_ROWS,
 	earlyHoursUsed,
 	firstShownRow,
+	scrollTargetRow,
+	shouldAutoUnfold,
 	freeAt,
 	heatMap,
 	layoutGames,
@@ -395,5 +397,41 @@ describe('earlyHoursUsed', () => {
 		expect(earlyHoursUsed([14, 30])).toBe(false);
 		expect(earlyHoursUsed([48, 49])).toBe(false);
 		expect(earlyHoursUsed([])).toBe(false);
+	});
+});
+
+describe('firstShownRow rounding', () => {
+	it('rounds a half hour down to its hour', () => {
+		expect(firstShownRow([49])).toBe(48);
+		expect(firstShownRow([13])).toBe(12);
+	});
+});
+
+describe('shouldAutoUnfold', () => {
+	it('is true only when the early hours turn from unused to used', () => {
+		expect(shouldAutoUnfold(false, true)).toBe(true);
+		expect(shouldAutoUnfold(true, true)).toBe(false);
+		expect(shouldAutoUnfold(false, false)).toBe(false);
+		expect(shouldAutoUnfold(true, false)).toBe(false);
+	});
+});
+
+describe('scrollTargetRow', () => {
+	const all = Array.from({ length: 48 }, (_, i) => i);
+	it('is the opening row when it exists', () => {
+		expect(scrollTargetRow([39], all, 14)).toBe(38);
+		expect(scrollTargetRow([], all, 14)).toBe(36);
+	});
+	it('is never before the first drawn row', () => {
+		expect(scrollTargetRow([3], all, 14)).toBe(14);
+	});
+	it('falls back to the next existing row when the even row is missing', () => {
+		const odd = all.filter((r) => r !== 38);
+		expect(scrollTargetRow([39], odd, 14)).toBe(39);
+		expect(scrollTargetRow([38], odd, 14)).toBe(39);
+	});
+	it('is null when no row is at or after it', () => {
+		expect(scrollTargetRow([47], [10, 20], 14)).toBeNull();
+		expect(scrollTargetRow([], [], 14)).toBeNull();
 	});
 });
