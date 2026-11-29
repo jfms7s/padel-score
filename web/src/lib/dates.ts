@@ -1,5 +1,5 @@
-// Dates and times, shown in the device's own zone unless a zone is given (tests, and a board,
-// which lays its week out in its own zone). One place for them, so every screen says
+// Dates and times, always in en-GB and in the device's own zone unless a zone is given (tests,
+// and a board, which lays its week out in its own zone). One place for them, so every screen says
 // "Wed 4 · 20:00–21:30" the same way. Instants are unix seconds. No library: the zone maths
 // is `Intl.DateTimeFormat`. The service worker imports this file (through ./notice), so no DOM.
 
@@ -8,14 +8,16 @@ const DAY_SECS = 86_400;
 
 const ms = (secs: number) => secs * 1000;
 
-/** A short local date in the device's format ("04/11/2026"); `timeZone` for tests. */
-export function dateText(secs: number, timeZone?: string): string {
-	return new Date(ms(secs)).toLocaleDateString(undefined, timeZone === undefined ? undefined : { timeZone });
+/** "4 Nov 2026": en-GB whatever the device locale. */
+export function dateText(secs: number, timeZone?: string, locale = DEFAULT_LOCALE): string {
+	return new Date(ms(secs))
+		.toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric', ...zone(timeZone) })
+		.replace(/,/g, '');
 }
 
 /** "Nov 2026". */
-export function monthYear(secs: number, timeZone?: string): string {
-	return new Date(ms(secs)).toLocaleDateString('en', { month: 'short', year: 'numeric', ...zone(timeZone) });
+export function monthYear(secs: number, timeZone?: string, locale = DEFAULT_LOCALE): string {
+	return new Date(ms(secs)).toLocaleDateString(locale, { month: 'short', year: 'numeric', ...zone(timeZone) });
 }
 
 /** "Wed 4". */

@@ -7,7 +7,7 @@ export type NavItem = { key: NavKey; href: string; label: string; current: boole
 export type Chrome = 'bare' | 'standalone' | 'auth' | 'app';
 export type Parent = { href: string; label: string };
 
-/** Where each place leads; later phases repoint these. */
+/** Where each of the five places leads. */
 export const NAV_TARGETS: Record<NavKey, string> = {
 	home: '/',
 	organise: '/organise',
@@ -21,7 +21,7 @@ const ORDER: NavKey[] = ['home', 'organise', 'new', 'results', 'people'];
 /** The path prefixes that make a place current. Home is exact; New is never current. */
 const SECTIONS: Record<Exclude<NavKey, 'home' | 'new'>, string[]> = {
 	organise: ['/events', '/organise', '/new/event'],
-	results: ['/results', '/profile', '/history'],
+	results: ['/results'],
 	people: ['/players']
 };
 
@@ -58,7 +58,7 @@ export function parentOf(pathname: string): Parent | null {
 	if (pathname.startsWith('/events/') || pathname === '/new/event')
 		return { href: NAV_TARGETS.organise, label: nav.organise };
 	if (pathname.startsWith('/players/')) return { href: '/players', label: nav.people };
-	if (pathname === '/admin') return { href: '/account', label: nav.account };
+	if (pathname === '/link' || pathname === '/admin') return { href: '/account', label: nav.account };
 	if (/^\/new\/(match|later|board)$/.test(pathname)) return { href: NAV_TARGETS.new, label: nav.new };
 	if (pathname === '/account' || pathname === '/new') return { href: '/', label: nav.home };
 	return null;
