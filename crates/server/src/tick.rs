@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use crate::AppState;
+use crate::hub::Changes;
 use crate::push::OUTBOX_KEEP_SECS;
 
 pub const TICK: Duration = Duration::from_secs(60);
@@ -35,8 +36,8 @@ pub async fn tick_once(state: &AppState, now: i64) -> TickReport {
         Ok(closed) => {
             report.closed_signups = closed.len();
             for event in &closed {
-                state.hub.notify_event(&event.event_id);
-                state.hub.notify_user(&event.owner_id);
+                let changes = Changes::new().event(&event.event_id).user(&event.owner_id);
+                state.hub.apply(changes);
             }
         }
         Err(error) => tracing::error!(%error, "sign-up deadline job failed"),

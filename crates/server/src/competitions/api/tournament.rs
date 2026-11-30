@@ -25,6 +25,7 @@ use crate::accounts::auth::SessionUser;
 use crate::api::{ApiError, ApiJson, ApiPath, now};
 use crate::competitions::tournament::store::Choice;
 use crate::competitions::view::{EventDetail, event_detail};
+use crate::hub::Changes;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -45,11 +46,10 @@ async fn changed(
     id: &str,
     withdrawn: &[String],
 ) -> Result<Json<EventDetail>, ApiError> {
-    for match_id in withdrawn {
-        state.hub.close(match_id);
-    }
-    state.hub.notify_event(id);
-    state.hub.notify_user(owner);
+    let closes = withdrawn
+        .iter()
+        .fold(Changes::new(), |changes, match_id| changes.closed(match_id));
+    state.hub.apply(closes.event(id).user(owner));
     event_detail(&state.store, owner, id, &state.court_phones)
         .await?
         .map(Json)

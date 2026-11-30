@@ -9,6 +9,11 @@
 //!   coordinator's event stream, which re-reads the event on it: a coordinator route changed
 //!   the event, a command was applied to one of its matches, or a court phone came or went.
 //!
+//! A mutation describes what it changed as a [`Changes`], and [`Hub::apply`] sends it. Outside
+//! [`CourtPhones`] and [`PhoneGuard`], `apply` is the only production caller of `publish`,
+//! `close`, `notify_user` and `notify_event`; they stay `pub` because integration tests call
+//! them directly.
+//!
 //! [`CourtPhones`] counts the court phones connected to each court, in memory only.
 //!
 //! A channel is created on the first subscribe and dropped as soon as its last
@@ -74,6 +79,81 @@ impl<T: Clone> Channels<T> {
     }
 }
 
+/// What a mutation changed, for [`Hub::apply`] to tell the streams about.
+#[must_use = "nothing is sent until Hub::apply carries the Changes out"]
+#[derive(Debug, Default)]
+pub struct Changes {
+    /// Match ids whose channels end (no repeats).
+    closed: Vec<String>,
+    /// Fresh views to publish. Not deduplicated: each one is a revision.
+    views: Vec<MatchView>,
+    /// Event ids to notify (no repeats).
+    events: Vec<String>,
+    /// Owner ids to notify (no repeats).
+    users: Vec<String>,
+}
+
+/// Push `id` unless it is already there. The lists are tiny, so a scan is enough.
+fn push_unique(list: &mut Vec<String>, id: String) {
+    if !list.contains(&id) {
+        list.push(id);
+    }
+}
+
+impl Changes {
+    /// No changes yet.
+    pub fn new() -> Changes {
+        Changes::default()
+    }
+
+    /// End the match's channel.
+    pub fn closed(mut self, match_id: impl Into<String>) -> Changes {
+        push_unique(&mut self.closed, match_id.into());
+        self
+    }
+
+    /// Publish a fresh view to its match's watchers.
+    pub fn view(mut self, view: MatchView) -> Changes {
+        self.views.push(view);
+        self
+    }
+
+    /// Tell the event's streams that it changed.
+    pub fn event(mut self, event_id: impl Into<String>) -> Changes {
+        push_unique(&mut self.events, event_id.into());
+        self
+    }
+
+    /// Tell the user's list streams that one of their matches changed.
+    pub fn user(mut self, user_id: impl Into<String>) -> Changes {
+        push_unique(&mut self.users, user_id.into());
+        self
+    }
+
+    /// Combine two sets of changes, keeping each id once.
+    pub fn merge(mut self, other: Changes) -> Changes {
+        for id in other.closed {
+            push_unique(&mut self.closed, id);
+        }
+        self.views.extend(other.views);
+        for id in other.events {
+            push_unique(&mut self.events, id);
+        }
+        for id in other.users {
+            push_unique(&mut self.users, id);
+        }
+        self
+    }
+
+    /// Whether there is nothing to send.
+    pub fn is_empty(&self) -> bool {
+        self.closed.is_empty()
+            && self.views.is_empty()
+            && self.events.is_empty()
+            && self.users.is_empty()
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Hub {
     matches: Channels<Arc<MatchView>>,
@@ -106,6 +186,23 @@ impl Hub {
     /// `Closed` and its stream ends. Used when the match is purged or a bracket withdraws it.
     pub fn close(&self, match_id: &str) {
         self.matches.lock().remove(match_id);
+    }
+
+    /// Carry out `changes` in a fixed order: close, publish, notify events, notify users. A
+    /// match that is both closed and given a view ends closed: its watchers never see the view.
+    pub fn apply(&self, changes: Changes) {
+        for id in &changes.closed {
+            self.close(id);
+        }
+        for view in changes.views {
+            self.publish(view);
+        }
+        for id in &changes.events {
+            self.notify_event(id);
+        }
+        for id in &changes.users {
+            self.notify_user(id);
+        }
     }
 
     /// Whether anyone is watching the match.
@@ -258,5 +355,135 @@ impl<T: Clone> Drop for Subscription<T> {
         // Drop the receiver first so `release` sees the count without it.
         drop(self.rx.take());
         (self.channels)(&self.hub).release(&self.key);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+mod tests {
+    use super::*;
+    use crate::matches::store::Teams;
+    use padel_scoring::{DeuceRule, Format, Player, Start, Team, replay};
+
+    fn view(id: &str, revision: i64) -> MatchView {
+        let format = Format::Timed {
+            deuce: DeuceRule::Advantage,
+            draws_allowed: true,
+        };
+        let start = Start {
+            first_server: Player {
+                team: Team::A,
+                index: 0,
+            },
+            other_first_server: 0,
+        };
+        MatchView {
+            id: id.to_owned(),
+            format,
+            start,
+            teams: Teams {
+                a: ["A1".into(), "A2".into()],
+                b: ["B1".into(), "B2".into()],
+            },
+            revision,
+            head_seq: 0,
+            events: Vec::new(),
+            score: replay(&format, &start, &[]).unwrap(),
+            locked: false,
+        }
+    }
+
+    #[test]
+    fn a_view_reaches_the_match_subscriber() {
+        let hub = Arc::new(Hub::new());
+        let mut sub = hub.subscribe("m1");
+        hub.apply(Changes::new().view(view("m1", 3)));
+        assert_eq!(sub.try_recv().unwrap().revision, 3);
+    }
+
+    #[test]
+    fn closed_ends_the_match_subscription() {
+        let hub = Arc::new(Hub::new());
+        let mut sub = hub.subscribe("m1");
+        hub.apply(Changes::new().closed("m1"));
+        assert_eq!(sub.try_recv().unwrap_err(), TryRecvError::Closed);
+    }
+
+    #[test]
+    fn an_event_reaches_the_event_subscriber() {
+        let hub = Arc::new(Hub::new());
+        let mut sub = hub.subscribe_event("e1");
+        hub.apply(Changes::new().event("e1"));
+        assert!(sub.try_recv().is_ok());
+    }
+
+    #[test]
+    fn a_user_reaches_the_user_subscriber() {
+        let hub = Arc::new(Hub::new());
+        let mut sub = hub.subscribe_user("u1");
+        hub.apply(Changes::new().user("u1"));
+        assert!(sub.try_recv().is_ok());
+    }
+
+    #[test]
+    fn empty_changes_send_nothing() {
+        let hub = Arc::new(Hub::new());
+        let mut m = hub.subscribe("m1");
+        let mut e = hub.subscribe_event("e1");
+        let mut u = hub.subscribe_user("u1");
+        let changes = Changes::new();
+        assert!(changes.is_empty());
+        hub.apply(changes);
+        assert_eq!(m.try_recv().unwrap_err(), TryRecvError::Empty);
+        assert_eq!(e.try_recv().unwrap_err(), TryRecvError::Empty);
+        assert_eq!(u.try_recv().unwrap_err(), TryRecvError::Empty);
+        assert!(!Changes::new().user("u1").is_empty());
+    }
+
+    #[test]
+    fn the_same_event_or_user_twice_notifies_once() {
+        let hub = Arc::new(Hub::new());
+        let mut e = hub.subscribe_event("e1");
+        let mut u = hub.subscribe_user("u1");
+        hub.apply(Changes::new().event("e1").event("e1").user("u1").user("u1"));
+        assert!(e.try_recv().is_ok());
+        assert_eq!(e.try_recv().unwrap_err(), TryRecvError::Empty);
+        assert!(u.try_recv().is_ok());
+        assert_eq!(u.try_recv().unwrap_err(), TryRecvError::Empty);
+    }
+
+    #[test]
+    fn the_same_match_closed_twice_is_fine() {
+        let hub = Arc::new(Hub::new());
+        let mut sub = hub.subscribe("m1");
+        hub.apply(Changes::new().closed("m1").closed("m1"));
+        assert_eq!(sub.try_recv().unwrap_err(), TryRecvError::Closed);
+    }
+
+    #[test]
+    fn merge_combines_and_deduplicates() {
+        let hub = Arc::new(Hub::new());
+        let mut m = hub.subscribe("m1");
+        let mut e = hub.subscribe_event("e1");
+        let mut u = hub.subscribe_user("u1");
+        let a = Changes::new().view(view("m1", 1)).event("e1").user("u1");
+        let b = Changes::new().view(view("m1", 2)).event("e1").user("u1");
+        hub.apply(a.merge(b));
+        assert_eq!(m.try_recv().unwrap().revision, 1);
+        assert_eq!(m.try_recv().unwrap().revision, 2);
+        assert!(e.try_recv().is_ok());
+        assert_eq!(e.try_recv().unwrap_err(), TryRecvError::Empty);
+        assert!(u.try_recv().is_ok());
+        assert_eq!(u.try_recv().unwrap_err(), TryRecvError::Empty);
+    }
+
+    #[test]
+    fn close_runs_before_publish() {
+        // The fixed order: a match that is closed and given a view ends closed. Its watcher
+        // never sees the view.
+        let hub = Arc::new(Hub::new());
+        let mut sub = hub.subscribe("x");
+        hub.apply(Changes::new().view(view("x", 1)).closed("x"));
+        assert_eq!(sub.try_recv().unwrap_err(), TryRecvError::Closed);
     }
 }

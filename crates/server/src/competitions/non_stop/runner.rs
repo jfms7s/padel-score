@@ -11,6 +11,7 @@ use crate::competitions::non_stop::clock::{
     any_running_non_stop_in, clear_time_up_in, due_go_in, due_slots_in, mark_done_in,
     next_deadline_in, pending_time_up_in, went_in,
 };
+use crate::hub::Changes;
 use crate::matches::commands::{
     Authority, Command, CommandOutcome, CommandRequest, MatchView, apply_command, view_of,
 };
@@ -119,10 +120,12 @@ pub async fn go_slot(
     Ok(Some((views, owner)))
 }
 
-fn notify(state: &AppState, event_id: &str, owner: Option<&str>) {
-    state.hub.notify_event(event_id);
-    if let Some(owner) = owner {
-        state.hub.notify_user(owner);
+/// The [`Changes`] for "this non-stop event changed": its streams, and its owner's list.
+fn event_changed(event_id: &str, owner: Option<&str>) -> Changes {
+    let changes = Changes::new().event(event_id);
+    match owner {
+        Some(owner) => changes.user(owner),
+        None => changes,
     }
 }
 
@@ -143,10 +146,10 @@ async fn fire_goes(state: &AppState, now_ms: i64, now_secs: i64) {
         match go_slot(&state.store, &event_id, slot, now_ms, now_secs).await {
             Ok(None) => {}
             Ok(Some((views, owner))) => {
-                for view in views {
-                    state.hub.publish(view);
-                }
-                notify(state, &event_id, owner.as_deref());
+                let changes = views.into_iter().fold(Changes::new(), Changes::view);
+                state
+                    .hub
+                    .apply(changes.merge(event_changed(&event_id, owner.as_deref())));
             }
             Err(error) => {
                 tracing::error!(event_id, slot, %error, "non-stop go failed");
@@ -170,7 +173,7 @@ async fn close_due_slots(state: &AppState, now_ms: i64) {
     };
     for (event_id, slot) in due {
         match end_slot(&state.store, &event_id, slot, now_ms).await {
-            Ok(true) => state.hub.notify_event(&event_id),
+            Ok(true) => state.hub.apply(Changes::new().event(&event_id)),
             Ok(false) => {}
             Err(error) => tracing::error!(event_id, slot, %error, "cannot end the non-stop slot"),
         }
@@ -320,14 +323,16 @@ async fn time_up_match(
         }
     }
     if let CommandOutcome::Applied(view) = outcome {
-        state.hub.publish(view);
+        state.hub.apply(Changes::new().view(view));
         let event_id: Option<String> =
             sqlx::query_scalar("SELECT event_id FROM non_stop_matches WHERE match_id = ?")
                 .bind(match_id)
                 .fetch_optional(state.store.pool())
                 .await?;
         if let Some(event_id) = event_id {
-            notify(state, &event_id, m.owner_user_id.as_deref());
+            state
+                .hub
+                .apply(event_changed(&event_id, m.owner_user_id.as_deref()));
         }
     }
     settle(&state.store, match_id).await?;

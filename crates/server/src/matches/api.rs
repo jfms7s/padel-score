@@ -33,10 +33,10 @@ use crate::AppState;
 use crate::accounts::auth::CurrentUser;
 use crate::agenda::starting::{StartedFrom, create_match_from};
 use crate::api::{
-    ApiError, ApiJson, ApiPath, current_view, detached_reread, internal, notify_changed, now,
+    ApiError, ApiJson, ApiPath, current_view, detached_reread, internal, match_changed, now,
     respond, run_detached, sse, until_either,
 };
-use crate::hub::Subscription;
+use crate::hub::{Changes, Subscription};
 use crate::matches::commands::{
     Authority, CommandOutcome, CommandRequest, FinalRequest, MatchView, ReplaceRequest,
     apply_command_executed, delete_unfinished, record_final_executed, replace_from_executed,
@@ -96,7 +96,7 @@ async fn create_match(
         Some(from) => create_match_from(&state.store, new, from, now()).await?,
         None => state.store.create_match(new, now()).await?,
     };
-    state.hub.notify_user(&owner);
+    state.hub.apply(Changes::new().user(&owner));
     let location = format!("/s/{}", m.scorer_token);
     let body = Created {
         id: &m.id,
@@ -143,10 +143,11 @@ async fn delete_match(
     let task_state = state.clone();
     tokio::spawn(async move {
         delete_unfinished(&task_state.store, &m).await?;
-        task_state.hub.close(&m.id);
+        let mut changes = Changes::new().closed(&m.id);
         if let Some(owner) = &m.owner_user_id {
-            task_state.hub.notify_user(owner);
+            changes = changes.user(owner);
         }
+        task_state.hub.apply(changes);
         Ok::<_, StoreError>(())
     })
     .await
@@ -250,8 +251,9 @@ async fn start(
     let result = tokio::spawn(async move {
         let result = set_start(&task_state.store, &m, req.start, Authority::Scorer, now()).await;
         if let Ok(view) = &result {
-            notify_changed(&task_state, &m.id, m.owner_user_id.as_deref()).await;
-            task_state.hub.publish(view.clone());
+            let changed = match_changed(&task_state, &m.id, m.owner_user_id.as_deref()).await;
+            task_state.hub.apply(changed);
+            task_state.hub.apply(Changes::new().view(view.clone()));
         }
         result.map_err(|e| (e, m.id))
     })

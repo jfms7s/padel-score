@@ -20,6 +20,7 @@ use serde_json::json;
 
 use crate::AppState;
 use crate::competitions::view::event_id_of_match;
+use crate::hub::Changes;
 use crate::matches::commands::{CommandOutcome, Executed, MatchView, view_of};
 use crate::matches::store::{Store, StoreError};
 
@@ -238,9 +239,10 @@ where
         let Executed { outcome, withdrawn } = work.await?;
         // A bracket correction withdrew these matches: end their streams, as redraw and
         // decide do, so no fence or court phone keeps showing a match that is gone.
-        for id in &withdrawn {
-            task_state.hub.close(id);
-        }
+        let closed = withdrawn
+            .iter()
+            .fold(Changes::new(), |changes, id| changes.closed(id));
+        task_state.hub.apply(closed);
         publish(&task_state, &match_id, owner.as_deref(), &outcome).await;
         Ok::<_, StoreError>(outcome)
     })
@@ -259,7 +261,7 @@ where
 ///   publish.
 ///
 /// The owner's list streams, and for an event match its event's streams, are told whenever the
-/// match's streams are ([`notify_changed`]): they re-read, which also picks up a match that has
+/// match's streams are ([`match_changed`]): they re-read, which also picks up a match that has
 /// just finished.
 async fn publish(state: &AppState, match_id: &str, owner: Option<&str>, outcome: &CommandOutcome) {
     let changed = matches!(
@@ -267,33 +269,40 @@ async fn publish(state: &AppState, match_id: &str, owner: Option<&str>, outcome:
         CommandOutcome::Applied(_) | CommandOutcome::Replayed { status: 200, .. }
     );
     if changed {
-        notify_changed(state, match_id, owner).await;
+        state.hub.apply(match_changed(state, match_id, owner).await);
     }
     match outcome {
-        CommandOutcome::Applied(view) => state.hub.publish(view.clone()),
+        CommandOutcome::Applied(view) => state.hub.apply(Changes::new().view(view.clone())),
         CommandOutcome::Replayed { status: 200, .. } if state.hub.is_watched(match_id) => {
             // A failed read is already logged by `current_view`; the resend still succeeds.
             if let Ok(view) = current_view(&state.store, match_id).await {
-                state.hub.publish(view);
+                state.hub.apply(Changes::new().view(view));
             }
         }
         _ => {}
     }
 }
 
-/// Tell the owner's list streams, and the event's streams when the match is an event match,
-/// that the match changed. An anonymous match is never an event match, so only an owned one
-/// costs the (indexed) event lookup.
-pub(crate) async fn notify_changed(state: &AppState, match_id: &str, owner: Option<&str>) {
+/// The [`Changes`] for "this match changed": the owner's list streams, and the event's streams
+/// when the match is an event match. An anonymous match is never an event match, so only an
+/// owned one costs the (indexed) event lookup, and an anonymous one yields no changes.
+pub(crate) async fn match_changed(
+    state: &AppState,
+    match_id: &str,
+    owner: Option<&str>,
+) -> Changes {
     let Some(owner) = owner else {
-        return;
+        return Changes::new();
     };
-    state.hub.notify_user(owner);
+    let changes = Changes::new().user(owner);
     match event_id_of_match(&state.store, match_id).await {
-        Ok(Some(event_id)) => state.hub.notify_event(&event_id),
-        Ok(None) => {}
+        Ok(Some(event_id)) => changes.event(event_id),
+        Ok(None) => changes,
         // The change is stored; an event stream misses one frame until its next change.
-        Err(e) => tracing::warn!(match_id, error = %e, "cannot look up the match's event"),
+        Err(e) => {
+            tracing::warn!(match_id, error = %e, "cannot look up the match's event");
+            changes
+        }
     }
 }
 
