@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use crate::AppState;
+use crate::hub::Changes;
 use crate::matches::store::{Store, StoreError};
 
 /// How long (30 days) an idle match, its stored command results or an ended board is kept.
@@ -64,9 +65,10 @@ async fn purge_matches(state: &AppState, now: i64, cutoff: i64) -> usize {
     };
     match purged.await {
         Ok(ids) => {
-            for id in &ids {
-                state.hub.close(id);
-            }
+            let closed = ids
+                .iter()
+                .fold(Changes::new(), |changes, id| changes.closed(id));
+            state.hub.apply(closed);
             ids.len()
         }
         Err(error) => {
