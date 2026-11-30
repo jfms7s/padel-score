@@ -21,6 +21,7 @@ use crate::accounts::auth::SessionUser;
 use crate::api::{ApiError, ApiJson, ApiPath};
 use crate::competitions::non_stop::clock::ClockAction;
 use crate::competitions::view::{EventDetail, event_detail};
+use crate::hub::Changes;
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -58,8 +59,7 @@ async fn clock(
         .clock_action(owner, &id, body.action, body.slot, crate::clock::now_ms())
         .await?;
     state.clock_wake.notify_one();
-    state.hub.notify_event(&id);
-    state.hub.notify_user(owner);
+    state.hub.apply(Changes::new().event(&id).user(owner));
     Ok(Json(
         event_detail(&state.store, owner, &id, &state.court_phones)
             .await?

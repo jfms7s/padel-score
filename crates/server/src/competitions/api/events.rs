@@ -40,7 +40,7 @@ use crate::competitions::view::{
     CourtOut, EventDetail, EventMatch, EventSummary, event_detail, event_id_of_match,
 };
 use crate::competitions::{CompetitionChange, EventTeam, NewCompetition, TeamChange};
-use crate::hub::Subscription;
+use crate::hub::{Changes, Subscription};
 use crate::matches::commands::{Authority, FinalRequest, record_final_executed};
 use crate::matches::store::present;
 
@@ -90,9 +90,23 @@ async fn detail(state: &AppState, owner: &str, id: &str) -> Result<EventDetail, 
 /// told too: a match created, moved, advanced or rotated changes what it shows (a court's
 /// current matches are in it, with their scorer tokens).
 async fn changed(state: &AppState, owner: &str, id: &str) -> Result<EventDetail, ApiError> {
-    state.hub.notify_event(id);
-    state.hub.notify_user(owner);
+    changed_with(state, owner, id, Changes::new()).await
+}
+
+/// [`changed`], and also ends the channels of the matches `closes` names (rotated or finished).
+async fn changed_with(
+    state: &AppState,
+    owner: &str,
+    id: &str,
+    closes: Changes,
+) -> Result<EventDetail, ApiError> {
+    state.hub.apply(closes.event(id).user(owner));
     detail(state, owner, id).await
+}
+
+/// Closes the match channel `match_id` names, if any.
+fn closing(match_id: Option<&str>) -> Changes {
+    match_id.map_or_else(Changes::new, |id| Changes::new().closed(id))
 }
 
 fn court_of(detail: &EventDetail, court_id: &str) -> Result<CourtOut, ApiError> {
@@ -166,7 +180,7 @@ async fn remove(
 ) -> Result<StatusCode, ApiError> {
     state.store.delete_competition(&user.user.id, &id).await?;
     // Its streams re-read, find nothing and end.
-    state.hub.notify_event(&id);
+    state.hub.apply(Changes::new().event(&id));
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -208,10 +222,10 @@ async fn finish(
         .store
         .finish_competition(owner, &id, req.places, now())
         .await?;
-    for match_id in &rotated {
-        state.hub.close(match_id);
-    }
-    Ok(Json(changed(&state, owner, &id).await?))
+    let closes = rotated
+        .iter()
+        .fold(Changes::new(), |changes, match_id| changes.closed(match_id));
+    Ok(Json(changed_with(&state, owner, &id, closes).await?))
 }
 
 #[derive(Debug, Deserialize)]
@@ -237,7 +251,7 @@ async fn add_team(
         .store
         .add_team(&user.user.id, &id, players, req.name, now())
         .await?;
-    state.hub.notify_event(&id);
+    state.hub.apply(Changes::new().event(&id));
     state.push.wake();
     Ok((StatusCode::CREATED, Json(team)).into_response())
 }
@@ -264,7 +278,7 @@ async fn update_team(
         .store
         .update_team(&user.user.id, &id, &team_id, change)
         .await?;
-    state.hub.notify_event(&id);
+    state.hub.apply(Changes::new().event(&id));
     Ok(Json(team))
 }
 
@@ -277,7 +291,7 @@ async fn delete_team(
         .store
         .delete_team(&user.user.id, &id, &team_id, now())
         .await?;
-    state.hub.notify_event(&id);
+    state.hub.apply(Changes::new().event(&id));
     state.push.wake();
     Ok(StatusCode::NO_CONTENT)
 }
@@ -329,7 +343,7 @@ async fn delete_court(
         .store
         .delete_court(&user.user.id, &id, &court_id)
         .await?;
-    state.hub.notify_event(&id);
+    state.hub.apply(Changes::new().event(&id));
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -340,10 +354,8 @@ async fn rotate_court(
 ) -> Result<Json<CourtOut>, ApiError> {
     let owner = &user.user.id;
     let court = state.store.rotate_court(owner, &id, &court_id).await?;
-    if let Some(match_id) = &court.current_match_id {
-        state.hub.close(match_id);
-    }
-    let detail = changed(&state, owner, &id).await?;
+    let closes = closing(court.current_match_id.as_deref());
+    let detail = changed_with(&state, owner, &id, closes).await?;
     Ok(Json(court_of(&detail, &court_id)?))
 }
 
@@ -354,10 +366,8 @@ async fn advance_court(
 ) -> Result<Json<EventDetail>, ApiError> {
     let owner = &user.user.id;
     let done = state.store.advance_court(owner, &id, &court_id).await?;
-    if let Some(match_id) = &done.rotated {
-        state.hub.close(match_id);
-    }
-    Ok(Json(changed(&state, owner, &id).await?))
+    let closes = closing(done.rotated.as_deref());
+    Ok(Json(changed_with(&state, owner, &id, closes).await?))
 }
 
 #[derive(Debug, Deserialize)]
@@ -414,10 +424,8 @@ async fn update_match(
         .store
         .update_event_match(owner, &id, &match_id, court, req.label)
         .await?;
-    if let Some(rotated) = &rotated {
-        state.hub.close(rotated);
-    }
-    let detail = changed(&state, owner, &id).await?;
+    let closes = closing(rotated.as_deref());
+    let detail = changed_with(&state, owner, &id, closes).await?;
     Ok(Json(match_of(&detail, &match_id)?))
 }
 

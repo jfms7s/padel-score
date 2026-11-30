@@ -35,6 +35,7 @@ use crate::api::{ApiError, ApiJson, ApiPath, now};
 use crate::competitions::signups::{
     EventJoinInfo, JoinAs, MyEntry, PartnerInvite, SignupList, TakeReport,
 };
+use crate::hub::Changes;
 use crate::scheduled::ScheduledView;
 
 pub fn routes() -> Router<AppState> {
@@ -73,8 +74,7 @@ struct PairBody {
 /// Tell the event's streams and its organiser's desk that the sign-ups changed, and wake the
 /// push sender for the notices the change queued.
 fn changed(state: &AppState, event_id: &str, owner: &str) {
-    state.hub.notify_event(event_id);
-    state.hub.notify_user(owner);
+    state.hub.apply(Changes::new().event(event_id).user(owner));
     state.push.wake();
 }
 

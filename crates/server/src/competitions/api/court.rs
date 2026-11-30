@@ -36,7 +36,7 @@ use crate::competitions::view::{
     CourtLookup, CourtState, EventView, court_state_by_token, event_id_by_spectator_token,
     event_view,
 };
-use crate::hub::{PhoneGuard, Subscription};
+use crate::hub::{Changes, PhoneGuard, Subscription};
 use crate::matches::store::StoreError;
 
 pub fn routes() -> Router<AppState> {
@@ -89,11 +89,15 @@ async fn advance(
         }
         Err(e) => return Err(e.into()),
     };
-    if let Some(match_id) = &done.rotated {
-        state.hub.close(match_id);
-    }
-    state.hub.notify_event(&found.event.id);
-    state.hub.notify_user(&found.event.owner_user_id);
+    let closes = done
+        .rotated
+        .iter()
+        .fold(Changes::new(), |changes, match_id| changes.closed(match_id));
+    state.hub.apply(
+        closes
+            .event(&found.event.id)
+            .user(&found.event.owner_user_id),
+    );
     Ok(Json(lookup(&state, &token).await?.state))
 }
 
