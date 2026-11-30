@@ -38,6 +38,11 @@ jobs:
       # Validates the wrapper jar; the cache is read-only outside the default branch.
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
+      # The runner image doesn't ship every minor platform; install the one compileSdk names
+      # (watch/app/build.gradle.kts) so the build doesn't depend on what the image happens to have.
+      - name: Install Android SDK platform
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-37.1"'
+
       # Tests and lint never see the signing secrets.
       - name: Test and lint
         run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug

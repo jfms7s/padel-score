@@ -13,7 +13,10 @@ val hasCiSigning = ciSigningEnv.values.all { it != null }
 
 android {
     namespace = "io.github.jfms7s.padelscore"
-    compileSdk = 37
+    // Compose 1.13 (BOM 2026.11) needs compileSdk 37.1 or later; targetSdk stays where it is.
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "io.github.jfms7s.padelscore.watch"
