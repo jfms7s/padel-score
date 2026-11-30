@@ -1,16 +1,19 @@
 //! Everything a user runs, in one read: the events they own, the scheduled matches they own and
 //! the boards they created. The Organise page lists it.
 //!
-//! The queries live next to the code that owns the tables ([`crate::competitions::signups`],
-//! [`crate::scheduled`], [`crate::boards`]); this module is the shape of the answer and the
-//! assembly. The answer carries join and board tokens, but only of things the caller owns, and
-//! the route is wrapped in `accounts::secret_headers`.
+//! The per-feature queries are the child modules `boards`, `signups` and `scheduled`; this
+//! module is the shape of the answer and the assembly. The answer carries join and board tokens,
+//! but only of things the caller owns, and the route is wrapped in `accounts::secret_headers`.
 
 use serde::Serialize;
 
 use crate::competitions::view::EventSummary;
 use crate::matches::store::{Store, StoreError};
 use crate::scheduled::ScheduledState;
+
+mod boards;
+mod scheduled;
+mod signups;
 
 /// `matches` is capped at this many.
 pub const MAX_MATCHES: usize = 200;
@@ -69,9 +72,9 @@ impl Store {
         // One read transaction, so every list sees the same snapshot.
         let mut tx = self.pool().begin().await?;
         Ok(Organised {
-            events: crate::competitions::signups::organised_events_in(&mut tx, user).await?,
-            matches: crate::scheduled::organised_matches_in(&mut tx, user, now).await?,
-            boards: crate::boards::organised_boards_in(&mut tx, user, now).await?,
+            events: signups::organised_events_in(&mut tx, user).await?,
+            matches: scheduled::organised_matches_in(&mut tx, user, now).await?,
+            boards: boards::organised_boards_in(&mut tx, user, now).await?,
         })
     }
 }

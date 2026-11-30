@@ -58,7 +58,7 @@ use crate::boards::guests::GuestJoined;
 use crate::boards::{BoardChange, BoardOut, BoardView, NewBoard};
 use crate::client_ip::{ClientIp, rate_key};
 use crate::matches::store::StoreError;
-use crate::starting::StartPlayers;
+use crate::scheduled::StartPlayers;
 
 pub fn routes() -> Router<AppState> {
     Router::new()

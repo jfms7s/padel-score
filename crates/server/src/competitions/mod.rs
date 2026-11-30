@@ -46,7 +46,7 @@ impl Kind {
         }
     }
 
-    fn parse(s: &str) -> Result<Kind, sqlx::Error> {
+    pub(crate) fn parse(s: &str) -> Result<Kind, sqlx::Error> {
         match s {
             "tournament" => Ok(Kind::Tournament),
             "non_stop" => Ok(Kind::NonStop),

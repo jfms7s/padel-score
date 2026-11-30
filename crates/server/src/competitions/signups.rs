@@ -12,14 +12,6 @@
 //! `moved_up` or `moved_down` for its members (never for the user whose request caused it); a
 //! pair that completes gets `team_complete`. The HTTP layer wakes the push sender afterwards.
 
-mod calendar;
-mod organised;
-
-pub(crate) use calendar::{
-    calendar_events_in, open_events_in, queue_events_soon_in, waiting_partners_in,
-};
-pub(crate) use organised::organised_events_in;
-
 use std::collections::HashSet;
 
 use padel_scoring::Format;
@@ -180,7 +172,7 @@ pub fn pairs(solos: &[Solo]) -> Vec<(String, String)> {
 
 /// One `event_signups` row with the accounts' display names.
 #[derive(Debug, Clone)]
-struct Entry {
+pub(crate) struct Entry {
     id: String,
     /// Creation order, the last tie-break between entries of the same second.
     rowid: i64,
@@ -228,11 +220,11 @@ impl Entry {
     }
 
     /// The accounts in the entry.
-    fn users(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn users(&self) -> impl Iterator<Item = &str> {
         std::iter::once(self.user1_id.as_str()).chain(self.user2_id.as_deref())
     }
 
-    fn team(&self, show_ids: bool) -> SignupTeam {
+    pub(crate) fn team(&self, show_ids: bool) -> SignupTeam {
         let id_of = |id: &String| show_ids.then(|| id.clone());
         let mut players = vec![SignupPlayer {
             user_id: id_of(&self.user1_id),
@@ -320,7 +312,7 @@ fn place(n: usize) -> u32 {
 #[derive(Debug, Clone)]
 pub(crate) struct Layout {
     hand_added: usize,
-    teams: Vec<Entry>,
+    pub(crate) teams: Vec<Entry>,
     line: Vec<Entry>,
     solos: Vec<Entry>,
     pending: Vec<Entry>,
@@ -392,7 +384,7 @@ impl Layout {
         }
     }
 
-    fn my_entry(&self, user: &str) -> Option<MyEntry> {
+    pub(crate) fn my_entry(&self, user: &str) -> Option<MyEntry> {
         if let Some(i) = self.teams.iter().position(|e| e.has(user)) {
             return Some(MyEntry::Team {
                 place: place(self.hand_added + i + 1),
@@ -414,7 +406,7 @@ impl Layout {
     }
 
     /// The entry `user` is in, wherever it sits.
-    fn entry_of(&self, user: &str) -> Option<&Entry> {
+    pub(crate) fn entry_of(&self, user: &str) -> Option<&Entry> {
         self.teams
             .iter()
             .chain(&self.line)

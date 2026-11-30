@@ -2,16 +2,16 @@
 
 use sqlx::SqliteConnection;
 
-use super::{filled_in, state_of};
+use super::{MAX_MATCHES, OrganisedMatch};
 use crate::matches::store::StoreError;
-use crate::organised::{MAX_MATCHES, OrganisedMatch};
+use crate::scheduled::{filled_in, state_of};
 
 /// `(id, join token, starts at, place, cancelled, started)`.
 type MatchRow = (String, String, i64, Option<String>, bool, bool);
 
 /// The latest [`MAX_MATCHES`] matches `user` owns, by start descending, with who holds each
 /// place and how many wait in line.
-pub(crate) async fn organised_matches_in(
+pub(super) async fn organised_matches_in(
     conn: &mut SqliteConnection,
     user: &str,
     now: i64,

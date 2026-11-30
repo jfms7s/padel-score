@@ -52,7 +52,8 @@ One scoring engine, four consumers:
   - Players: `players/` (`api`, `linking`, `linking_api`, `claims`, `linked_history`).
   - Competitions: `competitions/` (tournament, non-stop, sign-ups, courts) and its HTTP layer `competitions/api/` (`events`, `court` for court phone and event spectator routes, `tournament`, `non_stop` — the clock runner is `competitions/non_stop/runner.rs` — and `signups`).
   - Boards: `boards/`, `boards/api`.
-  - Scheduling: `scheduled` (and `scheduled/`), `scheduled/api`, `starting`, `calendar`, `calendar_api`, `organised`, `organised_api`.
+  - Scheduling: `scheduled` (and `scheduled/api`).
+  - Agenda: `agenda/` (`calendar`, `calendar_api`, `organised`, `organised_api`, `starting`), with the per-feature calendar and Organise queries in `agenda/calendar/` and `agenda/organised/`. `agenda` depends on `boards`, `competitions` and `scheduled`, never the other way.
   - Push and timed jobs: `push/`, `push/api`, `tick` (the minute tick).
   - Operations: `retention`, `ratelimit`, `client_ip`, `config`, `db`, `web`, `clock` (the one system-clock read), `ids` (guest id shape).
 

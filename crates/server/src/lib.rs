@@ -1,8 +1,7 @@
 pub mod accounts;
+pub mod agenda;
 pub mod api;
 pub mod boards;
-pub mod calendar;
-pub mod calendar_api;
 pub mod client_ip;
 pub mod clock;
 pub mod competitions;
@@ -11,14 +10,11 @@ pub mod db;
 pub mod hub;
 pub mod ids;
 pub mod matches;
-pub mod organised;
-pub mod organised_api;
 pub mod players;
 pub mod push;
 pub mod ratelimit;
 pub mod retention;
 pub mod scheduled;
-pub mod starting;
 pub mod tick;
 pub mod tokens;
 pub mod web;
@@ -41,6 +37,7 @@ use tower_http::trace::{MakeSpan, TraceLayer};
 // These keep the old crate-root paths for the integration tests and main.rs.
 pub use accounts::store as accounts_store;
 pub use accounts::{auth, device, privacy};
+pub use agenda::{calendar, starting};
 pub use config::Config;
 pub use hub::Hub;
 pub use matches::store::Store;
@@ -111,8 +108,8 @@ pub fn router(state: AppState) -> Router {
         .merge(push::api::routes())
         .merge(boards::api::routes())
         .merge(scheduled::api::routes())
-        .merge(calendar_api::routes())
-        .merge(organised_api::routes())
+        .merge(agenda::calendar_api::routes())
+        .merge(agenda::organised_api::routes())
         .route("/api", axum::routing::any(api_not_found))
         .route("/api/", axum::routing::any(api_not_found))
         .route("/api/{*rest}", axum::routing::any(api_not_found))

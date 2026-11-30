@@ -12,8 +12,7 @@ pub mod guests;
 pub mod ranges;
 
 use actions::{GameRow, bump_version_in, drop_line_head_in, leave_in, requests_in};
-pub(crate) use calendar::{calendar_games_in, queue_short_games_in, waiting_and_strips_in};
-pub(crate) use organised::organised_boards_in;
+pub(crate) use reminders::queue_short_games_in;
 
 use std::collections::HashMap;
 
@@ -159,20 +158,20 @@ pub struct BoardView {
 }
 
 /// One `boards` row with the creator's display name.
-struct BoardRow {
+pub(crate) struct BoardRow {
     id: String,
-    token: String,
+    pub(crate) token: String,
     creator_user_id: String,
     creator_name: String,
-    title: String,
+    pub(crate) title: String,
     place: Option<String>,
     time_zone: String,
-    starts_at: i64,
-    ends_at: i64,
+    pub(crate) starts_at: i64,
+    pub(crate) ends_at: i64,
     allow_guests: bool,
 }
 
-type BoardTuple = (
+pub(crate) type BoardTuple = (
     String,
     String,
     String,
@@ -196,12 +195,12 @@ macro_rules! select_board {
         )
     };
 }
+pub(crate) use select_board;
 
-mod calendar;
-mod organised;
+mod reminders;
 
 impl BoardRow {
-    fn from_tuple(t: BoardTuple) -> BoardRow {
+    pub(crate) fn from_tuple(t: BoardTuple) -> BoardRow {
         BoardRow {
             id: t.0,
             token: t.1,
@@ -679,7 +678,7 @@ fn collapse_formed(notices: Vec<Notice>) -> Vec<Notice> {
 }
 
 /// The board as `viewer` sees it. Reads only.
-async fn view_in(
+pub(crate) async fn view_in(
     conn: &mut SqliteConnection,
     board: &BoardRow,
     viewer: Option<&str>,

@@ -3,11 +3,11 @@
 //! what waits for their answer, the boards they are on, what is open for them to join, and the
 //! 24h reminders the tick queues.
 //!
-//! The queries live next to the code that owns the tables ([`crate::boards`],
-//! [`crate::competitions::signups`], [`crate::scheduled`]); this module is the shape of the
-//! answer and the assembly. Tokens in the answer are the viewer's own or ones they are entitled
-//! to (their boards, the events and matches they are in or organise, and public listings); the
-//! route is wrapped in `accounts::secret_headers`.
+//! The per-feature queries are the child modules `boards`, `signups` and `scheduled` (the 24h
+//! short-game reminder query stays in [`crate::boards`], as `queue_short_games_in`); this module
+//! is the shape of the answer and the assembly. Tokens in the answer are the viewer's own or ones
+//! they are entitled to (their boards, the events and matches they are in or organise, and public
+//! listings); the route is wrapped in `accounts::secret_headers`.
 
 use serde::Serialize;
 
@@ -15,6 +15,10 @@ use crate::boards::GameState;
 use crate::competitions::{Kind, Status};
 use crate::matches::store::{Store, StoreError};
 use crate::scheduled::ScheduledState;
+
+mod boards;
+mod scheduled;
+mod signups;
 
 /// Seconds in a day: the reminder window, and the unit of the `from` clamp.
 pub const DAY_SECS: i64 = 86_400;
@@ -191,17 +195,13 @@ impl Store {
     pub async fn calendar(&self, user: &str, from: i64, now: i64) -> Result<Calendar, StoreError> {
         // One read transaction, so every list sees the same snapshot.
         let mut tx = self.pool().begin().await?;
-        let mut items = crate::boards::calendar_games_in(&mut tx, user, from, now).await?;
-        items.extend(
-            crate::competitions::signups::calendar_events_in(&mut tx, user, from, now).await?,
-        );
-        items.extend(crate::scheduled::calendar_matches_in(&mut tx, user, from, now).await?);
-        let (mut waiting, boards) =
-            crate::boards::waiting_and_strips_in(&mut tx, user, now).await?;
-        waiting
-            .extend(crate::competitions::signups::waiting_partners_in(&mut tx, user, now).await?);
-        let mut open = crate::competitions::signups::open_events_in(&mut tx, user, now).await?;
-        open.extend(crate::scheduled::open_matches_in(&mut tx, user, now).await?);
+        let mut items = boards::calendar_games_in(&mut tx, user, from, now).await?;
+        items.extend(signups::calendar_events_in(&mut tx, user, from, now).await?);
+        items.extend(scheduled::calendar_matches_in(&mut tx, user, from, now).await?);
+        let (mut waiting, boards) = boards::waiting_and_strips_in(&mut tx, user, now).await?;
+        waiting.extend(signups::waiting_partners_in(&mut tx, user, now).await?);
+        let mut open = signups::open_events_in(&mut tx, user, now).await?;
+        open.extend(scheduled::open_matches_in(&mut tx, user, now).await?);
         open.sort_by_key(OpenItem::starts_at);
         open.truncate(MAX_OPEN);
         Ok(Calendar {
@@ -227,9 +227,9 @@ impl Store {
     /// The caller wakes the push sender.
     pub async fn queue_reminders(&self, now: i64) -> Result<usize, StoreError> {
         let mut tx = self.begin().await?;
-        let mut queued = crate::boards::queue_short_games_in(&mut tx, now).await?;
-        queued += crate::scheduled::queue_short_matches_in(&mut tx, now).await?;
-        queued += crate::competitions::signups::queue_events_soon_in(&mut tx, now).await?;
+        let mut queued = crate::boards::queue_short_games_in(&mut tx, now, DAY_SECS).await?;
+        queued += scheduled::queue_short_matches_in(&mut tx, now).await?;
+        queued += signups::queue_events_soon_in(&mut tx, now).await?;
         tx.commit().await?;
         Ok(queued)
     }

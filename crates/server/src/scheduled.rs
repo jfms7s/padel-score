@@ -1,6 +1,6 @@
 //! Scheduled matches: a match planned for later from New match ("Play later"). It has four
 //! places that people take through its join link, a line for when it is full, and becomes a
-//! live match when the owner starts it (see [`crate::starting`]).
+//! live match when the owner starts it.
 //!
 //! A filled place holds either an account (`user_id`: someone who joined) or an entry of the
 //! owner's (`player_id`: pre-filled at creation), never both; an open place has no row. A place
@@ -10,11 +10,6 @@
 //! notice goes to the user whose request caused it.
 
 pub mod api;
-mod calendar;
-mod organised;
-
-pub(crate) use calendar::{calendar_matches_in, open_matches_in, queue_short_matches_in};
-pub(crate) use organised::organised_matches_in;
 
 use padel_scoring::Format;
 use serde::{Deserialize, Serialize};
@@ -25,14 +20,53 @@ use crate::matches::store::{Store, StoreError, Tx, decode, encode, normalize_pla
 use crate::players::linked_player_in;
 use crate::players::linking::auto_entry_in;
 use crate::push::{Notice, NoticeKind, Payload, queue_in};
-use crate::starting::{StartPlayer, StartPlayers, StartedFrom, check_window};
 use crate::tokens::new_token;
 
 /// How long a match lasts for the "past" mark, the longest game.
 pub const MATCH_SECS: i64 = 5400;
 pub const MAX_OPEN_SCHEDULED_PER_OWNER: usize = 50;
 pub const MAX_LINE: usize = 50;
-const PLACES: u8 = 4;
+pub(crate) const PLACES: u8 = 4;
+
+/// How long before its start a game can be started.
+pub const START_WINDOW_SECS: i64 = 1800;
+
+/// One of the two to four players of the match to start, as the starter's player entry.
+#[derive(Debug, Clone, Serialize)]
+pub struct StartPlayer {
+    pub player_id: String,
+    pub name: String,
+}
+
+/// What New match needs to fill in: the game's two to four players in seat order (the first two are side A) and
+/// the format when the source has one. A board game has none, so New match keeps its last
+/// setup (`null`).
+#[derive(Debug, Clone, Serialize)]
+pub struct StartPlayers {
+    pub players: Vec<StartPlayer>,
+    pub format: Option<Format>,
+    pub from: StartedFrom,
+}
+
+/// What a match was started from.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum StartedFrom {
+    Game { id: String },
+    Scheduled { id: String },
+}
+
+/// The window in which a game can be started: from [`START_WINDOW_SECS`] before its start until
+/// its end.
+pub(crate) fn check_window(start: i64, end: i64, now: i64) -> Result<(), StoreError> {
+    if now < start - START_WINDOW_SECS {
+        return Err(StoreError::Conflict("not_yet"));
+    }
+    if now >= end {
+        return Err(StoreError::Conflict("game_over"));
+    }
+    Ok(())
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -208,14 +242,17 @@ fn check_open(row: &Sched, now: i64) -> Result<(), StoreError> {
 }
 
 /// One filled place: its slot, the account behind it if any, and the name to show.
-struct Filled {
-    slot: u8,
-    user_id: Option<String>,
+pub(crate) struct Filled {
+    pub(crate) slot: u8,
+    pub(crate) user_id: Option<String>,
     player_id: Option<String>,
-    name: String,
+    pub(crate) name: String,
 }
 
-async fn filled_in(conn: &mut SqliteConnection, id: &str) -> Result<Vec<Filled>, StoreError> {
+pub(crate) async fn filled_in(
+    conn: &mut SqliteConnection,
+    id: &str,
+) -> Result<Vec<Filled>, StoreError> {
     let rows = sqlx::query(
         "SELECT p.slot, COALESCE(p.user_id, pl.linked_user_id), p.player_id, \
          COALESCE(pl.name, u.display_name) \
@@ -291,7 +328,7 @@ async fn open_slot_in(conn: &mut SqliteConnection, id: &str) -> Result<Option<u8
 
 /// A match's state as of `now`: cancelled, then started, then past, else full or open by how many
 /// places are filled.
-fn state_of(
+pub(crate) fn state_of(
     cancelled: bool,
     started: bool,
     starts_at: i64,
@@ -805,7 +842,7 @@ fn check_startable(row: &Sched, now: i64) -> Result<(), StoreError> {
     check_window(row.starts_at, row.starts_at.saturating_add(MATCH_SECS), now)
 }
 
-/// The checks of [`crate::starting::create_match_from`] for a scheduled match: it is the
+/// The checks of `create_match_from` for a scheduled match: it is the
 /// owner's, not cancelled, not started, in its window and has four filled places.
 pub(crate) async fn check_startable_in(
     conn: &mut SqliteConnection,
