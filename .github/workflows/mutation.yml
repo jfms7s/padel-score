@@ -1,0 +1,149 @@
+name: Mutation
+# Mutation testing (cargo-mutants) of crates/scoring and the server's non-stop standings. The file
+# list is .cargo/mutants.toml's examine_globs; the README's "Mutation testing" section says
+# how to read the report. Never a required check.
+#
+# Each job runs cargo-mutants once per package: padel-scoring with its full test suite,
+# padel-score-server with `--cargo-test-arg=--lib` (its unit tests; the full server suite
+# takes minutes per mutant). Reports land in mutants.out/scoring/mutants.out and
+# mutants.out/server/mutants.out.
+#
+# Jobs:
+#   mutation-diff  pull_request only: mutants in the lines the PR touches
+#                  (`cargo mutants --in-diff`), report-only
+#   mutation       schedule and workflow_dispatch: every mutant, then fails if the score
+#                  is below THRESHOLD
+# Score = (caught + timeout) / (caught + timeout + missed) x 100 over both packages,
+# rounded to one decimal; unviable mutants are left out. Both jobs upload mutants.out as `mutation-report`.
+on:
+  schedule:
+    - cron: "47 2 * * 2"
+  workflow_dispatch:
+  pull_request:
+    # The mutated sources and what decides how they build or are mutated.
+    # Keep in sync with .cargo/mutants.toml's examine_globs and the diff job's pathspec.
+    paths:
+      - crates/scoring/src/**
+      - crates/server/src/competitions/non_stop/standings.rs
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - .cargo/mutants.toml
+      - .github/workflows/mutation.yml
+
+permissions:
+  contents: read
+
+# One run per event and ref at a time. A new push to a PR replaces the run in progress;
+# a manual run never cancels a scheduled one.
+concurrency:
+  group: mutation-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Two mutants at a time, each built with two jobs: keeps RAM in bounds.
+  CARGO_BUILD_JOBS: "2"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  mutation-diff:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: "1.97" # keep in sync with rust-toolchain.toml
+      - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
+        with:
+          tool: cargo-mutants@27.1.0
+      # Report-only: survivors, a failed build or the step timeout never fail the PR.
+      # A diff that touches no Rust source (or no mutable line) exits 0 with no mutants.
+      - name: Mutants in the PR diff (report-only)
+        continue-on-error: true
+        timeout-minutes: 25
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          git diff "origin/$BASE...HEAD" > "$RUNNER_TEMP/pr.diff"
+          mkdir -p mutants.out/scoring mutants.out/server # -o needs the directory to exist
+          status=0
+          cargo mutants --in-diff "$RUNNER_TEMP/pr.diff" -j 2 -p padel-scoring \
+            -o mutants.out/scoring || status=$?
+          cargo mutants --in-diff "$RUNNER_TEMP/pr.diff" -j 2 -p padel-score-server \
+            -o mutants.out/server --cargo-test-arg=--lib || status=$?
+          exit "$status"
+      # cargo-mutants exits 0 before reading .cargo/mutants.toml when the diff has no Rust
+      # source, so a PR that only changes the config would go unchecked. A broken config is
+      # not a mutant result: this step fails the job.
+      - name: Validate the mutants config (no mutated Rust source in the diff)
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          # Keep in sync with the paths above and .cargo/mutants.toml's examine_globs.
+          changed="$(git diff --name-only --diff-filter=AMR "origin/$BASE...HEAD" -- \
+            ':(glob)crates/scoring/src/**/*.rs' \
+            crates/server/src/competitions/non_stop/standings.rs)"
+          if [ -z "$changed" ]; then
+            cargo mutants --list > /dev/null
+          fi
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-report
+          path: mutants.out/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  mutation:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: "1.97" # keep in sync with rust-toolchain.toml
+      - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
+        with:
+          tool: cargo-mutants@27.1.0
+      # cargo-mutants exits 2 when a mutant is missed and 3 when one timed out; both are
+      # normal results that the score check judges. Anything else (usage, a failing
+      # baseline, an internal error) fails the step.
+      - name: All mutants
+        run: |
+          mutants() {
+            status=0
+            cargo mutants -j 2 "$@" || status=$?
+            case "$status" in
+              0 | 2 | 3) ;;
+              *) echo "::error::cargo mutants $* exited $status"; exit "$status" ;;
+            esac
+          }
+          mkdir -p mutants.out/scoring mutants.out/server # -o needs the directory to exist
+          mutants -p padel-scoring -o mutants.out/scoring
+          mutants -p padel-score-server -o mutants.out/server --cargo-test-arg=--lib
+      # Zero tested mutants (caught + timeout + missed = 0) scores 0 and fails any threshold above 0, on purpose.
+      # THRESHOLD is the baseline floor minus 5 (README "Mutation testing"); raise it as the score improves.
+      - name: Mutation score against the threshold
+        env:
+          THRESHOLD: "91"
+        run: |
+          jq -s -e --argjson t "$THRESHOLD" '
+            (map(.caught) | add) as $c | (map(.timeout) | add) as $o | (map(.missed) | add) as $m
+            | (($c + $o) / ([$c + $o + $m, 1] | max) * 100) as $s
+            | ($s * 10 | round / 10) as $s | "mutation score \($s) (threshold \($t))" | debug | $s >= $t' \
+            mutants.out/scoring/mutants.out/outcomes.json mutants.out/server/mutants.out/outcomes.json
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-report
+          path: mutants.out/
+          if-no-files-found: ignore
+          retention-days: 14

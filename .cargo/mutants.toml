@@ -1,0 +1,15 @@
+# cargo-mutants settings (CI: .github/workflows/mutation.yml; README "Mutation testing").
+# Keep the file list in sync with the README and the workflow's pull_request paths.
+#
+# The whole server is about 3,500 mutants, and each one rebuilds every server test binary
+# and runs the full suite (over two minutes). Even with unit tests only (the workflow runs
+# the server with `--cargo-test-arg=--lib`) a server mutant costs about 40 s of rebuild,
+# so only one pure, unit-tested server module is mutated. The scoring crate runs its full
+# test suite.
+examine_globs = [
+  "crates/scoring/src/**",
+  # Non-stop final standings: no database or network, unit-tested in the same file.
+  "crates/server/src/competitions/non_stop/standings.rs",
+]
+# A mutant gets 3x the unmutated test time before it counts as timed out.
+timeout_multiplier = 3.0

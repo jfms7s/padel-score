@@ -24,6 +24,8 @@ cargo test -p padel-score-server --test api some_name  # one test by name filter
 cargo test -p padel-score-server --test migrations     # populated-row migration tests
 ```
 
+Mutation testing (cargo-mutants, the scoring crate plus the server's non-stop standings, one run per package): the commands, scope and threshold are in the README's "Mutation testing" section.
+
 Web (SvelteKit SPA, `web/`). It needs the wasm engine bindings first, which are git-ignored:
 
 ```sh
