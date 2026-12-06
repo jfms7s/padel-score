@@ -144,6 +144,25 @@ Use the `app-release.apk` from the `padel-score-watch-release-<sha>` artifact (o
 
 **Signed out.** The watch returns to the sign-in screen when its device is revoked on the web Account page, when the user's password is changed, an admin resets it or the account is disabled (all device tokens are revoked), or when you pick "Sign out" in the watch's list. That last item only forgets the sign-in on the watch; it does not revoke the device on the server.
 
+## Mutation testing
+
+[cargo-mutants](https://mutants.rs/) 27.1.0 checks that the tests fail when the code changes. The settings are in `.cargo/mutants.toml`; it runs once per package:
+
+```sh
+cargo install --locked cargo-mutants@27.1.0
+mkdir -p ~/.cache/mutation-tmp mutants.out/scoring mutants.out/server
+export TMPDIR=~/.cache/mutation-tmp CARGO_BUILD_JOBS=2
+cargo mutants -j 2 -p padel-scoring -o mutants.out/scoring
+cargo mutants -j 2 -p padel-score-server -o mutants.out/server --cargo-test-arg=--lib
+```
+
+- **Scope:** all of `crates/scoring/src/`, with the crate's full test suite, and the server's non-stop standings (`crates/server/src/competitions/non_stop/standings.rs`), with the server's unit tests only (`--lib`). The rest of the server (about 3,500 mutants) is left out: each server mutant rebuilds every integration test binary and runs a suite of almost two minutes, and even with unit tests only a server mutant costs about 40 s of rebuild, so more modules would push the run well past 45 minutes locally. `crates/scoring-wasm` and `web/` are not mutated. The file list lives in `examine_globs` in `.cargo/mutants.toml` and in the `pull_request` paths and the config check of `.github/workflows/mutation.yml`; keep the three in sync.
+- **Baseline:** 96.7% on 2026-12-06 (271 mutants: 231 caught, 2 timed out, 8 missed, 30 unviable and left out; about 22 minutes locally with `-j 2`, 2 of them for the scoring crate). Score = (caught + timeout) / (caught + timeout + missed) over both runs.
+- **Threshold:** 91 (baseline floor minus 5), `THRESHOLD` in `.github/workflows/mutation.yml`: the full run fails below it. Raise it as the score improves; don't lower it to get a red run through.
+- **Report:** `mutants.out/scoring/mutants.out/` and `mutants.out/server/mutants.out/` (`missed.txt` lists the survivors, `outcomes.json` the counts, `log/` one log per mutant).
+- **CI:** `.github/workflows/mutation.yml`. Every Tuesday at 02:47 UTC (and on demand with `gh workflow run mutation.yml`) it runs every mutant and checks the threshold. On pull requests that touch the mutated files, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml` or `.cargo/mutants.toml` it mutates only the changed lines and only reports; it never blocks a merge and is not a required check. When no mutated file changed it checks the config with `cargo mutants --list`. Both jobs upload `mutants.out/` as the `mutation-report` artifact (14 days).
+- **Equivalent mutants:** when a surviving mutant can't change behaviour, add an `exclude_re` entry matching its name (as `cargo mutants --list` prints it) to `.cargo/mutants.toml`, with a comment giving the reason. Don't skip a mutant just because no test catches it; add the test.
+
 ## Releases
 
 Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`. If the tagged commit is on `main` and every CI check passes on it, the workflow builds `ghcr.io/jfms7s/padel-score:vX.Y.Z`
