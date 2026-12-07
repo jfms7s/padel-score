@@ -37,6 +37,18 @@ use crate::matches::store::{
 /// The most commands one request may carry.
 pub const MAX_COMMANDS: usize = 1000;
 
+/// The longest `client_id`, in bytes: it is written into every event row and result. Web and
+/// watch ids are UUIDs (36 bytes); the non-stop runner's `time_up:{match uuid}:{seq}` is at
+/// most 64.
+pub const MAX_CLIENT_ID_BYTES: usize = 128;
+
+/// The most event rows one match may hold, in any state: every command replays the whole log.
+/// A best-of-3 match is at most 39 games plus tie-breaks, a few hundred points even with long
+/// deuces, and a long timed match is similar; undone and replaced rows (mistaken taps, a
+/// "keep mine", a retyped final) add some more. 5,000 is about ten times the longest real
+/// match. An undo adds no row, so a match at the cap can still take its last point back.
+pub const MAX_EVENT_ROWS: usize = 5000;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Command {
@@ -128,7 +140,8 @@ pub enum CommandOutcome {
         kind: ErrorKind,
         index: usize,
     },
-    /// A malformed request (no commands, too many, or no `client_id`).
+    /// A malformed request (no commands, too many, no `client_id` or one over
+    /// [`MAX_CLIENT_ID_BYTES`]), or one that would take the match past [`MAX_EVENT_ROWS`].
     Invalid(&'static str),
     /// A resend: the saved result of the first request with this `client_id`.
     Replayed {
@@ -439,6 +452,8 @@ fn corrupt(e: ReplayError) -> StoreError {
 fn invalid(client_id: &str, commands: &[Command]) -> Option<&'static str> {
     if client_id.trim().is_empty() {
         Some("client_id is required")
+    } else if client_id.len() > MAX_CLIENT_ID_BYTES {
+        Some("client_id is too long")
     } else if commands.is_empty() {
         Some("commands must not be empty")
     } else if commands.len() > MAX_COMMANDS {
@@ -578,6 +593,11 @@ async fn execute(
     let Some(plan) = plan(effective, head_seq, commands) else {
         return conflict();
     };
+    // Counted inside this write transaction, so two requests cannot both pass it; after the
+    // saved-result lookup above, so a resend of a saved command still answers as before.
+    if events.len() + plan.appended.len() > MAX_EVENT_ROWS {
+        return Ok(CommandOutcome::Invalid("this match has too many events").into());
+    }
 
     let played: Vec<Event> = plan.candidate.iter().map(|c| c.event).collect();
     if let Err(e) = replay(&m.format, &m.start, &played) {
