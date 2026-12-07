@@ -1,25 +1,53 @@
 version: 2
+# Per ecosystem, minor and patch updates share one pull request; each major gets its own.
+# A new release waits 5 days before Dependabot proposes it (version updates only; security
+# updates are never delayed).
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
   - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
   - package-ecosystem: gradle
     directory: /watch
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
   - package-ecosystem: npm
     directory: /web
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 5
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
     ignore:
       # The wildcards match whatever form Dependabot records (`rust`, `library/rust`, `docker.io/library/rust`).
       # The Rust toolchain is pinned in rust-toolchain.toml and ci.yml; only refresh the digest.

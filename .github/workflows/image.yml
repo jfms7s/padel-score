@@ -32,6 +32,12 @@ on:
 
 permissions: {}
 
+# A new push to a pull request cancels its older run; main pushes get a group per run, so
+# none is ever cancelled or replaced while pending.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   image:
     runs-on: ubuntu-24.04

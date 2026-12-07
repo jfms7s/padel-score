@@ -8,6 +8,14 @@ on:
 
 permissions: {}
 
+# A new push to a pull request cancels its older run. Any other run (a main push, or the
+# release calling this workflow) gets a group of its own: a shared group would let a newer
+# run cancel a pending one, and under workflow_call github.workflow and github.ref are the
+# caller's, so a ref-based key could match release.yml's own group and deadlock it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   checks:
     runs-on: ubuntu-24.04
