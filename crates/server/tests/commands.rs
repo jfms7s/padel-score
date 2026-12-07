@@ -10,7 +10,7 @@ mod temp_db;
 
 use padel_score_server::commands::{
     Authority, Command, CommandOutcome, CommandRequest, FinalRequest, MAX_COMMANDS, MatchView,
-    ReplaceRequest, apply_command, record_final, replace_from, set_start, view_of,
+    ReplaceRequest, apply_command, call_time_up, record_final, replace_from, set_start, view_of,
 };
 use padel_score_server::db;
 use padel_score_server::store::{EventState, NewMatch, Store, StoredEvent, StoredMatch, Teams};
@@ -542,6 +542,269 @@ async fn request_over_1000_commands_is_invalid() {
         run(&s, &m, live("c2", alternating)).await,
         CommandOutcome::Invalid(_)
     ));
+}
+
+/// The longest `client_id` a command may carry, in bytes. Web and watch ids are UUIDs (36), the
+/// non-stop runner's `time_up:{match uuid}:{seq}` is at most 64.
+const ID_BYTES: usize = 128;
+
+#[tokio::test]
+async fn client_id_over_128_bytes_saves_nothing() {
+    let s = store().await;
+    let m = new_match(&s).await;
+    // 129 ASCII bytes, and 65 two-byte chars: 65 chars but 130 bytes, so bytes are what count.
+    for id in ["x".repeat(ID_BYTES + 1), "é".repeat(ID_BYTES / 2 + 1)] {
+        assert!(
+            matches!(
+                run(&s, &m, live(&id, vec![point(Team::A)])).await,
+                CommandOutcome::Invalid(_)
+            ),
+            "{id}"
+        );
+        let replace = ReplaceRequest {
+            client_id: id.clone(),
+            base_revision: 0,
+            base_seq: 0,
+            commands: vec![point(Team::A)],
+        };
+        assert!(matches!(
+            replace_from(&s, &m, replace, Authority::Scorer, NOW)
+                .await
+                .unwrap(),
+            CommandOutcome::Invalid(_)
+        ));
+        let final_req = FinalRequest {
+            client_id: id.clone(),
+            base_revision: None,
+            score: FinalScore::Sets(vec![SetScore {
+                a: 6,
+                b: 4,
+                tiebreak: None,
+            }]),
+        };
+        assert!(matches!(
+            record_final(&s, &m, final_req, Authority::Owner, NOW)
+                .await
+                .unwrap(),
+            CommandOutcome::Invalid(_)
+        ));
+        assert!(s.find_result(&m.id, &id).await.unwrap().is_none());
+    }
+    assert!(s.events(&m.id).await.unwrap().is_empty());
+    assert_eq!(revision(&s, &m).await, 0);
+}
+
+#[tokio::test]
+async fn client_id_of_128_bytes_is_accepted() {
+    let s = store().await;
+    let m = new_match(&s).await;
+    let ids = ["x".repeat(ID_BYTES), "é".repeat(ID_BYTES / 2)];
+    for id in &ids {
+        applied(run(&s, &m, live(id, vec![point(Team::A)])).await);
+        assert!(s.find_result(&m.id, id).await.unwrap().is_some());
+    }
+    let stored: Vec<String> = s
+        .events(&m.id)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| e.client_id)
+        .collect();
+    assert_eq!(stored, ids);
+}
+
+/// The most event rows (in any state) one match may hold.
+const EVENT_ROWS: usize = 5000;
+
+/// `n` points that never finish a game: advantage deuce, alternating from 0-0.
+fn endless(n: usize) -> Vec<Command> {
+    (0..n)
+        .map(|i| point(if i % 2 == 0 { Team::A } else { Team::B }))
+        .collect()
+}
+
+/// Fill a match's log to `rows` event rows with live requests of at most 1000 points.
+async fn fill(s: &Store, m: &StoredMatch, rows: usize) {
+    let mut done = 0;
+    let mut i = 0;
+    while done < rows {
+        let n = (rows - done).min(MAX_COMMANDS);
+        // Keep the alternation going across requests.
+        let cmds: Vec<Command> = (done..done + n)
+            .map(|j| point(if j % 2 == 0 { Team::A } else { Team::B }))
+            .collect();
+        applied(run(s, m, live(&format!("fill-{i}"), cmds)).await);
+        done += n;
+        i += 1;
+    }
+    assert_eq!(s.events(&m.id).await.unwrap().len(), rows);
+}
+
+#[tokio::test]
+async fn a_batch_that_would_cross_the_event_cap_saves_nothing() {
+    let s = store().await;
+    let m = new_match(&s).await;
+    fill(&s, &m, EVENT_ROWS - 1).await;
+    let rev = revision(&s, &m).await;
+
+    // Two more rows would make 5001: refused whole, nothing saved for its client_id.
+    assert!(matches!(
+        run(&s, &m, batch("over", rev, endless(2))).await,
+        CommandOutcome::Invalid(_)
+    ));
+    assert!(s.find_result(&m.id, "over").await.unwrap().is_none());
+    assert_eq!(s.events(&m.id).await.unwrap().len(), EVENT_ROWS - 1);
+    assert_eq!(revision(&s, &m).await, rev);
+
+    // One more reaches the cap exactly.
+    let v = applied(run(&s, &m, batch("last", rev, vec![point(Team::B)])).await);
+    assert_eq!(v.head_seq, EVENT_ROWS as i64);
+
+    // At the cap: a new point is refused, a resend of a saved command still answers as before.
+    assert!(matches!(
+        run(&s, &m, live("more", vec![point(Team::A)])).await,
+        CommandOutcome::Invalid(_)
+    ));
+    assert!(s.find_result(&m.id, "more").await.unwrap().is_none());
+    let saved = serde_json::to_string(&v).unwrap();
+    match run(&s, &m, batch("last", rev, vec![point(Team::B)])).await {
+        CommandOutcome::Replayed { status, body } => {
+            assert_eq!(status, 200);
+            assert_eq!(body, saved);
+        }
+        other => panic!("expected Replayed, got {other:?}"),
+    }
+
+    // An undo adds no row, so the scorer can still take the last point back; the undone row
+    // still counts, so the next point is refused.
+    applied(run(&s, &m, live("undo", vec![undo(EVENT_ROWS as i64)])).await);
+    assert!(matches!(
+        run(&s, &m, live("again", vec![point(Team::B)])).await,
+        CommandOutcome::Invalid(_)
+    ));
+    assert_eq!(s.events(&m.id).await.unwrap().len(), EVENT_ROWS);
+}
+
+#[tokio::test]
+async fn concurrent_requests_at_the_event_cap_add_one_row() {
+    let file = TempDb::new();
+    let pool = db::connect(&file.url()).await.unwrap();
+    let s = Store::new(pool.clone());
+    let m = new_match(&s).await;
+    fill(&s, &m, EVENT_ROWS - 1).await;
+    let tasks: Vec<_> = (0..4)
+        .map(|i| {
+            let (s, m) = (s.clone(), m.clone());
+            tokio::spawn(async move {
+                run(&s, &m, live(&format!("race-{i}"), vec![point(Team::B)])).await
+            })
+        })
+        .collect();
+    let mut outcomes = Vec::new();
+    for t in tasks {
+        outcomes.push(t.await.unwrap());
+    }
+    let rows = s.events(&m.id).await.unwrap().len();
+    pool.close().await;
+
+    assert_eq!(rows, EVENT_ROWS);
+    let applied = outcomes
+        .iter()
+        .filter(|o| matches!(o, CommandOutcome::Applied(_)))
+        .count();
+    let invalid = outcomes
+        .iter()
+        .filter(|o| matches!(o, CommandOutcome::Invalid(_)))
+        .count();
+    assert_eq!((applied, invalid), (1, 3), "{outcomes:?}");
+}
+
+#[tokio::test]
+async fn the_owners_final_ends_a_match_filled_to_the_event_cap() {
+    let s = store().await;
+    let m = new_match(&s).await;
+    fill(&s, &m, EVENT_ROWS).await;
+
+    // The scorer link is still capped, for a point and for a typed final.
+    assert!(matches!(
+        run(&s, &m, live("more", vec![point(Team::A)])).await,
+        CommandOutcome::Invalid(_)
+    ));
+    assert!(matches!(
+        typed(
+            &s,
+            &m,
+            final_req("scorer-final", None, six_three()),
+            Authority::Scorer
+        )
+        .await,
+        CommandOutcome::Invalid(_)
+    ));
+
+    // The owner's final is not: it replaces the log and locks the scorer out.
+    let v = applied(
+        typed(
+            &s,
+            &m,
+            final_req("owner-final", None, six_three()),
+            Authority::Owner,
+        )
+        .await,
+    );
+    assert!(v.locked);
+    assert!(matches!(
+        v.score.status,
+        Status::Finished {
+            winner: Some(Team::A)
+        }
+    ));
+    assert_eq!(s.events(&m.id).await.unwrap().len(), EVENT_ROWS + 36);
+    locked(run(&s, &m, live("after", vec![point(Team::B)])).await);
+}
+
+async fn timed_match(s: &Store) -> StoredMatch {
+    let m = new_match(s).await;
+    s.create_match(
+        NewMatch {
+            format: Format::Timed {
+                deuce: DeuceRule::Advantage,
+                draws_allowed: false,
+            },
+            start: m.start,
+            teams: m.teams,
+            owner_user_id: None,
+            players: Default::default(),
+        },
+        NOW,
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn the_runners_time_up_is_applied_at_the_event_cap() {
+    let s = store().await;
+    let m = timed_match(&s).await;
+    fill(&s, &m, EVENT_ROWS).await;
+
+    // A client's time-up is capped, even under the owner's authority with the runner's id shape:
+    // the exemption is by origin, not by client_id or authority.
+    let forged = live(
+        &format!("time_up:{}:{EVENT_ROWS}", m.id),
+        vec![Command::TimeUp],
+    );
+    assert!(matches!(
+        apply_command(&s, &m, forged, Authority::Owner, NOW + 1)
+            .await
+            .unwrap(),
+        CommandOutcome::Invalid(_)
+    ));
+
+    let id = format!("time_up:{}:{EVENT_ROWS}-runner", m.id);
+    let v = applied(call_time_up(&s, &m, &id, NOW + 1).await.unwrap());
+    assert!(v.score.time_up);
+    assert_eq!(v.events.last().map(|e| e.event), Some(Event::TimeUp));
+    assert_eq!(s.events(&m.id).await.unwrap().len(), EVENT_ROWS + 1);
 }
 
 #[test]

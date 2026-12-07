@@ -1,6 +1,7 @@
 //! The non-stop clock's background task. [`run_clock`] clears the practice points at a slot's go
 //! ([`fire_due`] step 1), and at its end it sends `Command::TimeUp` to every unfinished match of
-//! the slot through the ordinary command path (step 2).
+//! the slot through the ordinary command path, as the server's own command (`call_time_up`,
+//! exempt from the event-row cap) (step 2).
 
 use std::time::Duration;
 
@@ -12,9 +13,7 @@ use crate::competitions::non_stop::clock::{
     next_deadline_in, pending_time_up_in, went_in,
 };
 use crate::hub::Changes;
-use crate::matches::commands::{
-    Authority, Command, CommandOutcome, CommandRequest, MatchView, apply_command, view_of,
-};
+use crate::matches::commands::{CommandOutcome, MatchView, call_time_up, view_of};
 use crate::matches::results;
 use crate::matches::store::{
     EventState, Store, StoreError, StoredMatch, Tx, events_in, mark, match_by_id_in, touch,
@@ -274,13 +273,8 @@ async fn time_up_match(
         settle(&state.store, match_id).await?;
         return Ok(false);
     };
-    let req = CommandRequest {
-        client_id: format!("time_up:{match_id}:{head_seq}"),
-        batch: false,
-        base_revision: m.revision,
-        commands: vec![Command::TimeUp],
-    };
-    let outcome = apply_command(&state.store, &m, req, Authority::Owner, now_secs).await?;
+    let client_id = format!("time_up:{match_id}:{head_seq}");
+    let outcome = call_time_up(&state.store, &m, &client_id, now_secs).await?;
     match &outcome {
         CommandOutcome::Applied(_) => {}
         CommandOutcome::Replayed { status, .. } => {
