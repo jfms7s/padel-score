@@ -10,7 +10,7 @@ mod temp_db;
 
 use padel_score_server::commands::{
     Authority, Command, CommandOutcome, CommandRequest, FinalRequest, MAX_COMMANDS, MatchView,
-    ReplaceRequest, apply_command, record_final, replace_from, set_start, view_of,
+    ReplaceRequest, apply_command, call_time_up, record_final, replace_from, set_start, view_of,
 };
 use padel_score_server::db;
 use padel_score_server::store::{EventState, NewMatch, Store, StoredEvent, StoredMatch, Teams};
@@ -717,6 +717,94 @@ async fn concurrent_requests_at_the_event_cap_add_one_row() {
         .filter(|o| matches!(o, CommandOutcome::Invalid(_)))
         .count();
     assert_eq!((applied, invalid), (1, 3), "{outcomes:?}");
+}
+
+#[tokio::test]
+async fn the_owners_final_ends_a_match_filled_to_the_event_cap() {
+    let s = store().await;
+    let m = new_match(&s).await;
+    fill(&s, &m, EVENT_ROWS).await;
+
+    // The scorer link is still capped, for a point and for a typed final.
+    assert!(matches!(
+        run(&s, &m, live("more", vec![point(Team::A)])).await,
+        CommandOutcome::Invalid(_)
+    ));
+    assert!(matches!(
+        typed(
+            &s,
+            &m,
+            final_req("scorer-final", None, six_three()),
+            Authority::Scorer
+        )
+        .await,
+        CommandOutcome::Invalid(_)
+    ));
+
+    // The owner's final is not: it replaces the log and locks the scorer out.
+    let v = applied(
+        typed(
+            &s,
+            &m,
+            final_req("owner-final", None, six_three()),
+            Authority::Owner,
+        )
+        .await,
+    );
+    assert!(v.locked);
+    assert!(matches!(
+        v.score.status,
+        Status::Finished {
+            winner: Some(Team::A)
+        }
+    ));
+    assert_eq!(s.events(&m.id).await.unwrap().len(), EVENT_ROWS + 36);
+    locked(run(&s, &m, live("after", vec![point(Team::B)])).await);
+}
+
+async fn timed_match(s: &Store) -> StoredMatch {
+    let m = new_match(s).await;
+    s.create_match(
+        NewMatch {
+            format: Format::Timed {
+                deuce: DeuceRule::Advantage,
+                draws_allowed: false,
+            },
+            start: m.start,
+            teams: m.teams,
+            owner_user_id: None,
+            players: Default::default(),
+        },
+        NOW,
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn the_runners_time_up_is_applied_at_the_event_cap() {
+    let s = store().await;
+    let m = timed_match(&s).await;
+    fill(&s, &m, EVENT_ROWS).await;
+
+    // A client's time-up is capped, even under the owner's authority with the runner's id shape:
+    // the exemption is by origin, not by client_id or authority.
+    let forged = live(
+        &format!("time_up:{}:{EVENT_ROWS}", m.id),
+        vec![Command::TimeUp],
+    );
+    assert!(matches!(
+        apply_command(&s, &m, forged, Authority::Owner, NOW + 1)
+            .await
+            .unwrap(),
+        CommandOutcome::Invalid(_)
+    ));
+
+    let id = format!("time_up:{}:{EVENT_ROWS}-runner", m.id);
+    let v = applied(call_time_up(&s, &m, &id, NOW + 1).await.unwrap());
+    assert!(v.score.time_up);
+    assert_eq!(v.events.last().map(|e| e.event), Some(Event::TimeUp));
+    assert_eq!(s.events(&m.id).await.unwrap().len(), EVENT_ROWS + 1);
 }
 
 #[test]

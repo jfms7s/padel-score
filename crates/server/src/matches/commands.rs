@@ -47,6 +47,11 @@ pub const MAX_CLIENT_ID_BYTES: usize = 128;
 /// deuces, and a long timed match is similar; undone and replaced rows (mistaken taps, a
 /// "keep mine", a retyped final) add some more. 5,000 is about ten times the longest real
 /// match. An undo adds no row, so a match at the cap can still take its last point back.
+///
+/// The cap never stops what ends a match, so a scorer link that filled the log cannot lock
+/// the match open: the owner's typed final (bounded by [`MAX_COMMANDS`], and it locks the
+/// scorer out) and the clock runner's time-up ([`call_time_up`], one row, made by the server)
+/// are exempt.
 pub const MAX_EVENT_ROWS: usize = 5000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -141,7 +146,8 @@ pub enum CommandOutcome {
         index: usize,
     },
     /// A malformed request (no commands, too many, no `client_id` or one over
-    /// [`MAX_CLIENT_ID_BYTES`]), or one that would take the match past [`MAX_EVENT_ROWS`].
+    /// [`MAX_CLIENT_ID_BYTES`]), or one that would take the match past [`MAX_EVENT_ROWS`]
+    /// (never the owner's final or the runner's time-up).
     Invalid(&'static str),
     /// A resend: the saved result of the first request with this `client_id`.
     Replayed {
@@ -358,6 +364,29 @@ pub async fn record_final_executed(
     .await
 }
 
+/// Call time on a timed match for the non-stop clock runner: a live `TimeUp` under the owner's
+/// authority and `client_id`. It ends the match and the server makes it, not a client, so it is
+/// exempt from [`MAX_EVENT_ROWS`]: a scorer who filled the log cannot stop the clock. It adds
+/// one row, and the runner sends one only while no time-up is effective.
+pub async fn call_time_up(
+    store: &Store,
+    m: &StoredMatch,
+    client_id: &str,
+    now: i64,
+) -> Result<CommandOutcome, StoreError> {
+    Ok(execute(
+        store,
+        &m.id,
+        client_id,
+        Guard::ServerTimeUp,
+        &[Command::TimeUp],
+        Authority::Owner,
+        now,
+    )
+    .await?
+    .outcome)
+}
+
 /// Choose who serves first, only while the log is empty (no row in any state). A locked match
 /// refuses the scorer token. Errors: `Conflict("locked")`, `Conflict("already_started")`, or
 /// `InvalidRules` for a bad `start`.
@@ -424,6 +453,9 @@ enum Guard {
     Final {
         base_revision: Option<i64>,
     },
+    /// The non-stop clock runner's `TimeUp` ([`call_time_up`]): a live command the server
+    /// makes, not a client, so it is exempt from [`MAX_EVENT_ROWS`]. No request route builds it.
+    ServerTimeUp,
 }
 
 /// One event of the candidate effective list. `origin` is the index of the command that adds it
@@ -497,7 +529,7 @@ fn plan(effective: Vec<Candidate>, head_seq: i64, commands: &[Command]) -> Optio
 }
 
 /// The seqs a guard marks replaced, or `None` when it refuses the request (a conflict).
-/// - `Live`: always accepted, replaces nothing.
+/// - `Live` and `ServerTimeUp`: always accepted, replace nothing.
 /// - `Batch`: accepted only on the current `revision`, replaces nothing.
 /// - `Replace`: accepted only on the current `revision` with `0 <= base_seq <= head_seq`;
 ///   replaces the effective events after `base_seq`.
@@ -510,7 +542,7 @@ fn replaced_by(
     head_seq: i64,
 ) -> Option<Vec<i64>> {
     match *guard {
-        Guard::Live => Some(Vec::new()),
+        Guard::Live | Guard::ServerTimeUp => Some(Vec::new()),
         Guard::Batch { base_revision } => (base_revision == revision).then(Vec::new),
         Guard::Replace {
             base_revision,
@@ -594,8 +626,10 @@ async fn execute(
         return conflict();
     };
     // Counted inside this write transaction, so two requests cannot both pass it; after the
-    // saved-result lookup above, so a resend of a saved command still answers as before.
-    if events.len() + plan.appended.len() > MAX_EVENT_ROWS {
+    // saved-result lookup above, so a resend of a saved command still answers as before. What
+    // ends a match is exempt (see `MAX_EVENT_ROWS`): the owner's final and the server's time-up.
+    let capped = !locks && !matches!(guard, Guard::ServerTimeUp);
+    if capped && events.len() + plan.appended.len() > MAX_EVENT_ROWS {
         return Ok(CommandOutcome::Invalid("this match has too many events").into());
     }
 
