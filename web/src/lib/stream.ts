@@ -118,6 +118,41 @@ interface FrameKind<T> {
 	accept: (v: unknown) => v is T;
 }
 
+/** The frame in an event's data, or null (logged) when it is not JSON or not the shape `kind` accepts. */
+function decodeFrame<T>(kind: FrameKind<T>, data: string): { frame: T } | null {
+	let payload: unknown;
+	try {
+		payload = JSON.parse(data);
+	} catch {
+		console.error(`stream: dropped an unreadable ${kind.type} frame`);
+		return null;
+	}
+	if (!kind.accept(payload)) {
+		console.error(`stream: dropped a ${kind.type} frame of the wrong shape`);
+		return null;
+	}
+	return { frame: payload };
+}
+
+/** Let go of a response body that will not be read. */
+function discardBody(res: Response): void {
+	void res.body?.cancel().catch(() => {});
+}
+
+/** Read the text of `body` into `parser` until it ends or `stale()` says this connection is no longer the current one. */
+async function feedParser(
+	body: ReadableStream<Uint8Array<ArrayBuffer>>,
+	parser: { feed(chunk: string): void },
+	stale: () => boolean
+): Promise<void> {
+	const reader = body.pipeThrough(new TextDecoderStream()).getReader();
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done || stale()) break;
+		parser.feed(value);
+	}
+}
+
 /**
  * `openStream` for any frame type: follow `url`'s `kind.type` events, handing each payload that
  * passes `kind.accept` to `onFrame`. Status, watchdog and reconnects are as `openStream`'s.
@@ -192,30 +227,25 @@ export function openSseStream<T>(
 		abort = null;
 	}
 
+	/** Any event or comment from the connection `ctrl` shows it is alive; frames of `kind` go to `onFrame`. */
+	function frameParser(ctrl: AbortController) {
+		return sseParser(
+			(type, data) => {
+				alive(ctrl);
+				if (type !== kind.type) return;
+				const decoded = decodeFrame(kind, data);
+				if (decoded !== null && !closed) onFrame(decoded.frame);
+			},
+			() => alive(ctrl)
+		);
+	}
+
 	async function connect() {
 		if (closed) return;
 		const ctrl = new AbortController();
 		abort = ctrl;
 		armWatchdog(ctrl);
-		const parser = sseParser(
-			(type, data) => {
-				alive(ctrl);
-				if (type !== kind.type) return;
-				let payload: unknown;
-				try {
-					payload = JSON.parse(data);
-				} catch {
-					console.error(`stream: dropped an unreadable ${kind.type} frame`);
-					return;
-				}
-				if (!kind.accept(payload)) {
-					console.error(`stream: dropped a ${kind.type} frame of the wrong shape`);
-					return;
-				}
-				if (!closed) onFrame(payload);
-			},
-			() => alive(ctrl)
-		);
+		const parser = frameParser(ctrl);
 		try {
 			const res = await deps.fetch(url, {
 				headers: { accept: 'text/event-stream' },
@@ -223,20 +253,15 @@ export function openSseStream<T>(
 				signal: ctrl.signal
 			});
 			if (res.status === 404) {
-				void res.body?.cancel().catch(() => {});
+				discardBody(res);
 				gone(ctrl);
 				return;
 			}
 			if (!res.ok || !res.body) {
-				void res.body?.cancel().catch(() => {});
+				discardBody(res);
 				throw new Error(`stream answered ${res.status}`);
 			}
-			const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-			for (;;) {
-				const { done, value } = await reader.read();
-				if (done || ctrl !== abort) break;
-				parser.feed(value);
-			}
+			await feedParser(res.body, parser, () => ctrl !== abort);
 		} catch {
 			// Aborted, refused or dropped: all the same to the fence.
 		}

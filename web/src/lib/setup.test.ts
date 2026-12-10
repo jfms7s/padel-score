@@ -243,26 +243,33 @@ describe('recent matches', () => {
 	});
 });
 
+/** Every combination of one value from each list, in order. */
+function cartesian<T extends (readonly unknown[])[]>(...lists: [...T]): { [K in keyof T]: T[K][number] }[] {
+	const start: unknown[][] = [[]];
+	return lists.reduce((acc, list) => acc.flatMap((head) => list.map((x) => [...head, x])), start) as {
+		[K in keyof T]: T[K][number];
+	}[];
+}
+
 describe('option sweep', () => {
 	it('every combination builds a valid request', () => {
-		let n = 0;
-		for (const deuce of DEUCE_RULES)
-			for (const sets of SETS_FORMATS)
-				for (const deciding of DECIDING_SETS)
-					for (const team of ['a', 'b'] as const)
-						for (const index of [0, 1] as const)
-							for (const other of [0, 1] as const) {
-								const r = toCreateRequest(
-									named({ deuce, sets, deciding, serve: { team, first: { a: index, b: other } } })
-								);
-								n++;
-								const f = (r.format as { sets: { sets: string; deciding: string } }).sets;
-								expect(f.sets === 'one' && f.deciding === 'super_tie_break').toBe(false);
-								expect([0, 1]).toContain(r.start.first_server.index);
-								expect(['a', 'b']).toContain(r.start.first_server.team);
-								expect([0, 1]).toContain(r.start.other_first_server);
-							}
-		expect(n).toBe(3 * 2 * 2 * 2 * 2 * 2);
+		const all = cartesian(
+			DEUCE_RULES,
+			SETS_FORMATS,
+			DECIDING_SETS,
+			['a', 'b'] as const,
+			[0, 1] as const,
+			[0, 1] as const
+		);
+		for (const [deuce, sets, deciding, team, index, other] of all) {
+			const r = toCreateRequest(named({ deuce, sets, deciding, serve: { team, first: { a: index, b: other } } }));
+			const f = (r.format as { sets: { sets: string; deciding: string } }).sets;
+			expect(f.sets === 'one' && f.deciding === 'super_tie_break').toBe(false);
+			expect([0, 1]).toContain(r.start.first_server.index);
+			expect(['a', 'b']).toContain(r.start.first_server.team);
+			expect([0, 1]).toContain(r.start.other_first_server);
+		}
+		expect(all.length).toBe(3 * 2 * 2 * 2 * 2 * 2);
 	});
 
 	it('a saved one-set super tie-break loads as full set', () => {

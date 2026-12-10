@@ -188,6 +188,45 @@ interface GameLane {
 	lanes: number;
 }
 
+type Span = { id: string; start: number; end: number };
+
+const overlaps = (a: Span, b: Span) => a.start < b.end && b.start < a.end;
+
+/** Each game's lane: the first one free of the games it overlaps that already have one. */
+function assignLanes(ordered: Span[]): Map<string, number> {
+	const lane = new Map<string, number>();
+	for (const g of ordered) {
+		const taken = new Set(
+			ordered.filter((o) => o.id !== g.id && lane.has(o.id) && overlaps(o, g)).map((o) => lane.get(o.id))
+		);
+		let n = 0;
+		while (taken.has(n)) n++;
+		lane.set(g.id, n);
+	}
+	return lane;
+}
+
+/** Number every game linked to `seed` by overlap, directly or through others, with `id`. */
+function markCluster(ordered: Span[], seed: Span, id: number, cluster: Map<string, number>): void {
+	const stack = [seed];
+	while (stack.length > 0) {
+		const cur = stack.pop();
+		if (!cur || cluster.has(cur.id)) continue;
+		cluster.set(cur.id, id);
+		for (const o of ordered) if (!cluster.has(o.id) && overlaps(o, cur)) stack.push(o);
+	}
+}
+
+/** Each game's cluster number: games linked by overlap, directly or through others, share one. */
+function clusterGames(ordered: Span[]): Map<string, number> {
+	const cluster = new Map<string, number>();
+	let next = 0;
+	for (const g of ordered) {
+		if (!cluster.has(g.id)) markCluster(ordered, g, next++, cluster);
+	}
+	return cluster;
+}
+
 /**
  * Where to draw games that overlap in time so that each keeps its own outline and button: side
  * by side, the column split among them. The viewer's own games come first, then earlier starts,
@@ -200,38 +239,17 @@ export function layoutGames(
 ): GameLane[] {
 	const ordered = games
 		.map((g, i) => ({ g, i, mine: me !== null && g.players.some((p) => p.user_id === me) }))
-		.sort((a, b) => Number(b.mine) - Number(a.mine) || a.g.start - b.g.start || a.i - b.i);
-	const lane = new Map<string, number>();
-	for (const { g } of ordered) {
-		const taken = new Set(
-			ordered
-				.filter(({ g: o }) => o.id !== g.id && lane.has(o.id) && o.start < g.end && g.start < o.end)
-				.map(({ g: o }) => lane.get(o.id))
-		);
-		let n = 0;
-		while (taken.has(n)) n++;
-		lane.set(g.id, n);
-	}
-	// Group by overlap (a connected cluster) so a cluster's games share one width.
-	const cluster = new Map<string, number>();
-	let next = 0;
-	for (const { g } of ordered) {
-		if (cluster.has(g.id)) continue;
-		const id = next++;
-		const stack = [g];
-		while (stack.length > 0) {
-			const cur = stack.pop();
-			if (!cur || cluster.has(cur.id)) continue;
-			cluster.set(cur.id, id);
-			for (const { g: o } of ordered) if (!cluster.has(o.id) && o.start < cur.end && cur.start < o.end) stack.push(o);
-		}
-	}
+		.sort((a, b) => Number(b.mine) - Number(a.mine) || a.g.start - b.g.start || a.i - b.i)
+		.map(({ g }) => g);
+	const lane = assignLanes(ordered);
+	// A cluster's games share one width.
+	const cluster = clusterGames(ordered);
 	const lanesOf = new Map<number, number>();
-	for (const { g } of ordered) {
+	for (const g of ordered) {
 		const c = cluster.get(g.id) ?? 0;
 		lanesOf.set(c, Math.max(lanesOf.get(c) ?? 0, (lane.get(g.id) ?? 0) + 1));
 	}
-	return ordered.map(({ g }) => ({
+	return ordered.map((g) => ({
 		id: g.id,
 		lane: lane.get(g.id) ?? 0,
 		lanes: lanesOf.get(cluster.get(g.id) ?? 0) ?? 1

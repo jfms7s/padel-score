@@ -30,29 +30,42 @@ export function ballPosition(model: FenceModel): BallPosition | null {
 	return { team, side };
 }
 
-/** "Change ends. Ana / Rui lead 5–3 in set 2." */
-export function changeEndsLine(model: FenceModel): string {
-	const c = strings.changeEnds;
-	const { a, b } = model;
-	if (model.inTieBreak) {
-		const pa = Number(a.points);
-		const pb = Number(b.points);
-		if (pa === pb) return c.tieBreakLevel(pa, pb);
-		return pa > pb ? c.tieBreakLead(a.name, pa, pb) : c.tieBreakLead(b.name, pb, pa);
-	}
-	const set = a.sets.length;
-	if (set === 0) {
-		// Timed: games across the whole match.
-		if (a.games === b.games) return c.level(a.games, b.games);
-		return a.games > b.games ? c.lead(a.name, a.games, b.games) : c.lead(b.name, b.games, a.games);
-	}
-	if (a.games === 0 && b.games === 0 && set > 1) {
-		const ga = a.sets[set - 2] ?? 0;
-		const gb = b.sets[set - 2] ?? 0;
-		return ga > gb ? c.tookSet(a.name, set - 1, ga, gb) : c.tookSet(b.name, set - 1, gb, ga);
-	}
+const c = strings.changeEnds;
+
+/** Change ends in a tie-break: the points, level or who leads. */
+function tieBreakEndsLine(a: TeamModel, b: TeamModel): string {
+	const pa = Number(a.points);
+	const pb = Number(b.points);
+	if (pa === pb) return c.tieBreakLevel(pa, pb);
+	return pa > pb ? c.tieBreakLead(a.name, pa, pb) : c.tieBreakLead(b.name, pb, pa);
+}
+
+/** Change ends in a timed match, which has no sets: games across the whole match. */
+function timedEndsLine(a: TeamModel, b: TeamModel): string {
+	if (a.games === b.games) return c.level(a.games, b.games);
+	return a.games > b.games ? c.lead(a.name, a.games, b.games) : c.lead(b.name, b.games, a.games);
+}
+
+/** Change ends at the start of set `set`: who took the set just played. */
+function tookSetLine(a: TeamModel, b: TeamModel, set: number): string {
+	const ga = a.sets[set - 2] ?? 0;
+	const gb = b.sets[set - 2] ?? 0;
+	return ga > gb ? c.tookSet(a.name, set - 1, ga, gb) : c.tookSet(b.name, set - 1, gb, ga);
+}
+
+/** Change ends in set `set`: who took the set before when a new one has not begun, else the games in this one. */
+function setEndsLine(a: TeamModel, b: TeamModel, set: number): string {
+	if (a.games === 0 && b.games === 0 && set > 1) return tookSetLine(a, b, set);
 	if (a.games === b.games) return c.levelInSet(a.games, b.games, set);
 	return a.games > b.games ? c.leadInSet(a.name, a.games, b.games, set) : c.leadInSet(b.name, b.games, a.games, set);
+}
+
+/** "Change ends. Ana / Rui lead 5–3 in set 2." */
+export function changeEndsLine(model: FenceModel): string {
+	const { a, b } = model;
+	if (model.inTieBreak) return tieBreakEndsLine(a, b);
+	const set = a.sets.length;
+	return set === 0 ? timedEndsLine(a, b) : setEndsLine(a, b, set);
 }
 
 /** The finished sets as "7–6 (5), 6–3": games, a tie-break loser's points, a super tie-break's points. */

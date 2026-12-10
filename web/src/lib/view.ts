@@ -78,42 +78,62 @@ function deuceRule(format: Format): DeuceRule {
 	return 'sets' in format ? format.sets.deuce : format.timed.deuce;
 }
 
-export function fenceModel(view: MatchView): FenceModel {
-	const { score, teams, format } = view;
-	const current = score.current;
-	const game = typeof current === 'object' && 'game' in current ? current.game : null;
-	const tieBreak = typeof current === 'object' && 'tie_break' in current ? current.tie_break : null;
-	const finished = typeof score.status === 'object' ? score.status.finished : null;
-	const deuce = deuceRule(format);
+type Current = MatchView['score']['current'];
+type GameScore = Extract<Current, { game: unknown }>['game'];
+type TieBreakScore = Extract<Current, { tie_break: unknown }>['tie_break'];
 
-	const servingPlayerName = finished ? null : enteredName(view);
-	const team = (t: Team): TeamModel => {
-		const i = t === 'a' ? 0 : 1;
-		const serving = !finished && score.server.team === t;
-		return {
-			name: strings.teamName(...teams[t]),
-			players: [teams[t][0], teams[t][1]],
-			points: game ? pointLabel(game[t]) : tieBreak ? String(tieBreak[t]) : '',
-			games: score.games[i],
-			sets: score.sets.map((s) => s[t]),
-			setDetails: score.sets.map((s, n) => setDetail(s, t, n, n < score.sets.length - 1 || !!finished, format)),
-			setsWon: score.sets_won[i],
-			serving,
-			servingIndex: serving && servingPlayerName !== null ? (score.server.index === 0 ? 0 : 1) : null
-		};
+/** The game or tie-break in progress, whichever there is. */
+function inProgress(current: Current): { game: GameScore | null; tieBreak: TieBreakScore | null } {
+	return {
+		game: typeof current === 'object' && 'game' in current ? current.game : null,
+		tieBreak: typeof current === 'object' && 'tie_break' in current ? current.tie_break : null
 	};
+}
+
+interface TeamContext {
+	view: MatchView;
+	game: GameScore | null;
+	tieBreak: TieBreakScore | null;
+	finished: { winner: Team | null } | null;
+	servingPlayerName: string | null;
+}
+
+function teamModel(t: Team, { view, game, tieBreak, finished, servingPlayerName }: TeamContext): TeamModel {
+	const { score, teams, format } = view;
+	const i = t === 'a' ? 0 : 1;
+	const serving = !finished && score.server.team === t;
+	return {
+		name: strings.teamName(...teams[t]),
+		players: [teams[t][0], teams[t][1]],
+		points: game ? pointLabel(game[t]) : tieBreak ? String(tieBreak[t]) : '',
+		games: score.games[i],
+		sets: score.sets.map((s) => s[t]),
+		setDetails: score.sets.map((s, n) => setDetail(s, t, n, n < score.sets.length - 1 || !!finished, format)),
+		setsWon: score.sets_won[i],
+		serving,
+		servingIndex: serving && servingPlayerName !== null ? (score.server.index === 0 ? 0 : 1) : null
+	};
+}
+
+export function fenceModel(view: MatchView): FenceModel {
+	const { score, format } = view;
+	const { game, tieBreak } = inProgress(score.current);
+	const finished = typeof score.status === 'object' ? score.status.finished : null;
+	const servingPlayerName = finished ? null : enteredName(view);
+	const ctx: TeamContext = { view, game, tieBreak, finished, servingPlayerName };
+	const superTieBreak = tieBreak?.super_tiebreak ?? false;
 
 	return {
-		a: team('a'),
-		b: team('b'),
+		a: teamModel('a', ctx),
+		b: teamModel('b', ctx),
 		serveSide: finished ? null : score.side,
 		servingPlayerName,
-		callout: game?.deciding_point ? decidingCallout(deuce) : null,
+		callout: game?.deciding_point ? decidingCallout(deuceRule(format)) : null,
 		changeEnds: score.change_ends,
 		inTieBreak: tieBreak !== null,
-		superTieBreak: tieBreak?.super_tiebreak ?? false,
+		superTieBreak,
 		finished: finished ? { winner: finished.winner } : null,
-		rulesLine: rulesLine(view, tieBreak !== null, tieBreak?.super_tiebreak ?? false, !!finished)
+		rulesLine: rulesLine(view, tieBreak !== null, superTieBreak, !!finished)
 	};
 }
 
@@ -132,6 +152,12 @@ function superTieBreakSet(format: Format): number | null {
 	return maxSets > 1 ? maxSets - 1 : null;
 }
 
+/** The tie-break points a finished set shows: both teams' in a super tie-break, else only the loser's. */
+function shownTieBreak(tb: SetScore['tiebreak'], i: number, superTieBreak: boolean, won: boolean): number | null {
+	if (!tb) return null;
+	return superTieBreak || !won ? (tb[i] ?? null) : null;
+}
+
 function setDetail(set: SetScore, t: Team, n: number, over: boolean, format: Format): SetDetail {
 	const other: Team = t === 'a' ? 'b' : 'a';
 	const superTieBreak = n === superTieBreakSet(format);
@@ -139,8 +165,7 @@ function setDetail(set: SetScore, t: Team, n: number, over: boolean, format: For
 	const i = t === 'a' ? 0 : 1;
 	const tb = set.tiebreak;
 	const won = superTieBreak && tb ? tb[i] > tb[1 - i] : set[t] > set[other];
-	const tiebreak = !tb ? null : superTieBreak ? tb[i] : won ? null : tb[i];
-	return { games: set[t], tiebreak: tiebreak ?? null, superTieBreak, won };
+	return { games: set[t], tiebreak: shownTieBreak(tb, i, superTieBreak, won), superTieBreak, won };
 }
 
 function decidingCallout(deuce: DeuceRule): FenceModel['callout'] {
