@@ -902,6 +902,142 @@ mod tests {
         }
     }
 
+    /// Each reserved v4 range: its first and last address are refused, the addresses just
+    /// outside it are not (`None` where the range touches the end of the address space).
+    #[test]
+    fn v4_range_boundaries() {
+        let ranges: [(&str, &str, Option<&str>, Option<&str>); 13] = [
+            ("0.0.0.0", "0.255.255.255", None, Some("1.0.0.0")),
+            (
+                "10.0.0.0",
+                "10.255.255.255",
+                Some("9.255.255.255"),
+                Some("11.0.0.0"),
+            ),
+            (
+                "100.64.0.0",
+                "100.127.255.255",
+                Some("100.63.255.255"),
+                Some("100.128.0.0"),
+            ),
+            (
+                "127.0.0.0",
+                "127.255.255.255",
+                Some("126.255.255.255"),
+                Some("128.0.0.0"),
+            ),
+            (
+                "169.254.0.0",
+                "169.254.255.255",
+                Some("169.253.255.255"),
+                Some("169.255.0.0"),
+            ),
+            (
+                "172.16.0.0",
+                "172.31.255.255",
+                Some("172.15.255.255"),
+                Some("172.32.0.0"),
+            ),
+            (
+                "192.0.0.0",
+                "192.0.0.255",
+                Some("191.255.255.255"),
+                Some("192.0.1.0"),
+            ),
+            (
+                "192.0.2.0",
+                "192.0.2.255",
+                Some("192.0.1.255"),
+                Some("192.0.3.0"),
+            ),
+            (
+                "192.168.0.0",
+                "192.168.255.255",
+                Some("192.167.255.255"),
+                Some("192.169.0.0"),
+            ),
+            (
+                "198.18.0.0",
+                "198.19.255.255",
+                Some("198.17.255.255"),
+                Some("198.20.0.0"),
+            ),
+            (
+                "198.51.100.0",
+                "198.51.100.255",
+                Some("198.51.99.255"),
+                Some("198.51.101.0"),
+            ),
+            (
+                "203.0.113.0",
+                "203.0.113.255",
+                Some("203.0.112.255"),
+                Some("203.0.114.0"),
+            ),
+            (
+                "224.0.0.0",
+                "255.255.255.255",
+                Some("223.255.255.255"),
+                None,
+            ),
+        ];
+        for (first, last, below, above) in ranges {
+            assert!(!is_global(ip(first)), "{first}");
+            assert!(!is_global(ip(last)), "{last}");
+            for outside in below.into_iter().chain(above) {
+                assert!(is_global(ip(outside)), "{outside}");
+            }
+        }
+    }
+
+    /// The same for the v6 ranges and the v4 ranges embedded in NAT64 and 6to4 addresses.
+    #[test]
+    fn v6_range_boundaries() {
+        let refused = [
+            "::",
+            "::1",
+            "::ffff:ffff",
+            "0:0:0:0:0:ffff:0:0",
+            "fc00::",
+            "fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+            "fe80::",
+            "febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+            "fec0::",
+            "feff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+            "ff00::",
+            "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+            "2001:db8::",
+            "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff",
+            "64:ff9b::",
+            "64:ff9b::ffff:ffff",
+            "2002::",
+            "2002:ffff:ffff::",
+        ];
+        for text in refused {
+            assert!(!is_global(ip(text)), "{text}");
+        }
+        let allowed = [
+            "0:0:0:0:1::",
+            "fbff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+            "fe00::",
+            "fe7f:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+            "2001:db7:ffff:ffff:ffff:ffff:ffff:ffff",
+            "2001:db9::",
+            "64:ff9a::",
+            "64:ff9b::1:0:0",
+            "64:ff9b:0:0:0:1::",
+            "64:ff9b:1::",
+            "64:ff9c::",
+            "2001:ffff::",
+            "2003::",
+            "64:ff9b::808:808",
+            "2002:808:808::",
+        ];
+        for text in allowed {
+            assert!(is_global(ip(text)), "{text}");
+        }
+    }
+
     #[test]
     fn v4_mapped_nat64_and_6to4_are_judged_by_the_v4_inside() {
         for text in [
