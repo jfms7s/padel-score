@@ -235,7 +235,6 @@ function build(exact: (shape: Shape, optional?: Shape) => Check) {
 		myMatch,
 		player: listedPlayer,
 		playerList,
-		historyEntry,
 		historyPage,
 		playerPage
 	};
