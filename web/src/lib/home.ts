@@ -95,29 +95,43 @@ export function isCancelled(item: CalendarItem): boolean {
 	}
 }
 
+type NoteParts = (string | null)[];
+
+const gameNote = (item: Extract<CalendarItem, { kind: 'game' }>): NoteParts => [
+	strings.home.game,
+	item.board_place,
+	item.board_title,
+	item.state === 'short' ? strings.home.short : null
+];
+
+const eventNote = (item: Extract<CalendarItem, { kind: 'event' }>): NoteParts => [
+	item.status === 'cancelled' ? strings.calendar.matchState.cancelled : null,
+	item.place,
+	item.max_teams === null ? strings.home.teams(item.teams) : strings.calendar.teamsOpen(item.teams, item.max_teams),
+	item.role === 'line' ? strings.home.inLine : null
+];
+
+/** A match leads with "cancelled" or "started", then its place and how many places are open. */
+function matchNote(item: Extract<CalendarItem, { kind: 'match' }>): NoteParts {
+	const states = strings.calendar.matchState;
+	const open = item.players.filter((p) => p === null).length;
+	const lead = item.state === 'cancelled' ? states.cancelled : item.state === 'started' ? states.started : null;
+	return [lead, item.place, open > 0 ? strings.home.open(open) : null];
+}
+
 /** The agenda's second line, parts joined with " · ". A cancelled or started item leads with that. */
 export function agendaNote(item: CalendarItem): string {
-	const t = strings.home;
-	const states = strings.calendar.matchState;
-	let parts: (string | null)[];
+	let parts: NoteParts;
 	switch (item.kind) {
 		case 'game':
-			parts = [t.game, item.board_place, item.board_title, item.state === 'short' ? t.short : null];
+			parts = gameNote(item);
 			break;
 		case 'event':
-			parts = [
-				item.status === 'cancelled' ? states.cancelled : null,
-				item.place,
-				item.max_teams === null ? t.teams(item.teams) : strings.calendar.teamsOpen(item.teams, item.max_teams),
-				item.role === 'line' ? t.inLine : null
-			];
+			parts = eventNote(item);
 			break;
-		case 'match': {
-			const open = item.players.filter((p) => p === null).length;
-			const lead = item.state === 'cancelled' ? states.cancelled : item.state === 'started' ? states.started : null;
-			parts = [lead, item.place, open > 0 ? t.open(open) : null];
+		case 'match':
+			parts = matchNote(item);
 			break;
-		}
 	}
 	return parts.filter(Boolean).join(' · ');
 }
@@ -151,35 +165,46 @@ export function itemKey(item: CalendarItem): string {
 	}
 }
 
+/** Block indexes, in the order given, grouped into clusters: runs of blocks that chain together by overlap. */
+function overlapClusters(blocks: { start: number; end: number }[], order: number[]): number[][] {
+	const clusters: number[][] = [];
+	let clusterEnd = -Infinity;
+	for (const i of order) {
+		const b = blocks[i];
+		if (!b) continue;
+		const last = clusters.at(-1);
+		if (last && b.start < clusterEnd) {
+			last.push(i);
+			clusterEnd = Math.max(clusterEnd, b.end);
+		} else {
+			clusters.push([i]);
+			clusterEnd = b.end;
+		}
+	}
+	return clusters;
+}
+
 /** Side-by-side lanes for blocks that overlap in time, in the order given. */
 export function laneLayout(blocks: { start: number; end: number }[]): { lane: number; lanes: number }[] {
 	const out: { lane: number; lanes: number }[] = blocks.map(() => ({ lane: 0, lanes: 1 }));
 	const order = blocks.map((_, i) => i).sort((a, b) => (blocks[a]?.start ?? 0) - (blocks[b]?.start ?? 0));
-	// A cluster is a run of blocks that chain together by overlap; its lanes share the width.
-	let cluster: number[] = [];
-	let clusterEnd = -Infinity;
-	let laneEnds: number[] = [];
-	const close = () => {
+	// A cluster's lanes share the width.
+	for (const cluster of overlapClusters(blocks, order)) {
+		const laneEnds: number[] = [];
+		for (const i of cluster) {
+			const b = blocks[i];
+			const o = out[i];
+			if (!b || !o) continue;
+			let lane = laneEnds.findIndex((end) => end <= b.start);
+			if (lane === -1) lane = laneEnds.length;
+			laneEnds[lane] = b.end;
+			o.lane = lane;
+		}
 		for (const i of cluster) {
 			const o = out[i];
 			if (o) o.lanes = laneEnds.length;
 		}
-		cluster = [];
-		laneEnds = [];
-	};
-	for (const i of order) {
-		const b = blocks[i];
-		const o = out[i];
-		if (!b || !o) continue;
-		if (b.start >= clusterEnd) close();
-		let lane = laneEnds.findIndex((end) => end <= b.start);
-		if (lane === -1) lane = laneEnds.length;
-		laneEnds[lane] = b.end;
-		o.lane = lane;
-		cluster.push(i);
-		clusterEnd = cluster.length === 1 ? b.end : Math.max(clusterEnd, b.end);
 	}
-	close();
 	return out;
 }
 
