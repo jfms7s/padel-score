@@ -288,7 +288,7 @@ pub(crate) fn parse_team(text: &str) -> Result<Team, StoreError> {
 }
 
 fn json<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, StoreError> {
-    serde_json::from_str(text).map_err(|e| StoreError::Db(sqlx::Error::Decode(Box::new(e))))
+    crate::matches::store::decode(text).map_err(StoreError::Db)
 }
 
 /// A column holding JSON text, decoded.

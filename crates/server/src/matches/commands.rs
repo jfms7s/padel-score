@@ -639,7 +639,8 @@ fn decide(
     let Some(plan) = plan(effective, head_seq, commands) else {
         return refuse(view_of(m, events), CommandOutcome::Conflict);
     };
-    // Counted inside this write transaction, so two requests cannot both pass it; after the
+    // Counted on events read inside the caller's write transaction, so two requests cannot both
+    // pass it; after the
     // saved-result lookup, so a resend of a saved command still answers as before. What ends a
     // match is exempt (see `MAX_EVENT_ROWS`): the owner's final and the server's time-up.
     if is_capped(guard, authority) && events.len() + plan.appended.len() > MAX_EVENT_ROWS {
