@@ -682,3 +682,43 @@ mod clean_text_tests {
         assert!(clean_text("éééé", 3, err()).is_err());
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
+mod display_tests {
+    use super::*;
+
+    #[test]
+    fn every_store_error_formats_as_before() {
+        let cases = [
+            (
+                StoreError::InvalidRules(RulesError::InvalidPlayerIndex),
+                "invalid rules: player index must be 0 or 1",
+            ),
+            (StoreError::InvalidTeams, "invalid team names"),
+            (StoreError::InvalidPlayerName, "invalid player name"),
+            (
+                StoreError::InvalidPlayers("too many"),
+                "invalid players: too many",
+            ),
+            (StoreError::NotFound, "not found"),
+            (StoreError::Conflict("locked"), "conflict: locked"),
+            (StoreError::InvalidField("name"), "invalid field: name"),
+            (
+                StoreError::InvalidScore(padel_scoring::InvalidScore::MatchNotFinished),
+                "invalid score: the match is not finished",
+            ),
+            (
+                StoreError::Corrupt("boom".to_owned()),
+                "corrupt match log: boom",
+            ),
+            (
+                StoreError::Db(sqlx::Error::RowNotFound),
+                "database error: no rows returned by a query that expected to return at least one row",
+            ),
+        ];
+        for (err, text) in cases {
+            assert_eq!(err.to_string(), text);
+        }
+    }
+}
