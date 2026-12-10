@@ -8,7 +8,7 @@ export const NAV_TIMEOUT_MS = 3000;
 const GATEWAY_ERRORS = [502, 503, 504];
 
 /** What the worker does with a request: leave it to the browser, answer a page load, or answer from the precache. */
-export type SwRoute = 'ignore' | 'navigate' | 'precached';
+type SwRoute = 'ignore' | 'navigate' | 'precached';
 
 /**
  * Decides how the worker treats a request. Only same-origin GETs are ever touched, and never the
