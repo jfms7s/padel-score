@@ -45,7 +45,7 @@ export type ErrorKind = 'match_over' | 'not_timed' | 'already_time_up' | { inval
 
 export type PointCall = 'love' | 'fifteen' | 'thirty' | 'forty' | 'advantage';
 
-export interface GameScore {
+interface GameScore {
 	a: PointCall;
 	b: PointCall;
 	/** How many times this game has reached 40-40. */
@@ -54,7 +54,7 @@ export interface GameScore {
 	deciding_point: boolean;
 }
 
-export interface TieBreakScore {
+interface TieBreakScore {
 	a: number;
 	b: number;
 	super_tiebreak: boolean;
@@ -327,7 +327,7 @@ export interface MyMatch {
 // ---- players and history (crates/server/src/players/api.rs, matches/results.rs) ---------
 
 /** The linking routes' error codes (403, 409, 410, 429). */
-export type LinkingErrorCode =
+type LinkingErrorCode =
 	| 'link_code_invalid'
 	| 'link_overlaps'
 	| 'player_linked'
@@ -845,7 +845,7 @@ export type BoardErrorCode =
 	| GameErrorCode;
 
 /** The game actions' 409 codes (crates/server/src/boards/actions.rs, agenda/starting.rs). */
-export type GameErrorCode =
+type GameErrorCode =
 	| 'game_changed'
 	| 'nobody_can_take'
 	| 'too_late'

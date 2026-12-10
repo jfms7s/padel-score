@@ -7,7 +7,7 @@ import { ApiError, redirectToSignIn } from './api';
 import { getMe } from './auth';
 import type { Me } from './types';
 
-export type Session =
+type Session =
 	| { status: 'loading' }
 	| { status: 'signed_in'; me: Me }
 	| { status: 'signed_out' }

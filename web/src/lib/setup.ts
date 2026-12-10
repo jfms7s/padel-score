@@ -36,7 +36,7 @@ export interface Setup {
 	players: PlayerSlots;
 }
 
-export function noPlayers(): PlayerSlots {
+function noPlayers(): PlayerSlots {
 	return { a: [null, null], b: [null, null] };
 }
 
@@ -50,7 +50,7 @@ export interface RecentMatch {
 
 export const LAST_SETUP_KEY = 'padel-score:last-setup';
 export const RECENT_KEY = 'padel-score:recent';
-export const MAX_RECENT = 10;
+const MAX_RECENT = 10;
 
 export const DEUCE_RULES: DeuceRule[] = ['advantage', 'golden_point', 'star_point'];
 export const SETS_FORMATS: SetsFormat[] = ['one', 'best_of_3'];

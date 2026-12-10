@@ -26,7 +26,7 @@ export function slotsOfDay(day: { start: number; end: number }, anchor?: number)
 }
 
 /** A cell with the row (or column) of its clock time, 0 at 00:00. */
-export interface Cell {
+interface Cell {
 	t: number;
 	row: number;
 }
@@ -131,7 +131,7 @@ export function heatMap(pieces: PieceOut[], me: string | null, games: Busy[] = [
 	return new Map([...people].map(([t, set]) => [t, set.size]));
 }
 
-export type Shade = 'none' | 'some' | 'game';
+type Shade = 'none' | 'some' | 'game';
 
 /** 0 others is nothing, 1-2 some, 3 or more is enough for a game. */
 export function shade(count: number): Shade {
@@ -180,7 +180,7 @@ export function orientation(width: number): 'rows' | 'columns' {
 	return width < NARROW_PX ? 'columns' : 'rows';
 }
 
-export interface GameLane {
+interface GameLane {
 	id: string;
 	/** 0-based lane across the column (or down the row) the game is drawn in. */
 	lane: number;

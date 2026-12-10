@@ -169,7 +169,7 @@ export function eventViewStreamUrl(token: string): string {
  * Why typed text isn't a score yet. `needs_overtime_winner` carries the score so far: ask who won
  * the overtime game, then `withOvertimeWinner`.
  */
-export type ParsedScore =
+type ParsedScore =
 	| { ok: TypedScore }
 	| { error: 'empty' | 'syntax' | 'needs_tiebreak' }
 	| { error: 'needs_overtime_winner'; score: TypedScore };

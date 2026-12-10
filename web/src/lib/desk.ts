@@ -46,7 +46,7 @@ export function isJumpKey(
 	return !target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
 }
 
-export type MatchGroups<M> = { onCourt: M[]; waiting: M[]; finished: M[] };
+type MatchGroups<M> = { onCourt: M[]; waiting: M[]; finished: M[] };
 
 /** Live matches and the ones a court is about to play, the waiting rest, and the finished. */
 export function groupMatches<M extends Pick<EventMatch, 'state' | 'court_id' | 'ordinal'> & { id?: string }>(
@@ -91,11 +91,11 @@ export function moveRow(ids: string[], current: string | null, dir: 1 | -1): str
 	return ids[Math.min(ids.length - 1, Math.max(0, at + dir))];
 }
 
-export type TileSide = { names: string; point: string; games: number; sets: number | null };
+type TileSide = { names: string; point: string; games: number; sets: number | null };
 /** A finished side also has its games in each set, in order (a super tie-break's points). */
-export type FinishedSide = TileSide & { setGames: number[] };
+type FinishedSide = TileSide & { setGames: number[] };
 
-export type CourtTileData =
+type CourtTileData =
 	| { state: 'live'; label: string; a: TileSide; b: TileSide; server: Team; serverName: string }
 	| {
 			state: 'finished';

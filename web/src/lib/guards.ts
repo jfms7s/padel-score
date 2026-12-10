@@ -28,7 +28,7 @@ import type {
 	SetupStatus
 } from './types';
 
-export interface GuardOptions {
+interface GuardOptions {
 	/** Refuse unknown keys too (the fixture tests). Default false. */
 	strict?: boolean;
 }
@@ -38,7 +38,7 @@ export type Check = (v: unknown) => boolean;
 export const isObj = (v: unknown): v is Record<string, unknown> =>
 	typeof v === 'object' && v !== null && !Array.isArray(v);
 
-export type Shape = Record<string, Check>;
+type Shape = Record<string, Check>;
 
 /** The `optional` keys that are present pass their checks (serde's `skip_serializing_if`). */
 const optionalOk = (v: Record<string, unknown>, optional: Shape) =>
@@ -75,7 +75,7 @@ export const oneOf =
 	(...values: unknown[]): Check =>
 	(v) =>
 		values.includes(v);
-export const either =
+const either =
 	(...checks: Check[]): Check =>
 	(v) =>
 		checks.some((c) => c(v));

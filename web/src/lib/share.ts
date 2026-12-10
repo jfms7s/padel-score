@@ -1,7 +1,7 @@
 // Share a link: the phone's share sheet when there is one, else the clipboard. For the board,
 // join and partner links, which are a single link each (a match's two links have ShareSheet).
 
-export type ShareResult = 'shared' | 'copied' | 'failed';
+type ShareResult = 'shared' | 'copied' | 'failed';
 
 export async function shareLink(url: string, title: string): Promise<ShareResult> {
 	if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {

@@ -18,7 +18,7 @@ const EVENT_SECS = 7200;
 /** The hours a week with nothing in it shows. */
 const EVENING = [18, 19, 20, 21];
 
-export type Kind = CalendarItem['kind'];
+type Kind = CalendarItem['kind'];
 
 export interface LiveRow {
 	label: string;

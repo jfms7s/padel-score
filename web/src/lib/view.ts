@@ -74,7 +74,7 @@ export interface FenceModel {
 	rulesLine: string;
 }
 
-export function deuceRule(format: Format): DeuceRule {
+function deuceRule(format: Format): DeuceRule {
 	return 'sets' in format ? format.sets.deuce : format.timed.deuce;
 }
 
@@ -165,7 +165,7 @@ function rulesLine(view: MatchView, inTieBreak: boolean, superTieBreak: boolean,
 	return `${set}, ${inTieBreak ? strings.tieBreak : deuce}`;
 }
 
-export interface PageMode {
+interface PageMode {
 	/** Whether the page may score: tap buttons, undo, share, the offline queue. Spectators never can. */
 	controls: boolean;
 }

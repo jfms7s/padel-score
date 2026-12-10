@@ -9,7 +9,7 @@ import type { NoticePayload } from './types';
 const t = strings.notices;
 const HOME = '/';
 
-export interface NoticeText {
+interface NoticeText {
 	title: string;
 	body: string;
 	url: string;
@@ -29,7 +29,7 @@ export function safeNoticeUrl(url: unknown): string {
 	return url;
 }
 
-export interface NoticeOptions {
+interface NoticeOptions {
 	/** The device's zone; the phone's own when left out. */
 	timeZone?: string;
 	locale?: string;

@@ -97,7 +97,7 @@ export interface QueueState {
 	unsaved: boolean;
 }
 
-export type FlushOutcome =
+type FlushOutcome =
 	| { status: 'idle' }
 	| { status: 'applied' }
 	| { status: 'conflict'; conflict: Conflict }
@@ -107,7 +107,7 @@ export type FlushOutcome =
 	/** It didn't reach the server; it is being retried. */
 	| { status: 'offline' };
 
-export interface QueueApi {
+interface QueueApi {
 	post(token: string, req: CommandRequest): Promise<CommandOutcome>;
 	replace(token: string, req: ReplaceRequest): Promise<CommandOutcome>;
 }
@@ -116,7 +116,7 @@ export type Replay = (format: Format, start: Start, events: Event[]) => ReplayRe
 
 type Timer = ReturnType<typeof setTimeout>;
 
-export interface QueueHost {
+interface QueueHost {
 	/** The latest server view the page holds. */
 	view(): MatchView | null;
 	newClientId(): string;
@@ -156,7 +156,7 @@ interface Simulated {
  * `headSeq` (seqs are never reused), an undo takes back the latest event, whatever made it. The
  * commands are what to send for that: an undo names the seq it takes back.
  */
-export function simulate(events: ViewEvent[], headSeq: number, intents: Intent[]): Simulated {
+function simulate(events: ViewEvent[], headSeq: number, intents: Intent[]): Simulated {
 	const out = [...events];
 	const commands: Command[] = [];
 	let next = headSeq;
@@ -207,7 +207,7 @@ export function localView(server: MatchView, state: QueueState, replay: Replay):
 }
 
 /** The events this phone wants: what it saw last (the base), then its own taps. */
-export function target(base: Base, intents: Intent[]): ViewEvent[] {
+function target(base: Base, intents: Intent[]): ViewEvent[] {
 	return simulate(base.events, base.head_seq, intents).events;
 }
 
@@ -222,7 +222,7 @@ export function mineView(server: MatchView, base: Base, intents: Intent[], repla
  * this phone's own taps have no seq yet), then put the rest of `wanted` back as new events.
  * Null when they are already the same.
  */
-export function replacePlan(
+function replacePlan(
 	server: ViewEvent[],
 	wanted: ViewEvent[],
 	baseHead: number
@@ -244,7 +244,7 @@ export function replacePlan(
 
 // ---- stored shape ------------------------------------------------------------------------
 
-export interface Base {
+interface Base {
 	revision: number;
 	head_seq: number;
 	events: ViewEvent[];

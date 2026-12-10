@@ -36,7 +36,7 @@ export class MemoryStorage implements StorageLike {
 export const TOKEN = 'tok';
 export const KEY = `padel-score:queue:${TOKEN}`;
 
-export interface HarnessOptions {
+interface HarnessOptions {
 	view?: MatchView | null;
 	storage?: MemoryStorage;
 	replace?: Answer<ReplaceRequest>[];

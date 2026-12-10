@@ -3,7 +3,7 @@
 import { strings } from './strings';
 
 export type ChoiceKey = 'match' | 'later' | 'board' | 'event';
-export interface Choice {
+interface Choice {
 	key: ChoiceKey;
 	href: string;
 	title: string;

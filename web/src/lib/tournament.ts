@@ -10,7 +10,7 @@ import type { CourtOut, EventDetail, EventMatch, EventTeam, EventViewMatch, Plac
 // ---- the wire shapes ---------------------------------------------------------------------
 
 /** Where a match sits: draw `(place_from, size)`, match `idx` of it. */
-export interface BracketPos {
+interface BracketPos {
 	place_from: number;
 	size: number;
 	idx: number;
@@ -53,12 +53,12 @@ export function tournamentData(kindData: unknown): TournamentData | null {
 
 // ---- sections ----------------------------------------------------------------------------
 
-export interface Column {
+interface Column {
 	title: string;
 	nodes: BracketNode[];
 }
 
-export interface Section {
+interface Section {
 	kind: 'main' | 'placement';
 	title: string | null;
 	columns: Column[];
@@ -230,7 +230,7 @@ export function teamCountHint(n: number): string | null {
 }
 
 /** The lines of a held node's warning card; `replay` is null when Replay isn't on offer. */
-export interface HeldText {
+interface HeldText {
 	warning: string;
 	replay: string | null;
 	keep: string;
