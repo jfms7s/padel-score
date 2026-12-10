@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NAV_TIMEOUT_MS, navigate } from './shell';
+import { NAV_TIMEOUT_MS, navigate, swRoute } from './shell';
 
 const request = () => new Request('https://fence.test/m/abc');
 const shellPage = () => new Response('<!doctype html>shell', { status: 200 });
@@ -133,5 +133,46 @@ describe('navigate', () => {
 			throw new DOMException('broken', 'UnknownError');
 		};
 		expect(await navigate(request(), fn, broken)).toBe(res);
+	});
+});
+
+describe('swRoute', () => {
+	const ORIGIN = 'https://fence.test';
+	const precached = new Set(['/index.html', '/_app/immutable/app.js']);
+	const route = (url: string, init: { method?: string; mode?: RequestMode } = {}) =>
+		swRoute({ method: init.method ?? 'GET', mode: init.mode ?? 'cors', url }, ORIGIN, precached);
+
+	it('ignores anything that is not a GET', () => {
+		expect(route(`${ORIGIN}/_app/immutable/app.js`, { method: 'POST' })).toBe('ignore');
+		expect(route(`${ORIGIN}/m/abc`, { method: 'HEAD', mode: 'navigate' })).toBe('ignore');
+	});
+
+	it('ignores other origins, even for precached paths and page loads', () => {
+		expect(route('https://other.test/_app/immutable/app.js')).toBe('ignore');
+		expect(route('https://other.test/m/abc', { mode: 'navigate' })).toBe('ignore');
+		expect(route('http://fence.test/m/abc', { mode: 'navigate' })).toBe('ignore');
+	});
+
+	it('leaves /api and everything under it to the network', () => {
+		expect(route(`${ORIGIN}/api`)).toBe('ignore');
+		expect(route(`${ORIGIN}/api/`, { mode: 'navigate' })).toBe('ignore');
+		expect(route(`${ORIGIN}/api/matches/abc/stream`)).toBe('ignore');
+		expect(route(`${ORIGIN}/api?x=1`)).toBe('ignore');
+	});
+
+	it('does not mistake a path that only starts with api for the API', () => {
+		expect(route(`${ORIGIN}/apix`, { mode: 'navigate' })).toBe('navigate');
+		expect(route(`${ORIGIN}/api-docs`)).toBe('ignore');
+	});
+
+	it('answers a page load as a navigation, before the precache is looked at', () => {
+		expect(route(`${ORIGIN}/m/abc`, { mode: 'navigate' })).toBe('navigate');
+		expect(route(`${ORIGIN}/index.html`, { mode: 'navigate' })).toBe('navigate');
+	});
+
+	it('answers a precached path from the cache and ignores the rest', () => {
+		expect(route(`${ORIGIN}/_app/immutable/app.js`)).toBe('precached');
+		expect(route(`${ORIGIN}/_app/immutable/app.js?v=2`)).toBe('precached');
+		expect(route(`${ORIGIN}/elsewhere.js`)).toBe('ignore');
 	});
 });

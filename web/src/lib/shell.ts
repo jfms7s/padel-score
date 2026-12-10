@@ -7,6 +7,27 @@ export const NAV_TIMEOUT_MS = 3000;
 // A proxy with nothing behind it: the app is as unreachable as with no connection.
 const GATEWAY_ERRORS = [502, 503, 504];
 
+/** What the worker does with a request: leave it to the browser, answer a page load, or answer from the precache. */
+export type SwRoute = 'ignore' | 'navigate' | 'precached';
+
+/**
+ * Decides how the worker treats a request. Only same-origin GETs are ever touched, and never the
+ * API or its event streams (`/api`, `/api/...`), which go straight to the network. A page load
+ * is `navigate`; a path that was precached when the worker installed is `precached`.
+ */
+export function swRoute(
+	request: Pick<Request, 'method' | 'mode' | 'url'>,
+	origin: string,
+	precached: ReadonlySet<string>
+): SwRoute {
+	if (request.method !== 'GET') return 'ignore';
+	const url = new URL(request.url);
+	if (url.origin !== origin) return 'ignore';
+	if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return 'ignore';
+	if (request.mode === 'navigate') return 'navigate';
+	return precached.has(url.pathname) ? 'precached' : 'ignore';
+}
+
 type FetchFn = (request: Request, init?: RequestInit) => Promise<Response>;
 
 /**

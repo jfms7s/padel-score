@@ -6,7 +6,7 @@ import { version } from '$app/env';
 import { assets, immutable } from '$app/manifest';
 import { self as sw } from '$app/service-worker';
 import { noticeText, safeNoticeUrl } from '#lib/notice.ts';
-import { navigate } from '#lib/shell.ts';
+import { navigate, swRoute } from '#lib/shell.ts';
 import type { NoticePayload } from '#lib/types.ts';
 
 const CACHE = `shell-${version}`;
@@ -41,22 +41,19 @@ sw.addEventListener('activate', (event) => {
 
 sw.addEventListener('fetch', (event) => {
 	const { request } = event;
-	if (request.method !== 'GET') return;
-	const url = new URL(request.url);
-	if (url.origin !== sw.location.origin) return;
 	// The API and its event streams go straight to the network: no respondWith.
-	if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return;
-
-	if (request.mode === 'navigate') {
-		// Online, the server answers; offline, any route is the cached shell. A gateway error
-		// (502, 503, 504: a proxy with nothing behind it) or no answer within 3 seconds (a court
-		// signal that connects and then stalls) counts as offline (#lib/shell.ts).
-		event.respondWith(navigate(request, fetch, () => caches.match(SHELL)));
-		return;
-	}
-
-	if (PRECACHED.has(url.pathname)) {
-		event.respondWith(caches.match(request).then((hit) => hit ?? fetch(request)));
+	switch (swRoute(request, sw.location.origin, PRECACHED)) {
+		case 'navigate':
+			// Online, the server answers; offline, any route is the cached shell. A gateway error
+			// (502, 503, 504: a proxy with nothing behind it) or no answer within 3 seconds (a court
+			// signal that connects and then stalls) counts as offline (#lib/shell.ts).
+			event.respondWith(navigate(request, fetch, () => caches.match(SHELL)));
+			return;
+		case 'precached':
+			event.respondWith(caches.match(request).then((hit) => hit ?? fetch(request)));
+			return;
+		case 'ignore':
+			return;
 	}
 });
 
