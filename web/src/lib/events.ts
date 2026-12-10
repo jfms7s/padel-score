@@ -51,11 +51,6 @@ export function updateEvent(id: string, change: EventChange): Promise<EventDetai
 	return accountRequest(event(id), { ...signedIn, method: 'PATCH', body: change });
 }
 
-/** Only in setup (409 `event_started` after). */
-export async function deleteEvent(id: string): Promise<void> {
-	await accountRequest(event(id), { ...signedIn, method: 'DELETE', ok: 204 });
-}
-
 /**
  * Needs two teams and a court (409 `too_few_teams`, `no_courts`); a non-stop also an even
  * number of teams and a schedule that is not too big (409 `odd_teams`, `schedule_too_big`).
@@ -91,15 +86,6 @@ export async function deleteTeam(id: string, teamId: string): Promise<void> {
 export function addCourt(id: string, name?: string): Promise<CourtOut> {
 	const body = name === undefined ? {} : { name };
 	return accountRequest(event(id, '/courts'), { ...signedIn, method: 'POST', body, ok: 201 });
-}
-
-export function renameCourt(id: string, courtId: string, name: string): Promise<CourtOut> {
-	return accountRequest(event(id, `/courts/${enc(courtId)}`), { ...signedIn, method: 'PATCH', body: { name } });
-}
-
-/** Not while a match is on it (409 `court_in_use`). */
-export async function deleteCourt(id: string, courtId: string): Promise<void> {
-	await accountRequest(event(id, `/courts/${enc(courtId)}`), { ...signedIn, method: 'DELETE', ok: 204 });
 }
 
 /** A new scoring link for the court: the old one stops working. */

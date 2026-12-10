@@ -262,7 +262,6 @@ export const isDevice = (v: unknown, o?: GuardOptions): v is Device => pick(o).d
 export const isMyMatch = (v: unknown, o?: GuardOptions): v is MyMatch => pick(o).myMatch(v);
 export const isPlayer = (v: unknown, o?: GuardOptions): v is Player => pick(o).player(v);
 export const isPlayerList = (v: unknown, o?: GuardOptions): v is { items: Player[] } => pick(o).playerList(v);
-export const isHistoryEntry = (v: unknown, o?: GuardOptions): v is HistoryEntry => pick(o).historyEntry(v);
 export const isHistoryPage = (v: unknown, o?: GuardOptions): v is Page<HistoryEntry> => pick(o).historyPage(v);
 export const isPlayerPage = (v: unknown, o?: GuardOptions): v is PlayerPage => pick(o).playerPage(v);
 /** A list whose every item passes `item` (lenient). */
