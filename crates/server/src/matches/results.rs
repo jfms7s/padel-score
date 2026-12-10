@@ -126,48 +126,53 @@ pub async fn backfill(store: &Store) -> Result<usize, StoreError> {
     .await?;
     let mut inserted = 0;
     for id in ids {
-        let mut tx = store.begin().await?;
-        let Some(m) = match_by_id_in(&mut tx, &id).await? else {
-            continue;
-        };
-        let Some(owner) = m.owner_user_id.as_deref() else {
-            continue;
-        };
-        let events = events_in(&mut tx, &id).await?;
-        let view = match view_of(&m, &events) {
-            Ok(view) => view,
-            Err(error) => {
-                tracing::warn!(match_id = %id, %error, "backfill: match log does not replay");
-                continue;
-            }
-        };
-        // Whatever it turns out to be, this revision has been looked at.
-        sqlx::query("UPDATE matches SET results_checked_revision = ? WHERE id = ?")
-            .bind(m.revision)
-            .bind(&m.id)
-            .execute(&mut *tx)
-            .await?;
-        let Some((winner, final_score)) = result_of(&m.format, &view.score) else {
-            tx.commit().await?;
-            continue;
-        };
-        let done = sqlx::query(
-            "INSERT INTO match_results (match_id, owner_user_id, winner, score, finished_at) \
-             VALUES (?, ?, ?, ?, ?) ON CONFLICT(match_id) DO NOTHING",
-        )
-        .bind(&m.id)
-        .bind(owner)
-        .bind(winner_text(winner))
-        .bind(encode(&final_score)?)
-        .bind(m.last_activity_at)
-        .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        if done.rows_affected() == 1 {
+        if backfill_one(store, &id).await? {
             inserted += 1;
         }
     }
     Ok(inserted)
+}
+
+/// [`backfill`] for one match, in its own write transaction. `true` when it inserted the row.
+async fn backfill_one(store: &Store, id: &str) -> Result<bool, StoreError> {
+    let mut tx = store.begin().await?;
+    let Some(m) = match_by_id_in(&mut tx, id).await? else {
+        return Ok(false);
+    };
+    let Some(owner) = m.owner_user_id.as_deref() else {
+        return Ok(false);
+    };
+    let events = events_in(&mut tx, id).await?;
+    let view = match view_of(&m, &events) {
+        Ok(view) => view,
+        Err(error) => {
+            tracing::warn!(match_id = %id, %error, "backfill: match log does not replay");
+            return Ok(false);
+        }
+    };
+    // Whatever it turns out to be, this revision has been looked at.
+    sqlx::query("UPDATE matches SET results_checked_revision = ? WHERE id = ?")
+        .bind(m.revision)
+        .bind(&m.id)
+        .execute(&mut *tx)
+        .await?;
+    let Some((winner, final_score)) = result_of(&m.format, &view.score) else {
+        tx.commit().await?;
+        return Ok(false);
+    };
+    let done = sqlx::query(
+        "INSERT INTO match_results (match_id, owner_user_id, winner, score, finished_at) \
+         VALUES (?, ?, ?, ?, ?) ON CONFLICT(match_id) DO NOTHING",
+    )
+    .bind(&m.id)
+    .bind(owner)
+    .bind(winner_text(winner))
+    .bind(encode(&final_score)?)
+    .bind(m.last_activity_at)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(done.rows_affected() == 1)
 }
 
 /// The default and largest page of history.
@@ -286,6 +291,11 @@ fn json<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, StoreError> {
     serde_json::from_str(text).map_err(|e| StoreError::Db(sqlx::Error::Decode(Box::new(e))))
 }
 
+/// A column holding JSON text, decoded.
+fn json_column<'a, T: Deserialize<'a>>(row: &'a SqliteRow, name: &str) -> Result<T, StoreError> {
+    json(row.try_get::<&str, _>(name)?)
+}
+
 fn count(row: &SqliteRow, column: &str) -> Result<u32, StoreError> {
     let n: i64 = row.try_get(column)?;
     u32::try_from(n).map_err(|e| bad_row(e.to_string()))
@@ -326,25 +336,33 @@ pub(crate) fn push_page(q: &mut QueryBuilder<Sqlite>, before: Option<&Cursor>, l
 pub(crate) fn entry_from_row(row: &SqliteRow) -> Result<HistoryEntry, StoreError> {
     let winner: Option<String> = row.try_get("winner")?;
     let event_id: Option<String> = row.try_get("event_id")?;
-    let event = match event_id {
-        Some(id) => Some(EventContext {
-            id,
-            name: row.try_get("event_name")?,
-            kind: row.try_get("event_kind")?,
-            label: row.try_get("event_label")?,
-        }),
-        None => None,
-    };
+    let event = event_context(row, event_id)?;
     Ok(HistoryEntry {
         match_id: row.try_get("match_id")?,
         finished_at: row.try_get("finished_at")?,
-        teams: json(row.try_get::<&str, _>("teams")?)?,
+        teams: json_column(row, "teams")?,
         players: PlayerSlots::default(),
         winner: winner.as_deref().map(parse_team).transpose()?,
-        score: json(row.try_get::<&str, _>("score")?)?,
+        score: json_column(row, "score")?,
         spectator_token: row.try_get("spectator_token")?,
         event,
     })
+}
+
+/// The event a match belonged to, when its row carries one.
+fn event_context(
+    row: &SqliteRow,
+    event_id: Option<String>,
+) -> Result<Option<EventContext>, StoreError> {
+    let Some(id) = event_id else {
+        return Ok(None);
+    };
+    Ok(Some(EventContext {
+        id,
+        name: row.try_get("event_name")?,
+        kind: row.try_get("event_kind")?,
+        label: row.try_get("event_label")?,
+    }))
 }
 
 /// Keep `limit` rows and say where the next page starts, if there is one. `key` gives an item's
@@ -399,6 +417,32 @@ pub(crate) fn record_from_row(row: &SqliteRow) -> Result<Record, StoreError> {
     })
 }
 
+/// One `match_players` row: the match, the side, the position within the side and the player.
+fn placement_of(row: &SqliteRow) -> Result<(&str, Team, i64, String), StoreError> {
+    Ok((
+        row.try_get("match_id")?,
+        parse_team(row.try_get::<&str, _>("team")?)?,
+        row.try_get("position")?,
+        row.try_get("player_id")?,
+    ))
+}
+
+/// The slot a picked player fills: `position` within the side of `team`.
+fn slot_for(
+    slots: &mut PlayerSlots,
+    team: Team,
+    position: i64,
+) -> Result<&mut Option<String>, StoreError> {
+    let side = match team {
+        Team::A => &mut slots.a,
+        Team::B => &mut slots.b,
+    };
+    usize::try_from(position)
+        .ok()
+        .and_then(|p| side.get_mut(p))
+        .ok_or_else(|| bad_row(format!("bad slot position {position}")))
+}
+
 impl Store {
     /// Fill in each entry's picked players with one query over the page's match ids.
     async fn fill_players(&self, entries: &mut [&mut HistoryEntry]) -> Result<(), StoreError> {
@@ -419,21 +463,11 @@ impl Store {
             .map(|e| (e.match_id.as_str(), &mut e.players))
             .collect();
         for row in &rows {
-            let match_id: &str = row.try_get("match_id")?;
-            let team = parse_team(row.try_get::<&str, _>("team")?)?;
-            let position: i64 = row.try_get("position")?;
-            let player_id: String = row.try_get("player_id")?;
+            let (match_id, team, position, player_id) = placement_of(row)?;
             let Some(slots) = by_match.get_mut(match_id) else {
                 continue;
             };
-            let side = match team {
-                Team::A => &mut slots.a,
-                Team::B => &mut slots.b,
-            };
-            let slot = usize::try_from(position)
-                .ok()
-                .and_then(|p| side.get_mut(p))
-                .ok_or_else(|| bad_row(format!("bad slot position {position}")))?;
+            let slot = slot_for(slots, team, position)?;
             *slot = Some(player_id);
         }
         Ok(())
