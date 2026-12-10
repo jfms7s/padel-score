@@ -54,6 +54,39 @@ async fn seed_board(state: &padel_score_server::AppState, creator: &str) -> Stri
         .token
 }
 
+/// Four users and a board where all four are free for an hour a few hours out, from a seed
+/// earlier than now so the game may form: (users as id and session, board token, the game's
+/// start, the board's view for the first user).
+async fn formed_game(
+    state: &padel_score_server::AppState,
+) -> (
+    Vec<(String, String)>,
+    String,
+    i64,
+    padel_score_server::boards::BoardView,
+) {
+    let mut users = Vec::new();
+    for (i, name) in ["Ana", "Rui", "Marta", "Joana"].into_iter().enumerate() {
+        users.push(fast_user(state, &format!("u{i}@x.test"), name).await);
+    }
+    let token = seed_board(state, &users[0].0).await;
+    let start = week_start() + 8 * HOUR;
+    for (id, _) in &users {
+        state
+            .store
+            .add_free(&token, id, start, start + HOUR, now() - 7200)
+            .await
+            .unwrap();
+    }
+    let view = state
+        .store
+        .board_view(&token, Some(&users[0].0), now())
+        .await
+        .unwrap()
+        .unwrap();
+    (users, token, start, view)
+}
+
 #[tokio::test]
 async fn create_needs_a_session() {
     let (state, _) = state().await;
@@ -353,26 +386,7 @@ async fn my_boards_lists_joined_boards_only() {
 async fn game_actions_need_a_session_and_a_fresh_version() {
     let (state, _) = state().await;
     let app = support::app_from(&state, 1);
-    let mut users = Vec::new();
-    for (i, name) in ["Ana", "Rui", "Marta", "Joana"].into_iter().enumerate() {
-        users.push(fast_user(&state, &format!("u{i}@x.test"), name).await);
-    }
-    let token = seed_board(&state, &users[0].0).await;
-    // A game a few hours out, formed by a seed earlier than now so it may form.
-    let start = week_start() + 8 * HOUR;
-    for (id, _) in &users {
-        state
-            .store
-            .add_free(&token, id, start, start + HOUR, now() - 7200)
-            .await
-            .unwrap();
-    }
-    let view = state
-        .store
-        .board_view(&token, Some(&users[0].0), now())
-        .await
-        .unwrap()
-        .unwrap();
+    let (users, token, _, view) = formed_game(&state).await;
     let game = &view.games[0];
     let path = |action: &str| format!("/api/boards/{token}/games/{}/{action}", game.id);
 
@@ -458,25 +472,7 @@ async fn game_actions_need_a_session_and_a_fresh_version() {
 async fn time_change_requests_through_the_routes() {
     let (state, _) = state().await;
     let app = support::app_from(&state, 1);
-    let mut users = Vec::new();
-    for (i, name) in ["Ana", "Rui", "Marta", "Joana"].into_iter().enumerate() {
-        users.push(fast_user(&state, &format!("u{i}@x.test"), name).await);
-    }
-    let token = seed_board(&state, &users[0].0).await;
-    let start = week_start() + 8 * HOUR;
-    for (id, _) in &users {
-        state
-            .store
-            .add_free(&token, id, start, start + HOUR, now() - 7200)
-            .await
-            .unwrap();
-    }
-    let view = state
-        .store
-        .board_view(&token, Some(&users[0].0), now())
-        .await
-        .unwrap()
-        .unwrap();
+    let (users, token, start, view) = formed_game(&state).await;
     let game = &view.games[0];
     let path = format!("/api/boards/{token}/games/{}/time", game.id);
     let body = json!({

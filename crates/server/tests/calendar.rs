@@ -21,7 +21,7 @@ use padel_score_server::scheduled::{Listing, NewScheduled};
 use padel_score_server::store::Store;
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
-use support::seed::{board_at, memory_store, one_set, user};
+use support::seed::{board_at, memory_store, one_set, scheduled, user};
 use support::{app_from, as_session, fast_user, send, state};
 
 const T0: i64 = 1_800_000_000;
@@ -123,24 +123,6 @@ async fn event(
     (ev.id, ev.join_token.unwrap())
 }
 
-async fn scheduled(s: &Store, owner: &str, start: i64, listing: Listing) -> (String, String) {
-    let v = s
-        .create_scheduled(
-            owner,
-            NewScheduled {
-                starts_at: start,
-                place: Some("Court 2".to_owned()),
-                listing,
-                format: one_set(),
-                places: Default::default(),
-            },
-            T0,
-        )
-        .await
-        .unwrap();
-    (v.id, v.join_token)
-}
-
 async fn cal(s: &Store, who: &str, from: i64, at: i64) -> Value {
     serde_json::to_value(s.calendar(who, from, at).await.unwrap()).unwrap()
 }
@@ -162,7 +144,7 @@ async fn calendar_lists_my_games_events_and_matches_by_start() {
     s.join_event(&event_token, &rui, JoinAs::Solo, T0 + 5)
         .await
         .unwrap();
-    let (_, match_token) = scheduled(&s, &marta, START + 4 * HOUR, Listing::Private).await;
+    let (_, match_token) = scheduled(&s, &marta, START + 4 * HOUR, Listing::Private, T0).await;
     s.join_scheduled(&match_token, &ana, T0 + 6).await.unwrap();
 
     let c = cal(&s, &ana, T0, T0 + 10).await;
@@ -498,12 +480,12 @@ async fn open_to_join_lists_public_only_and_not_mine() {
         .await
         .unwrap();
     event(&s, &me, "My own cup", START + 6 * HOUR, Signups::Public).await;
-    scheduled(&s, &owner, START + HOUR, Listing::Public).await;
-    scheduled(&s, &owner, START + 7 * HOUR, Listing::Private).await;
-    let (_, in_it) = scheduled(&s, &other, START + 8 * HOUR, Listing::Public).await;
+    scheduled(&s, &owner, START + HOUR, Listing::Public, T0).await;
+    scheduled(&s, &owner, START + 7 * HOUR, Listing::Private, T0).await;
+    let (_, in_it) = scheduled(&s, &other, START + 8 * HOUR, Listing::Public, T0).await;
     s.join_scheduled(&in_it, &me, T0 + 2).await.unwrap();
-    scheduled(&s, &me, START + 9 * HOUR, Listing::Public).await;
-    let (_, full) = scheduled(&s, &other, START + 10 * HOUR, Listing::Public).await;
+    scheduled(&s, &me, START + 9 * HOUR, Listing::Public, T0).await;
+    let (_, full) = scheduled(&s, &other, START + 10 * HOUR, Listing::Public, T0).await;
     for n in ["P1", "P2", "P3", "P4"] {
         let id = user(&s, n).await;
         s.join_scheduled(&full, &id, T0 + 3).await.unwrap();

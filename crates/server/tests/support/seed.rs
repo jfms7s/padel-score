@@ -4,6 +4,7 @@
 use padel_score_server::accounts_store::NewUser;
 use padel_score_server::boards::{NewBoard, WEEK_SECS};
 use padel_score_server::db;
+use padel_score_server::scheduled::{Listing, NewScheduled};
 use padel_score_server::store::{NewMatch, Store, Teams};
 use padel_scoring::{DecidingSet, DeuceRule, Format, Player, SetRules, SetsFormat, Start, Team};
 use serde_json::Value;
@@ -99,4 +100,29 @@ pub fn match_of(format: Format, a: [&str; 2], b: [&str; 2]) -> NewMatch {
         owner_user_id: None,
         players: Default::default(),
     }
+}
+
+/// A one-set match for `owner` at `start` at "Court 2", made at `made_at`: (id, join token).
+pub async fn scheduled(
+    s: &Store,
+    owner: &str,
+    start: i64,
+    listing: Listing,
+    made_at: i64,
+) -> (String, String) {
+    let v = s
+        .create_scheduled(
+            owner,
+            NewScheduled {
+                starts_at: start,
+                place: Some("Court 2".to_owned()),
+                listing,
+                format: one_set(),
+                places: Default::default(),
+            },
+            made_at,
+        )
+        .await
+        .unwrap();
+    (v.id, v.join_token)
 }

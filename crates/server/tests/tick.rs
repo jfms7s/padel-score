@@ -400,28 +400,7 @@ mod reminders {
             user(&state, "Ana").await,
             user(&state, "Marta").await,
         );
-        let ev = state
-            .store
-            .create_competition(
-                &admin,
-                NewCompetition {
-                    name: "Friday cup".into(),
-                    kind: Kind::Tournament,
-                    format: one_set(),
-                    settings: None,
-                    schedule: Some(ScheduleInput {
-                        starts_at: Some(Some(START)),
-                        signups: Some(Signups::Public),
-                        max_teams: Some(Some(8)),
-                        deadline_at: Some(Some(START - HOUR)),
-                        ..Default::default()
-                    }),
-                },
-                T0,
-            )
-            .await
-            .unwrap();
-        let token = ev.join_token.clone().unwrap();
+        let (_, token) = event(&state, &admin).await;
         state
             .store
             .join_event(&token, &rui, JoinAs::Solo, T0 + 1)

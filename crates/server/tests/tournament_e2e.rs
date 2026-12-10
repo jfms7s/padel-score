@@ -22,6 +22,7 @@ use padel_score_server::AppState;
 use padel_scoring::{DecidingSet, DeuceRule, Format, SetRules, SetsFormat};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
+use support::events::{match_id, match_in, node, nodes};
 use support::{Res, as_session, call, ps, qf, req, send, sf, with_admin};
 
 fn one_set() -> Value {
@@ -308,17 +309,6 @@ impl Ctx {
     }
 }
 
-fn nodes(d: &Value) -> &Vec<Value> {
-    d["kind_data"]["nodes"].as_array().unwrap()
-}
-
-fn node<'a>(d: &'a Value, label: &str) -> &'a Value {
-    nodes(d)
-        .iter()
-        .find(|n| n["label"] == json!(label))
-        .unwrap_or_else(|| panic!("no node {label}"))
-}
-
 /// The bracket node of a draw: `place_from`, `size`, `idx`.
 fn node_at(d: &Value, place_from: u64, size: u64, idx: u64) -> &Value {
     nodes(d)
@@ -336,19 +326,6 @@ fn node_of_match<'a>(d: &'a Value, match_id: &str) -> &'a Value {
         .iter()
         .find(|n| n["match_id"] == json!(match_id))
         .unwrap_or_else(|| panic!("match {match_id} is in no node"))
-}
-
-fn match_id(d: &Value, label: &str) -> String {
-    node(d, label)["match_id"].as_str().unwrap().to_owned()
-}
-
-fn match_in<'a>(d: &'a Value, match_id: &str) -> &'a Value {
-    d["matches"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|m| m["id"] == json!(match_id))
-        .unwrap_or_else(|| panic!("no match {match_id}"))
 }
 
 fn has_match(d: &Value, match_id: &str) -> bool {

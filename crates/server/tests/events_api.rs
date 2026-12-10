@@ -19,7 +19,7 @@ use padel_score_server::AppState;
 use padel_score_server::hub::{CourtPhones, Hub};
 use padel_scoring::{DeuceRule, Format};
 use serde_json::{Value, json};
-use support::events::{add_court, add_four_teams, clear_draw, player};
+use support::events::{add_court, add_four_teams, clear_draw, match_in, player};
 use support::seed::one_set_json;
 use support::{
     Sse, as_device, as_session, call, cookie, device_token, invited_user, req, send, with_admin,
@@ -122,15 +122,6 @@ async fn detail(state: &AppState, app: &Router, raw: &str, id: &str) -> Value {
     assert_eq!(res.header(header::CACHE_CONTROL), Some("no-store"));
     assert_eq!(res.header(header::REFERRER_POLICY), Some("no-referrer"));
     res.body
-}
-
-fn match_in<'a>(detail: &'a Value, match_id: &str) -> &'a Value {
-    detail["matches"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|m| m["id"] == json!(match_id))
-        .unwrap()
 }
 
 fn court_in<'a>(detail: &'a Value, court_id: &str) -> &'a Value {

@@ -18,11 +18,10 @@ use axum::http::{Method, StatusCode, header};
 use padel_score_server::AppState;
 use padel_scoring::{DeuceRule, Format};
 use serde_json::{Value, json};
-use support::events::{add_court, add_team, player};
+use support::events::{add_court, add_team, detail, match_id, match_in, node, nodes, player};
 use support::seed::one_set_json;
 use support::{
-    Sse, as_device, as_session, call, device_token, invited_user, post, ps, qf, req, send, sf,
-    with_admin,
+    Sse, as_device, as_session, device_token, invited_user, post, ps, qf, req, send, sf, with_admin,
 };
 
 /// An event of the session `raw` with `n` teams and `courts` courts, still in setup.
@@ -63,45 +62,6 @@ async fn running(state: &AppState, app: &Router, raw: &str, full_placement: bool
     let res = post(state, app, raw, &format!("/api/events/{id}/start"), None).await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
     id
-}
-
-async fn detail(state: &AppState, app: &Router, raw: &str, id: &str) -> Value {
-    let res = call(
-        state,
-        app,
-        raw,
-        Method::GET,
-        &format!("/api/events/{id}"),
-        None,
-    )
-    .await;
-    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
-    res.body
-}
-
-fn nodes(d: &Value) -> &Vec<Value> {
-    d["kind_data"]["nodes"].as_array().unwrap()
-}
-
-/// The bracket node labelled `label`.
-fn node<'a>(d: &'a Value, label: &str) -> &'a Value {
-    nodes(d)
-        .iter()
-        .find(|n| n["label"] == json!(label))
-        .unwrap_or_else(|| panic!("no node {label}"))
-}
-
-fn match_id(d: &Value, label: &str) -> String {
-    node(d, label)["match_id"].as_str().unwrap().to_owned()
-}
-
-fn match_in<'a>(d: &'a Value, match_id: &str) -> &'a Value {
-    d["matches"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|m| m["id"] == json!(match_id))
-        .unwrap()
 }
 
 fn scorer(d: &Value, match_id: &str) -> String {

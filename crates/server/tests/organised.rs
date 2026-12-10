@@ -15,10 +15,10 @@ use padel_score_server::competitions::schedule::{ScheduleInput, Signups};
 use padel_score_server::competitions::signups::JoinAs;
 use padel_score_server::competitions::{Kind, NewCompetition};
 use padel_score_server::db;
-use padel_score_server::scheduled::{Listing, NewScheduled};
+use padel_score_server::scheduled::Listing;
 use padel_score_server::store::Store;
 use serde_json::{Value, json};
-use support::seed::{board_at, one_set, user};
+use support::seed::{board_at, one_set, scheduled, user};
 use support::{app_from, call, fast_user, send, state};
 
 const T0: i64 = 1_800_000_000;
@@ -56,24 +56,6 @@ async fn event(s: &Store, owner: &str, name: &str) -> (String, String) {
     (ev.id, ev.join_token.unwrap())
 }
 
-async fn scheduled(s: &Store, owner: &str, start: i64) -> (String, String) {
-    let v = s
-        .create_scheduled(
-            owner,
-            NewScheduled {
-                starts_at: start,
-                place: Some("Court 2".to_owned()),
-                listing: Listing::Private,
-                format: one_set(),
-                places: Default::default(),
-            },
-            T0,
-        )
-        .await
-        .unwrap();
-    (v.id, v.join_token)
-}
-
 async fn organised(s: &Store, who: &str, now: i64) -> Value {
     serde_json::to_value(s.organised(who, now).await.unwrap()).unwrap()
 }
@@ -98,8 +80,8 @@ async fn lists_only_my_things_with_no_store() {
     let s = &state.store;
     event(s, &ana, "Ana cup").await;
     event(s, &rui, "Rui cup").await;
-    let (_, ana_match) = scheduled(s, &ana, START).await;
-    scheduled(s, &rui, START).await;
+    let (_, ana_match) = scheduled(s, &ana, START, Listing::Private, T0).await;
+    scheduled(s, &rui, START, Listing::Private, T0).await;
     let ana_board = board_at(s, &ana, START, T0, false).await;
     board_at(s, &rui, START, T0, false).await;
 
@@ -152,14 +134,14 @@ async fn event_counts_solos_and_line() {
 async fn match_states_and_places() {
     let s = store().await;
     let ana = user(&s, "Ana").await;
-    let (_, open) = scheduled(&s, &ana, START).await;
+    let (_, open) = scheduled(&s, &ana, START, Listing::Private, T0).await;
     s.join_scheduled(&open, &ana, T0 + 1).await.unwrap();
-    let (_, full) = scheduled(&s, &ana, START + HOUR).await;
+    let (_, full) = scheduled(&s, &ana, START + HOUR, Listing::Private, T0).await;
     for i in 0..5 {
         let p = user(&s, &format!("P{i}")).await;
         s.join_scheduled(&full, &p, T0 + 2 + i).await.unwrap();
     }
-    let (cancelled_id, _) = scheduled(&s, &ana, START + 2 * HOUR).await;
+    let (cancelled_id, _) = scheduled(&s, &ana, START + 2 * HOUR, Listing::Private, T0).await;
     s.cancel_scheduled(&ana, &cancelled_id, T0 + 3)
         .await
         .unwrap();

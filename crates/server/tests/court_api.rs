@@ -17,7 +17,7 @@ use axum::http::{Method, StatusCode, header};
 use padel_score_server::AppState;
 use padel_scoring::{DeuceRule, Format};
 use serde_json::{Value, json};
-use support::events::{add_court, add_four_teams, clear_draw};
+use support::events::{add_court, add_four_teams, clear_draw, detail, match_in};
 use support::seed::one_set_json;
 use support::{Res, Sse, anon, call, req, with_admin};
 
@@ -118,34 +118,12 @@ async fn create_match(
     res.body["id"].as_str().unwrap().to_owned()
 }
 
-async fn detail(state: &AppState, app: &Router, raw: &str, id: &str) -> Value {
-    ok(call(
-        state,
-        app,
-        raw,
-        Method::GET,
-        &format!("/api/events/{id}"),
-        None,
-    )
-    .await)
-    .await
-}
-
 fn court_in<'a>(detail: &'a Value, court_id: &str) -> &'a Value {
     detail["courts"]
         .as_array()
         .unwrap()
         .iter()
         .find(|c| c["id"] == json!(court_id))
-        .unwrap()
-}
-
-fn match_in<'a>(detail: &'a Value, match_id: &str) -> &'a Value {
-    detail["matches"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|m| m["id"] == json!(match_id))
         .unwrap()
 }
 
