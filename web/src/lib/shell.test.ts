@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NAV_TIMEOUT_MS, navigate, swRoute } from './shell';
+import { NAV_TIMEOUT_MS, cacheFirst, navigate, swRoute } from './shell';
 
 const request = () => new Request('https://fence.test/m/abc');
 const shellPage = () => new Response('<!doctype html>shell', { status: 200 });
@@ -174,5 +174,24 @@ describe('swRoute', () => {
 		expect(route(`${ORIGIN}/_app/immutable/app.js`)).toBe('precached');
 		expect(route(`${ORIGIN}/_app/immutable/app.js?v=2`)).toBe('precached');
 		expect(route(`${ORIGIN}/elsewhere.js`)).toBe('ignore');
+	});
+});
+
+describe('cacheFirst', () => {
+	it('answers from the cache on a hit, without the network', async () => {
+		const hit = shellPage();
+		const fetchFn = vi.fn();
+		const res = await cacheFirst(request(), () => Promise.resolve(hit), fetchFn);
+		expect(res).toBe(hit);
+		expect(fetchFn).not.toHaveBeenCalled();
+	});
+
+	it('goes to the network on a miss', async () => {
+		const req = request();
+		const net = page();
+		const fetchFn = vi.fn().mockResolvedValue(net);
+		const res = await cacheFirst(req, () => Promise.resolve(undefined), fetchFn);
+		expect(res).toBe(net);
+		expect(fetchFn).toHaveBeenCalledWith(req);
 	});
 });

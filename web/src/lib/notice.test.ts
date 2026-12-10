@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { noticeText, safeNoticeUrl } from './notice';
+import { noticeText, pushPayload, safeNoticeUrl } from './notice';
 
 describe('noticeText', () => {
 	it('says notifications are on for the test kind', () => {
@@ -282,5 +282,31 @@ describe('noticeText for the reminders', () => {
 	it('leaves out what the payload lacks', () => {
 		expect(noticeText({ kind: 'short_game', url: '/b/tok' }, utc).body).toBe('');
 		expect(noticeText({ kind: 'event_soon', url: '/j/tok' }, utc).body).toBe('');
+	});
+});
+
+describe('pushPayload', () => {
+	it('falls back to the unknown kind when the data is not JSON', () => {
+		expect(
+			pushPayload(() => {
+				throw new SyntaxError('not json');
+			})
+		).toEqual({ kind: 'unknown' });
+	});
+
+	it.each([null, undefined, 'text', 5, true])('falls back for %s', (value) => {
+		expect(pushPayload(() => value)).toEqual({ kind: 'unknown' });
+	});
+
+	it('spreads an object over the fallback', () => {
+		expect(pushPayload(() => ({ title: 'Padel', start: 5 }))).toEqual({ kind: 'unknown', title: 'Padel', start: 5 });
+	});
+
+	it('keeps the kind the server sent', () => {
+		expect(pushPayload(() => ({ kind: 'test', url: '/account' }))).toEqual({ kind: 'test', url: '/account' });
+	});
+
+	it('treats an array as an object, as the worker always did', () => {
+		expect(pushPayload(() => ['a'])).toEqual({ kind: 'unknown', 0: 'a' });
 	});
 });

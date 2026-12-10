@@ -10,10 +10,9 @@
 use std::fmt;
 
 use padel_scoring::{Event, Format, RulesError, Start};
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use sqlx::sqlite::SqliteRow;
-use sqlx::{Row, SqliteConnection, SqlitePool};
+use sqlx::{FromRow, Row, SqliteConnection, SqlitePool};
 
 use crate::players::{PlayerSlots, insert_match_players_in, resolve_slots_in};
 use crate::tokens::new_token;
@@ -241,25 +240,42 @@ pub(crate) fn decode<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, sqlx::E
     serde_json::from_str(text).map_err(json_error)
 }
 
-/// A column holding JSON text, decoded.
-fn json_column<T: DeserializeOwned>(row: &SqliteRow, name: &str) -> Result<T, sqlx::Error> {
-    decode(row.try_get::<&str, _>(name)?)
+/// The columns of `select_matches!`, with the JSON ones still text.
+#[derive(FromRow)]
+struct MatchRow {
+    id: String,
+    scorer_token: String,
+    spectator_token: String,
+    format: String,
+    start: String,
+    teams: String,
+    revision: i64,
+    owner_user_id: Option<String>,
+    created_at: i64,
+    last_activity_at: i64,
+    result_locked_at: Option<i64>,
+}
+
+impl MatchRow {
+    fn into_match(self) -> Result<StoredMatch, sqlx::Error> {
+        Ok(StoredMatch {
+            id: self.id,
+            scorer_token: self.scorer_token,
+            spectator_token: self.spectator_token,
+            format: decode(&self.format)?,
+            start: decode(&self.start)?,
+            teams: decode(&self.teams)?,
+            revision: self.revision,
+            owner_user_id: self.owner_user_id,
+            created_at: self.created_at,
+            last_activity_at: self.last_activity_at,
+            result_locked_at: self.result_locked_at,
+        })
+    }
 }
 
 pub(crate) fn match_from_row(row: &SqliteRow) -> Result<StoredMatch, sqlx::Error> {
-    Ok(StoredMatch {
-        id: row.try_get("id")?,
-        scorer_token: row.try_get("scorer_token")?,
-        spectator_token: row.try_get("spectator_token")?,
-        format: json_column(row, "format")?,
-        start: json_column(row, "start")?,
-        teams: json_column(row, "teams")?,
-        revision: row.try_get("revision")?,
-        owner_user_id: row.try_get("owner_user_id")?,
-        created_at: row.try_get("created_at")?,
-        last_activity_at: row.try_get("last_activity_at")?,
-        result_locked_at: row.try_get("result_locked_at")?,
-    })
+    MatchRow::from_row(row)?.into_match()
 }
 
 fn event_from_row(row: &SqliteRow) -> Result<StoredEvent, sqlx::Error> {

@@ -30,6 +30,15 @@ export function swRoute(
 
 type FetchFn = (request: Request, init?: RequestInit) => Promise<Response>;
 
+/** Answers a precached path from the cache, and from the network when the cache has no entry. */
+export function cacheFirst(
+	request: Request,
+	match: (request: Request) => Promise<Response | undefined>,
+	fetchFn: FetchFn
+): Promise<Response> {
+	return match(request).then((hit) => hit ?? fetchFn(request));
+}
+
 /**
  * Answers a page load. Online, the server answers; offline, any route is the cached shell (the
  * app is an SPA, so every route is that one document). A gateway error, a failed fetch, or no

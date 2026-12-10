@@ -49,6 +49,16 @@ interface HarnessOptions {
 	newClientId?: () => string;
 }
 
+/** A fake server endpoint: it records a copy of each request and answers from the script, in order. */
+function scripted<R>(label: string, answers: Answer<R>[], log: R[]) {
+	return vi.fn(async (_token: string, req: R) => {
+		log.push(structuredClone(req));
+		const answer = answers.shift();
+		if (!answer) throw new Error(`no ${label}answer queued`);
+		return answer(req);
+	});
+}
+
 export function harness(answers: Answer<CommandRequest>[], opts: HarnessOptions = {}) {
 	let view: MatchView | null = opts.view === undefined ? null : opts.view;
 	const storage = opts.storage ?? new MemoryStorage();
@@ -57,22 +67,11 @@ export function harness(answers: Answer<CommandRequest>[], opts: HarnessOptions 
 	const views: MatchView[] = [];
 	const dropped: Dropped[] = [];
 	const states: QueueState[] = [];
-	const replaceAnswers = opts.replace ?? [];
 	let ids = opts.idsFrom ?? 0;
 	let clock = 0;
 	let viewReads = 0;
-	const post = vi.fn(async (_token: string, req: CommandRequest) => {
-		sent.push(structuredClone(req));
-		const answer = answers.shift();
-		if (!answer) throw new Error('no answer queued');
-		return answer(req);
-	});
-	const replace = vi.fn(async (_token: string, req: ReplaceRequest) => {
-		replaced.push(structuredClone(req));
-		const answer = replaceAnswers.shift();
-		if (!answer) throw new Error('no replace answer queued');
-		return answer(req);
-	});
+	const post = scripted('', answers, sent);
+	const replace = scripted('replace ', opts.replace ?? [], replaced);
 	const queue = createQueue(TOKEN, storage, { post, replace }, replayLocal, {
 		view: () => {
 			viewReads++;

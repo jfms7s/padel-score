@@ -121,9 +121,7 @@ impl Store {
     ) -> Result<BoardView, StoreError> {
         let mut tx = self.begin().await?;
         let board = open_board_in(&mut tx, token, now).await?;
-        if is_guest_id(user) || !is_live_guest_in(&mut tx, &board.id, guest_id).await? {
-            return Err(StoreError::NotFound);
-        }
+        ensure_claimable_in(&mut tx, &board.id, user, guest_id).await?;
         let state = load_state_in(&mut tx, &board.id).await?;
         let added = pieces_to_claim(&state, user, guest_id)?;
 
@@ -153,6 +151,20 @@ impl Store {
         .fetch_optional(self.pool())
         .await?)
     }
+}
+
+/// A guest can be claimed only by an account, and only while it is live on the board; anything
+/// else is `NotFound`.
+async fn ensure_claimable_in(
+    tx: &mut Tx<'_>,
+    board_id: &str,
+    user: &str,
+    guest_id: &str,
+) -> Result<(), StoreError> {
+    if is_guest_id(user) || !is_live_guest_in(tx, board_id, guest_id).await? {
+        return Err(StoreError::NotFound);
+    }
+    Ok(())
 }
 
 /// Add a live guest with this (already normalised) name to the board's guests: the name must
