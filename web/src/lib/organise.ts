@@ -43,18 +43,20 @@ export function getOrganised(): Promise<Organised> {
 
 const whenText = (t: number, timeZone?: string) => `${longDate(t, timeZone)} · ${timeText(t, timeZone)}`;
 
+/** The one thing a setup event needs: it is overdue, has solo players, is taking sign-ups or has a line. */
+function eventNeeds(e: OrganisedEvent, now: number, open: boolean, timeZone?: string): string | null {
+	const { starts_at, deadline_at } = e.schedule;
+	if (starts_at !== null && now >= starts_at) return s.startOverdue;
+	if (e.solo_count > 0) return s.solo(e.solo_count);
+	if (open && deadline_at !== null) return s.signupsClose(longDate(deadline_at, timeZone));
+	return e.line_count > 0 ? s.inLine(e.line_count) : null;
+}
+
 function eventRow(e: OrganisedEvent, now: number, timeZone?: string): OrganiseRow {
-	const { starts_at, place, deadline_at } = e.schedule;
+	const { starts_at, place } = e.schedule;
 	const segment: Segment = e.status === 'setup' ? 'coming' : e.status === 'running' ? 'running' : 'past';
 	const open = signupsOpen(e, now);
-	let needs: string | null = null;
-	if (segment === 'coming') {
-		if (starts_at !== null && now >= starts_at) needs = s.startOverdue;
-		else if (e.solo_count > 0) needs = s.solo(e.solo_count);
-		else if (open && deadline_at !== null) {
-			needs = s.signupsClose(longDate(deadline_at, timeZone));
-		} else if (e.line_count > 0) needs = s.inLine(e.line_count);
-	}
+	const needs = segment === 'coming' ? eventNeeds(e, now, open, timeZone) : null;
 	return {
 		kind: 'event',
 		key: `event:${e.id}`,

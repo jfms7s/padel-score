@@ -117,6 +117,23 @@ const oneOf = <T>(list: readonly T[], v: unknown): v is T => list.includes(v as 
 const isNames = (v: unknown): v is [string, string] =>
 	Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'string');
 
+/** The serve choice as stored today: `serveTeam` and `serveFirst`. Null if invalid. */
+function parseTeamServe(serveTeam: unknown, serveFirst: unknown): ServeOrder | null {
+	if (!oneOf(['a', 'b'], serveTeam) || !isObject(serveFirst)) return null;
+	if (!oneOf([0, 1], serveFirst.a) || !oneOf([0, 1], serveFirst.b)) return null;
+	return { team: serveTeam as Team, first: { a: serveFirst.a as 0 | 1, b: serveFirst.b as 0 | 1 } };
+}
+
+/** The serve choice as stored before: the engine's start, `firstServer` and `otherFirstServer`. Null if invalid. */
+function parseStartServe(firstServer: unknown, otherFirstServer: unknown): ServeOrder | null {
+	if (!isObject(firstServer) || !oneOf(['a', 'b'], firstServer.team) || !oneOf([0, 1], firstServer.index)) return null;
+	if (!oneOf([0, 1], otherFirstServer)) return null;
+	return fromStart({
+		first_server: { team: firstServer.team as Team, index: firstServer.index as number },
+		other_first_server: otherFirstServer as number
+	});
+}
+
 /**
  * The remembered serve choice: `serveTeam` + `serveFirst` today, `firstServer` +
  * `otherFirstServer` (the engine's start) before. Null if what is there is invalid; a setup
@@ -124,18 +141,9 @@ const isNames = (v: unknown): v is [string, string] =>
  */
 function parseServe(raw: Record<string, unknown>): ServeOrder | null {
 	const { serveTeam, serveFirst, firstServer, otherFirstServer } = raw;
-	if (serveTeam !== undefined || serveFirst !== undefined) {
-		if (!oneOf(['a', 'b'], serveTeam) || !isObject(serveFirst)) return null;
-		if (!oneOf([0, 1], serveFirst.a) || !oneOf([0, 1], serveFirst.b)) return null;
-		return { team: serveTeam as Team, first: { a: serveFirst.a as 0 | 1, b: serveFirst.b as 0 | 1 } };
-	}
+	if (serveTeam !== undefined || serveFirst !== undefined) return parseTeamServe(serveTeam, serveFirst);
 	if (firstServer === undefined && otherFirstServer === undefined) return defaultServeOrder();
-	if (!isObject(firstServer) || !oneOf(['a', 'b'], firstServer.team) || !oneOf([0, 1], firstServer.index)) return null;
-	if (!oneOf([0, 1], otherFirstServer)) return null;
-	return fromStart({
-		first_server: { team: firstServer.team as Team, index: firstServer.index as number },
-		other_first_server: otherFirstServer as number
-	});
+	return parseStartServe(firstServer, otherFirstServer);
 }
 
 function parseSetup(raw: unknown): Setup | null {
