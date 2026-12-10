@@ -1,6 +1,6 @@
-//! Helpers shared by the account route tests (invites, admin): a router on an in-memory
-//! database whose raw pool the test keeps too, requests as the PWA sends them, and users made
-//! through the API.
+//! Helpers shared by the integration tests: a router on an in-memory database whose raw pool the
+//! test keeps too, requests as the PWA sends them (signed in or not), and users made through the
+//! API. Store-level seeds are in `seed`, event setup through the API in `events`.
 
 #![allow(dead_code)]
 

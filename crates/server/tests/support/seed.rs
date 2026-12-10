@@ -1,5 +1,5 @@
 //! Store-level seeds shared by the tests that drive the `Store` directly: an in-memory store, the
-//! one-set format, a user made without a password hash and a board with the usual fields.
+//! one-set format, a user with a placeholder hash (no argon2) and a board with the usual fields.
 
 use padel_score_server::accounts_store::NewUser;
 use padel_score_server::boards::{NewBoard, WEEK_SECS};
