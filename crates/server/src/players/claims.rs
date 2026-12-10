@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Row, SqliteConnection};
 
 use crate::matches::results::parse_team;
-use crate::matches::store::{Store, StoreError};
+use crate::matches::store::{Store, StoreError, Tx};
 use crate::players::linking::{ClaimPreview, link_in, preview_in};
 
 /// How many claims one person can have waiting at once.
@@ -255,6 +255,49 @@ async fn my_claim_of(
     })
 }
 
+/// One picked slot of a match as the viewer `user_id` sees it.
+fn slot_from_row(row: &sqlx::sqlite::SqliteRow, user_id: &str) -> Result<SlotState, StoreError> {
+    Ok(SlotState {
+        team: parse_team(row.try_get::<&str, _>("team")?)?,
+        position: slot_position(row, "position")?,
+        name: row.try_get("name")?,
+        state: slot_kind_of_row(row, user_id)?,
+    })
+}
+
+/// A seat number stored in `column` of a slot row.
+fn slot_position(row: &sqlx::sqlite::SqliteRow, column: &str) -> Result<u8, sqlx::Error> {
+    u8::try_from(row.try_get::<i64, _>(column)?).map_err(|e| sqlx::Error::Decode(Box::new(e)))
+}
+
+/// The [`SlotKind`] of a slot row (`linked_user_id` and `claim` columns) for the viewer `user_id`.
+fn slot_kind_of_row(row: &sqlx::sqlite::SqliteRow, user_id: &str) -> Result<SlotKind, sqlx::Error> {
+    let linked: Option<String> = row.try_get("linked_user_id")?;
+    let claim: Option<String> = row.try_get("claim")?;
+    Ok(SlotKind::of(linked.as_deref(), claim.as_deref(), user_id))
+}
+
+/// One pending claim of the coordinator's inbox, with the entry's preview.
+async fn claim_from_row(
+    conn: &mut SqliteConnection,
+    row: &sqlx::sqlite::SqliteRow,
+) -> Result<Claim, StoreError> {
+    let player_id: String = row.try_get("player_id")?;
+    Ok(Claim {
+        id: row.try_get("id")?,
+        player: ClaimPlayer {
+            id: player_id.clone(),
+            name: row.try_get("name")?,
+        },
+        claimant: Claimant {
+            display_name: row.try_get("display_name")?,
+            email: row.try_get("email")?,
+        },
+        preview: preview_in(conn, &player_id).await?,
+        created_at: row.try_get("created_at")?,
+    })
+}
+
 impl Store {
     /// One state per picked slot of the match, for the signed-in viewer. `None` for an unknown
     /// token; an anonymous match has no picked slots. A free-text slot is not listed.
@@ -282,20 +325,10 @@ impl Store {
         .bind(match_id)
         .fetch_all(&mut *conn)
         .await?;
-        let mut out = Vec::with_capacity(rows.len());
-        for row in &rows {
-            let linked: Option<String> = row.try_get("linked_user_id")?;
-            let claim: Option<String> = row.try_get("claim")?;
-            let state = SlotKind::of(linked.as_deref(), claim.as_deref(), user_id);
-            let team = parse_team(row.try_get::<&str, _>("team")?)?;
-            out.push(SlotState {
-                team,
-                position: u8::try_from(row.try_get::<i64, _>("position")?)
-                    .map_err(|e| sqlx::Error::Decode(Box::new(e)))?,
-                name: row.try_get("name")?,
-                state,
-            });
-        }
+        let out = rows
+            .iter()
+            .map(|row| slot_from_row(row, user_id))
+            .collect::<Result<Vec<_>, StoreError>>()?;
         Ok(Some(out))
     }
 
@@ -331,14 +364,11 @@ impl Store {
         .await?;
         rows.iter()
             .map(|row| {
-                let linked: Option<String> = row.try_get("linked_user_id")?;
-                let claim: Option<String> = row.try_get("claim")?;
                 Ok(EventSlotState {
                     team_id: row.try_get("team_id")?,
-                    position: u8::try_from(row.try_get::<i64, _>("slot")?)
-                        .map_err(|e| sqlx::Error::Decode(Box::new(e)))?,
+                    position: slot_position(row, "slot")?,
                     name: row.try_get("name")?,
-                    state: SlotKind::of(linked.as_deref(), claim.as_deref(), user_id),
+                    state: slot_kind_of_row(row, user_id)?,
                 })
             })
             .collect::<Result<_, sqlx::Error>>()
@@ -379,68 +409,10 @@ impl Store {
         let (player_id, owner) = resolve_target_in(&mut tx, target)
             .await?
             .ok_or(StoreError::NotFound)?;
-        let (linked, automatic): (Option<String>, bool) =
-            sqlx::query_as("SELECT linked_user_id, link_auto FROM players WHERE id = ?")
-                .bind(&player_id)
-                .fetch_one(&mut *tx)
-                .await?;
-        match linked {
-            // An automatic link is not yours yet: the claim is how you approve it.
-            Some(u) if u == user_id && automatic => {}
-            Some(u) if u == user_id => return Err(StoreError::Conflict("already_yours")),
-            Some(_) => return Err(StoreError::Conflict("player_linked")),
-            None => {}
-        }
-        let existing = sqlx::query(
-            "SELECT id, status FROM player_claims WHERE player_id = ? AND claimant_user_id = ?",
-        )
-        .bind(&player_id)
-        .bind(user_id)
-        .fetch_optional(&mut *tx)
-        .await?;
-        let existing_id: Option<String> = existing.as_ref().map(|r| r.try_get("id")).transpose()?;
-        let existing_status: Option<String> =
-            existing.as_ref().map(|r| r.try_get("status")).transpose()?;
-
-        let (id, created) = if owner == user_id {
-            link_in(&mut tx, &player_id, user_id, now).await?;
-            let id = existing_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-            upsert(
-                &mut tx,
-                &id,
-                &player_id,
-                user_id,
-                &owner,
-                "approved",
-                now,
-                Some(now),
-            )
-            .await?;
-            (id, false)
-        } else {
-            match (existing_id, existing_status.as_deref()) {
-                (Some(_), Some("declined")) => return Err(StoreError::Conflict("claim_declined")),
-                (Some(id), Some("pending")) => (id, false),
-                (existing_id, _) => {
-                    let pending: i64 = sqlx::query_scalar(
-                        "SELECT COUNT(*) FROM player_claims \
-                         WHERE claimant_user_id = ? AND status = 'pending'",
-                    )
-                    .bind(user_id)
-                    .fetch_one(&mut *tx)
-                    .await?;
-                    if pending >= MAX_PENDING_CLAIMS {
-                        return Err(StoreError::Conflict("too_many_claims"));
-                    }
-                    let id = existing_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-                    upsert(
-                        &mut tx, &id, &player_id, user_id, &owner, "pending", now, None,
-                    )
-                    .await?;
-                    (id, true)
-                }
-            }
-        };
+        ensure_claimable_in(&mut tx, &player_id, user_id).await?;
+        let existing = existing_claim_in(&mut tx, &player_id, user_id).await?;
+        let (id, created) =
+            claim_entry_in(&mut tx, &player_id, user_id, &owner, existing, now).await?;
         let claim = my_claim_in(&mut tx, &id).await?;
         tx.commit().await?;
         Ok((claim, created))
@@ -463,20 +435,7 @@ impl Store {
         .await?;
         let mut out = Vec::with_capacity(rows.len());
         for row in &rows {
-            let player_id: String = row.try_get("player_id")?;
-            out.push(Claim {
-                id: row.try_get("id")?,
-                player: ClaimPlayer {
-                    id: player_id.clone(),
-                    name: row.try_get("name")?,
-                },
-                claimant: Claimant {
-                    display_name: row.try_get("display_name")?,
-                    email: row.try_get("email")?,
-                },
-                preview: preview_in(&mut conn, &player_id).await?,
-                created_at: row.try_get("created_at")?,
-            });
+            out.push(claim_from_row(&mut conn, row).await?);
         }
         Ok(out)
     }
@@ -600,6 +559,121 @@ async fn decide(
         .execute(conn)
         .await?;
     Ok(())
+}
+
+/// The caller's claim on the entry, as its id and status.
+type ExistingClaim = Option<(String, String)>;
+
+/// `Conflict` unless the entry is free to claim by `user_id`: unlinked, or linked to them
+/// automatically (the claim is how they approve that link).
+async fn ensure_claimable_in(
+    conn: &mut SqliteConnection,
+    player_id: &str,
+    user_id: &str,
+) -> Result<(), StoreError> {
+    let (linked, automatic): (Option<String>, bool) =
+        sqlx::query_as("SELECT linked_user_id, link_auto FROM players WHERE id = ?")
+            .bind(player_id)
+            .fetch_one(&mut *conn)
+            .await?;
+    match linked {
+        // An automatic link is not yours yet: the claim is how you approve it.
+        Some(u) if u == user_id && automatic => Ok(()),
+        Some(u) if u == user_id => Err(StoreError::Conflict("already_yours")),
+        Some(_) => Err(StoreError::Conflict("player_linked")),
+        None => Ok(()),
+    }
+}
+
+async fn existing_claim_in(
+    conn: &mut SqliteConnection,
+    player_id: &str,
+    user_id: &str,
+) -> Result<ExistingClaim, StoreError> {
+    let row = sqlx::query(
+        "SELECT id, status FROM player_claims WHERE player_id = ? AND claimant_user_id = ?",
+    )
+    .bind(player_id)
+    .bind(user_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    row.map(|r| Ok((r.try_get("id")?, r.try_get("status")?)))
+        .transpose()
+}
+
+/// Claim the entry for `user_id`: at once when they are its coordinator `owner`, else as a
+/// request to the coordinator. Returns the claim id and whether it was created or re-opened.
+async fn claim_entry_in(
+    tx: &mut Tx<'_>,
+    player_id: &str,
+    user_id: &str,
+    owner: &str,
+    existing: ExistingClaim,
+    now: i64,
+) -> Result<(String, bool), StoreError> {
+    if owner == user_id {
+        let id = claim_own_entry_in(tx, player_id, user_id, existing, now).await?;
+        return Ok((id, false));
+    }
+    request_claim_in(tx, player_id, user_id, owner, existing, now).await
+}
+
+/// The coordinator claims their own entry: link it and record the claim as approved. Returns the
+/// claim id, the existing one when there is one.
+async fn claim_own_entry_in(
+    tx: &mut Tx<'_>,
+    player_id: &str,
+    user_id: &str,
+    existing: ExistingClaim,
+    now: i64,
+) -> Result<String, StoreError> {
+    link_in(tx, player_id, user_id, now).await?;
+    let id = existing.map_or_else(|| uuid::Uuid::new_v4().to_string(), |(id, _)| id);
+    upsert(
+        tx,
+        &id,
+        player_id,
+        user_id,
+        user_id,
+        "approved",
+        now,
+        Some(now),
+    )
+    .await?;
+    Ok(id)
+}
+
+/// Ask the entry's coordinator `owner` for it: a declined claim stays declined
+/// (`Conflict("claim_declined")`), a pending one is kept, and any other (none, or withdrawn) is
+/// made pending within [`MAX_PENDING_CLAIMS`]. Returns the claim id and whether it was created
+/// or re-opened.
+async fn request_claim_in(
+    conn: &mut SqliteConnection,
+    player_id: &str,
+    user_id: &str,
+    owner: &str,
+    existing: ExistingClaim,
+    now: i64,
+) -> Result<(String, bool), StoreError> {
+    let existing_id = match existing {
+        Some((_, status)) if status == "declined" => {
+            return Err(StoreError::Conflict("claim_declined"));
+        }
+        Some((id, status)) if status == "pending" => return Ok((id, false)),
+        other => other.map(|(id, _)| id),
+    };
+    let pending: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM player_claims WHERE claimant_user_id = ? AND status = 'pending'",
+    )
+    .bind(user_id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if pending >= MAX_PENDING_CLAIMS {
+        return Err(StoreError::Conflict("too_many_claims"));
+    }
+    let id = existing_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    upsert(conn, &id, player_id, user_id, owner, "pending", now, None).await?;
+    Ok((id, true))
 }
 
 /// Insert the claim row, or reset the one this person already has for the entry.

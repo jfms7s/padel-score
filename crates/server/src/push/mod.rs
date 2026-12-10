@@ -149,21 +149,26 @@ pub fn check_endpoint(endpoint: &str) -> Result<(), StoreError> {
     if !matches!(uri.port_u16(), None | Some(443)) {
         return Err(bad());
     }
-    let host = authority.host().trim_end_matches('.').to_ascii_lowercase();
+    if host_is_refused(authority.host()) {
+        return Err(bad());
+    }
+    Ok(())
+}
+
+/// Whether a push endpoint's host is empty, a single label, `localhost` (or under it), an IP
+/// literal or a numeric name that is an IPv4 address in some notation.
+fn host_is_refused(host: &str) -> bool {
+    let host = host.trim_end_matches('.').to_ascii_lowercase();
     let last_label = host.rsplit('.').next().unwrap_or_default();
     // A numeric last label is an IPv4 address in some notation (`2130706433`, `0x7f.1`).
     let numeric = last_label.bytes().all(|b| b.is_ascii_digit()) || last_label.starts_with("0x");
-    if host.is_empty()
+    host.is_empty()
         || !host.contains('.')
         || host.starts_with('[')
         || host == "localhost"
         || host.ends_with(".localhost")
         || numeric
         || host.parse::<IpAddr>().is_ok()
-    {
-        return Err(bad());
-    }
-    Ok(())
 }
 
 /// A subscription's keys decoded: the browser's P-256 point and its auth secret.
@@ -409,21 +414,48 @@ pub fn is_global(ip: IpAddr) -> bool {
     }
 }
 
+/// The v4 ranges that are not global, as (network, prefix length): "this" network, private,
+/// shared (CGNAT), loopback, link-local, IETF protocol and documentation blocks, benchmarking,
+/// and multicast plus reserved (`224.0.0.0/3`, the top eighth).
+const V4_NOT_GLOBAL: [(Ipv4Addr, u8); 13] = [
+    (Ipv4Addr::new(0, 0, 0, 0), 8),
+    (Ipv4Addr::new(10, 0, 0, 0), 8),
+    (Ipv4Addr::new(100, 64, 0, 0), 10),
+    (Ipv4Addr::new(127, 0, 0, 0), 8),
+    (Ipv4Addr::new(169, 254, 0, 0), 16),
+    (Ipv4Addr::new(172, 16, 0, 0), 12),
+    (Ipv4Addr::new(192, 0, 0, 0), 24),
+    (Ipv4Addr::new(192, 0, 2, 0), 24),
+    (Ipv4Addr::new(192, 168, 0, 0), 16),
+    (Ipv4Addr::new(198, 18, 0, 0), 15),
+    (Ipv4Addr::new(198, 51, 100, 0), 24),
+    (Ipv4Addr::new(203, 0, 113, 0), 24),
+    (Ipv4Addr::new(224, 0, 0, 0), 3),
+];
+
+/// The v6 ranges that are not global, as (network, prefix length): `::/96` (unspecified,
+/// loopback and the v4-compatible block), unique local, link-local, site-local, multicast and
+/// documentation. The v4-mapped, NAT64 and 6to4 blocks are judged by their v4 address instead.
+const V6_NOT_GLOBAL: [(Ipv6Addr, u8); 6] = [
+    (Ipv6Addr::UNSPECIFIED, 96),
+    (Ipv6Addr::new(0xfc00, 0, 0, 0, 0, 0, 0, 0), 7),
+    (Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 0), 10),
+    (Ipv6Addr::new(0xfec0, 0, 0, 0, 0, 0, 0, 0), 10),
+    (Ipv6Addr::new(0xff00, 0, 0, 0, 0, 0, 0, 0), 8),
+    (Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 0), 32),
+];
+
+/// Whether the top `prefix` bits of `ip` and `net` are equal. A shift past the width (a `/0`
+/// network) leaves nothing to compare, so every address matches.
+fn in_net(ip: u128, net: u128, prefix: u8, width: u8) -> bool {
+    let host_bits = u32::from(width.saturating_sub(prefix));
+    ip.checked_shr(host_bits).unwrap_or(0) == net.checked_shr(host_bits).unwrap_or(0)
+}
+
 fn is_global_v4(ip: Ipv4Addr) -> bool {
-    let [a, b, c, _] = ip.octets();
-    !(a == 0
-        || a == 10
-        || (a == 100 && (64..128).contains(&b))
-        || a == 127
-        || (a == 169 && b == 254)
-        || (a == 172 && (16..32).contains(&b))
-        || (a == 192 && b == 0 && c == 0)
-        || (a == 192 && b == 0 && c == 2)
-        || (a == 192 && b == 168)
-        || (a == 198 && (b == 18 || b == 19))
-        || (a == 198 && b == 51 && c == 100)
-        || (a == 203 && b == 0 && c == 113)
-        || a >= 224)
+    !V4_NOT_GLOBAL
+        .iter()
+        .any(|&(net, prefix)| in_net(u32::from(ip).into(), u32::from(net).into(), prefix, 32))
 }
 
 fn is_global_v6(ip: Ipv6Addr) -> bool {
@@ -436,7 +468,7 @@ fn is_global_v6(ip: Ipv6Addr) -> bool {
     if let Some(v4) = ip.to_ipv4_mapped() {
         return is_global_v4(v4);
     }
-    // NAT64 (64:ff9b::/96) and the v4-compatible ::/96 carry a v4 address in the last 32 bits.
+    // NAT64 (64:ff9b::/96) carries a v4 address in the last 32 bits.
     if (s0, s1, s2, s3, s4, s5) == (0x64, 0xff9b, 0, 0, 0, 0) {
         return embedded(s6, s7);
     }
@@ -444,14 +476,9 @@ fn is_global_v6(ip: Ipv6Addr) -> bool {
     if s0 == 0x2002 {
         return embedded(s1, s2);
     }
-    !(ip.is_unspecified()
-        || ip.is_loopback()
-        || (s0 & 0xfe00) == 0xfc00 // unique local fc00::/7
-        || (s0 & 0xffc0) == 0xfe80 // link-local fe80::/10
-        || (s0 & 0xffc0) == 0xfec0 // site-local fec0::/10
-        || (s0 & 0xff00) == 0xff00 // multicast ff00::/8
-        || (s0 == 0x2001 && s1 == 0x0db8) // documentation 2001:db8::/32
-        || (s0 == 0 && s1 == 0 && s2 == 0 && s3 == 0 && s4 == 0 && s5 == 0)) // ::/96
+    !V6_NOT_GLOBAL
+        .iter()
+        .any(|&(net, prefix)| in_net(ip.into(), net.into(), prefix, 128))
 }
 
 /// A DNS resolver that drops every address that is not [`is_global`] and fails when none is left.
@@ -547,24 +574,13 @@ pub async fn send_pending(state: &AppState, now: i64) -> SendReport {
     send_batch(state, now).await.0
 }
 
+/// One outbox row: its id, the user it is for, its payload and the attempts made so far.
+type OutboxRow = (i64, String, String, i64);
+
 /// [`send_pending`], and how many outbox rows it took.
 async fn send_batch(state: &AppState, now: i64) -> (SendReport, i64) {
     let mut report = SendReport::default();
-    let rows: Vec<(i64, String, String, i64)> = match sqlx::query_as(
-        "SELECT id, user_id, payload, attempts FROM push_outbox WHERE sent_at IS NULL \
-         AND (next_attempt_at IS NULL OR next_attempt_at <= ?) ORDER BY created_at, id LIMIT ?",
-    )
-    .bind(now)
-    .bind(BATCH)
-    .fetch_all(state.store.pool())
-    .await
-    {
-        Ok(rows) => rows,
-        Err(error) => {
-            tracing::error!(%error, "push outbox read failed");
-            return (report, 0);
-        }
-    };
+    let rows = due_rows(&state.store, now).await;
     if rows.is_empty() {
         return (report, 0);
     }
@@ -577,41 +593,85 @@ async fn send_batch(state: &AppState, now: i64) -> (SendReport, i64) {
     };
     let subject = vapid_subject(&state.config);
     let taken = i64::try_from(rows.len()).unwrap_or(BATCH);
-    for (id, user_id, payload, attempts) in rows {
-        let subs = match user_subscriptions(&state.store, &user_id).await {
-            Ok(subs) => subs,
-            Err(error) => {
-                tracing::error!(%error, "push subscriptions read failed");
-                continue;
-            }
-        };
-        let (mut sent, mut gone, mut failed) = (0, 0, 0);
-        // A row's devices go out together, so a stalled push service costs one timeout, not one
-        // per device.
-        let outcomes = join_all(subs.iter().map(|(endpoint, keys_of_device)| {
-            push_one(state, &keys, &subject, endpoint, keys_of_device, &payload)
-        }))
-        .await;
-        for ((endpoint, _), outcome) in subs.iter().zip(outcomes) {
-            match settle(&state.store, endpoint, outcome, now).await {
-                Settled::Sent => sent += 1,
-                Settled::Gone => gone += 1,
-                Settled::Failed => failed += 1,
-            }
-        }
-        report.sent += sent;
-        report.gone += gone;
-        report.failed += failed;
-        // Done once a device took it (a retry would repeat it there), when no device is left,
-        // or after the last allowed attempt.
-        let remaining = subs.len().saturating_sub(gone);
-        let retry = sent == 0 && remaining > 0;
-        let attempts = if retry { attempts + 1 } else { attempts };
-        let done = !retry || attempts >= MAX_ATTEMPTS;
-        let next = if done { None } else { retry_at(now, attempts) };
-        finish_row(&state.store, id, done.then_some(now), attempts, next).await;
+    for row in rows {
+        let sent = send_row(state, &keys, &subject, row, now).await;
+        report.sent += sent.sent;
+        report.gone += sent.gone;
+        report.failed += sent.failed;
     }
     (report, taken)
+}
+
+/// Up to [`BATCH`] unsent rows that are due, oldest first. A failed read is logged and gives none.
+async fn due_rows(store: &Store, now: i64) -> Vec<OutboxRow> {
+    let read = sqlx::query_as(
+        "SELECT id, user_id, payload, attempts FROM push_outbox WHERE sent_at IS NULL \
+         AND (next_attempt_at IS NULL OR next_attempt_at <= ?) ORDER BY created_at, id LIMIT ?",
+    )
+    .bind(now)
+    .bind(BATCH)
+    .fetch_all(store.pool())
+    .await;
+    read.unwrap_or_else(|error| {
+        tracing::error!(%error, "push outbox read failed");
+        Vec::new()
+    })
+}
+
+/// Push one outbox row to every device of its user, then settle each device and the row. A user
+/// whose subscriptions cannot be read is skipped, the row left for the next pass.
+async fn send_row(
+    state: &AppState,
+    keys: &VapidKeys,
+    subject: &str,
+    (id, user_id, payload, attempts): OutboxRow,
+    now: i64,
+) -> SendReport {
+    let subs = match user_subscriptions(&state.store, &user_id).await {
+        Ok(subs) => subs,
+        Err(error) => {
+            tracing::error!(%error, "push subscriptions read failed");
+            return SendReport::default();
+        }
+    };
+    let mut report = SendReport::default();
+    // A row's devices go out together, so a stalled push service costs one timeout, not one
+    // per device.
+    let outcomes = join_all(subs.iter().map(|(endpoint, keys_of_device)| {
+        push_one(state, keys, subject, endpoint, keys_of_device, &payload)
+    }))
+    .await;
+    for ((endpoint, _), outcome) in subs.iter().zip(outcomes) {
+        match settle(&state.store, endpoint, outcome, now).await {
+            Settled::Sent => report.sent += 1,
+            Settled::Gone => report.gone += 1,
+            Settled::Failed => report.failed += 1,
+        }
+    }
+    let next = row_next_step(attempts, subs.len(), &report, now);
+    finish_row(&state.store, id, next.done_at, next.attempts, next.retry_at).await;
+    report
+}
+
+/// What happens to an outbox row after its devices were tried.
+struct RowStep {
+    done_at: Option<i64>,
+    attempts: i64,
+    retry_at: Option<i64>,
+}
+
+/// Done once a device took it (a retry would repeat it there), when no device is left, or after
+/// the last allowed attempt; otherwise another attempt is counted and scheduled.
+fn row_next_step(attempts: i64, devices: usize, report: &SendReport, now: i64) -> RowStep {
+    let remaining = devices.saturating_sub(report.gone);
+    let retry = report.sent == 0 && remaining > 0;
+    let attempts = if retry { attempts + 1 } else { attempts };
+    let done = !retry || attempts >= MAX_ATTEMPTS;
+    RowStep {
+        done_at: done.then_some(now),
+        attempts,
+        retry_at: if done { None } else { retry_at(now, attempts) },
+    }
 }
 
 async fn user_subscriptions(
@@ -898,6 +958,142 @@ mod tests {
             "2a00:1450:4001::1",
             "2606:4700::1111",
         ] {
+            assert!(is_global(ip(text)), "{text}");
+        }
+    }
+
+    /// Each reserved v4 range: its first and last address are refused, the addresses just
+    /// outside it are not (`None` where the range touches the end of the address space).
+    #[test]
+    fn v4_range_boundaries() {
+        let ranges: [(&str, &str, Option<&str>, Option<&str>); 13] = [
+            ("0.0.0.0", "0.255.255.255", None, Some("1.0.0.0")),
+            (
+                "10.0.0.0",
+                "10.255.255.255",
+                Some("9.255.255.255"),
+                Some("11.0.0.0"),
+            ),
+            (
+                "100.64.0.0",
+                "100.127.255.255",
+                Some("100.63.255.255"),
+                Some("100.128.0.0"),
+            ),
+            (
+                "127.0.0.0",
+                "127.255.255.255",
+                Some("126.255.255.255"),
+                Some("128.0.0.0"),
+            ),
+            (
+                "169.254.0.0",
+                "169.254.255.255",
+                Some("169.253.255.255"),
+                Some("169.255.0.0"),
+            ),
+            (
+                "172.16.0.0",
+                "172.31.255.255",
+                Some("172.15.255.255"),
+                Some("172.32.0.0"),
+            ),
+            (
+                "192.0.0.0",
+                "192.0.0.255",
+                Some("191.255.255.255"),
+                Some("192.0.1.0"),
+            ),
+            (
+                "192.0.2.0",
+                "192.0.2.255",
+                Some("192.0.1.255"),
+                Some("192.0.3.0"),
+            ),
+            (
+                "192.168.0.0",
+                "192.168.255.255",
+                Some("192.167.255.255"),
+                Some("192.169.0.0"),
+            ),
+            (
+                "198.18.0.0",
+                "198.19.255.255",
+                Some("198.17.255.255"),
+                Some("198.20.0.0"),
+            ),
+            (
+                "198.51.100.0",
+                "198.51.100.255",
+                Some("198.51.99.255"),
+                Some("198.51.101.0"),
+            ),
+            (
+                "203.0.113.0",
+                "203.0.113.255",
+                Some("203.0.112.255"),
+                Some("203.0.114.0"),
+            ),
+            (
+                "224.0.0.0",
+                "255.255.255.255",
+                Some("223.255.255.255"),
+                None,
+            ),
+        ];
+        for (first, last, below, above) in ranges {
+            assert!(!is_global(ip(first)), "{first}");
+            assert!(!is_global(ip(last)), "{last}");
+            for outside in below.into_iter().chain(above) {
+                assert!(is_global(ip(outside)), "{outside}");
+            }
+        }
+    }
+
+    /// The same for the v6 ranges and the v4 ranges embedded in NAT64 and 6to4 addresses.
+    #[test]
+    fn v6_range_boundaries() {
+        let refused = [
+            "::",
+            "::1",
+            "::ffff:ffff",
+            "0:0:0:0:0:ffff:0:0",
+            "fc00::",
+            "fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+            "fe80::",
+            "febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+            "fec0::",
+            "feff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+            "ff00::",
+            "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+            "2001:db8::",
+            "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff",
+            "64:ff9b::",
+            "64:ff9b::ffff:ffff",
+            "2002::",
+            "2002:ffff:ffff::",
+        ];
+        for text in refused {
+            assert!(!is_global(ip(text)), "{text}");
+        }
+        let allowed = [
+            "0:0:0:0:1::",
+            "fbff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+            "fe00::",
+            "fe7f:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+            "2001:db7:ffff:ffff:ffff:ffff:ffff:ffff",
+            "2001:db9::",
+            "64:ff9a::",
+            "64:ff9b::1:0:0",
+            "64:ff9b:0:0:0:1::",
+            "64:ff9b:1::",
+            "64:ff9c::",
+            "2001:ffff::",
+            "2003::",
+            "64:ff9b::808:808",
+            "2002:808:808::",
+        ];
+        for text in allowed {
             assert!(is_global(ip(text)), "{text}");
         }
     }

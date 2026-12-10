@@ -58,8 +58,7 @@ pub(crate) async fn resolve_slots_in(
     let Some(owner) = owner else {
         return Err(StoreError::InvalidPlayers("players need an account"));
     };
-    let mut picked = Vec::new();
-    let mut accounts: Vec<String> = Vec::new();
+    let mut picks = Picks::default();
     let sides = [
         (Team::A, &slots.a, &mut teams.a),
         (Team::B, &slots.b, &mut teams.b),
@@ -71,21 +70,42 @@ pub(crate) async fn resolve_slots_in(
                 .await?
                 .filter(|(p, _)| !p.archived)
                 .ok_or(StoreError::InvalidPlayers("unknown player"))?;
-            if picked.iter().any(|(_, _, other)| *other == player.id) {
-                return Err(StoreError::InvalidPlayers("same player twice"));
-            }
-            // Two entries of one account are the same person.
-            if let Some(user) = linked {
-                if accounts.contains(&user) {
-                    return Err(StoreError::InvalidPlayers("same player twice"));
-                }
-                accounts.push(user);
-            }
+            picks.add(team, position, &player.id, linked)?;
             *name = player.name;
-            picked.push((team, position, player.id));
         }
     }
-    Ok(picked)
+    Ok(picks.picked)
+}
+
+/// The slots picked so far in [`resolve_slots_in`], and the accounts their entries are linked to.
+#[derive(Default)]
+struct Picks {
+    picked: Vec<(Team, u8, String)>,
+    accounts: Vec<String>,
+}
+
+impl Picks {
+    /// Record a pick, refusing an entry picked twice and two entries of one account.
+    fn add(
+        &mut self,
+        team: Team,
+        position: u8,
+        player_id: &str,
+        linked: Option<String>,
+    ) -> Result<(), StoreError> {
+        if self.picked.iter().any(|(_, _, other)| other == player_id) {
+            return Err(StoreError::InvalidPlayers("same player twice"));
+        }
+        // Two entries of one account are the same person.
+        if let Some(user) = linked {
+            if self.accounts.contains(&user) {
+                return Err(StoreError::InvalidPlayers("same player twice"));
+            }
+            self.accounts.push(user);
+        }
+        self.picked.push((team, position, player_id.to_owned()));
+        Ok(())
+    }
 }
 
 /// Insert the `match_players` rows `(team, position, player id)` of a new match. The players
@@ -218,6 +238,69 @@ pub(crate) async fn create_or_get_player_in(
     Ok((player, true))
 }
 
+/// Rename and/or archive the owner's player `id`; `NotFound` when there is none.
+async fn apply_change_in(
+    conn: &mut SqliteConnection,
+    owner: &str,
+    id: &str,
+    new_name: Option<String>,
+    archived: Option<bool>,
+) -> Result<Player, StoreError> {
+    let mut player = player_in(conn, owner, id)
+        .await?
+        .ok_or(StoreError::NotFound)?;
+    if let Some(name) = new_name {
+        rename_in(conn, owner, &mut player, name).await?;
+    }
+    if let Some(archived) = archived
+        && archived != player.archived
+    {
+        set_archived_in(conn, &mut player, archived).await?;
+    }
+    Ok(player)
+}
+
+/// Rename `player` to `name`, unless another of the owner's players has that name key.
+async fn rename_in(
+    conn: &mut SqliteConnection,
+    owner: &str,
+    player: &mut Player,
+    name: String,
+) -> Result<(), StoreError> {
+    let key = name_key(&name);
+    if let Some(other) = player_by_key_in(conn, owner, &key).await?
+        && other.id != player.id
+    {
+        return Err(StoreError::Conflict("player_exists"));
+    }
+    sqlx::query("UPDATE players SET name = ?, name_key = ? WHERE id = ?")
+        .bind(&name)
+        .bind(&key)
+        .bind(&player.id)
+        .execute(&mut *conn)
+        .await?;
+    player.name = name;
+    Ok(())
+}
+
+/// Archive or restore `player`.
+async fn set_archived_in(
+    conn: &mut SqliteConnection,
+    player: &mut Player,
+    archived: bool,
+) -> Result<(), StoreError> {
+    sqlx::query(
+        "UPDATE players SET archived_at = CASE WHEN ? THEN unixepoch() ELSE NULL END \
+         WHERE id = ?",
+    )
+    .bind(archived)
+    .bind(&player.id)
+    .execute(&mut *conn)
+    .await?;
+    player.archived = archived;
+    Ok(())
+}
+
 impl Store {
     /// The owner's player named `raw_name`, creating it if there is none. The flag is `true` when
     /// created. An existing player (matched on [`name_key`]) is returned as is, and un-archived
@@ -265,37 +348,7 @@ impl Store {
     ) -> Result<Player, StoreError> {
         let new_name = change.name.as_deref().map(normalize_name).transpose()?;
         let mut tx = self.begin().await?;
-        let mut player = player_in(&mut tx, owner, id)
-            .await?
-            .ok_or(StoreError::NotFound)?;
-        if let Some(name) = new_name {
-            let key = name_key(&name);
-            if let Some(other) = player_by_key_in(&mut tx, owner, &key).await?
-                && other.id != player.id
-            {
-                return Err(StoreError::Conflict("player_exists"));
-            }
-            sqlx::query("UPDATE players SET name = ?, name_key = ? WHERE id = ?")
-                .bind(&name)
-                .bind(&key)
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
-            player.name = name;
-        }
-        if let Some(archived) = change.archived
-            && archived != player.archived
-        {
-            sqlx::query(
-                "UPDATE players SET archived_at = CASE WHEN ? THEN unixepoch() ELSE NULL END \
-                 WHERE id = ?",
-            )
-            .bind(archived)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-            player.archived = archived;
-        }
+        let player = apply_change_in(&mut tx, owner, id, new_name, change.archived).await?;
         tx.commit().await?;
         Ok(player)
     }

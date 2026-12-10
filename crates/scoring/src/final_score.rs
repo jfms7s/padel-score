@@ -104,27 +104,48 @@ fn sets_events(
 ) -> Result<(), InvalidScore> {
     let mut won = [0u8; 2];
     for (index, set) in sets.iter().enumerate() {
-        let missing = InvalidScore::MissingTieBreak { index };
-        let deciding_super = rules.sets == SetsFormat::BestOf3
-            && rules.deciding == DecidingSet::SuperTieBreak
-            && won == [1, 1];
-        if deciding_super {
-            let (x, y) = set.tiebreak.ok_or(missing)?;
-            events.extend(alternation(x, y).map(Event::Point));
-        } else if set.a.max(set.b) == 7 && set.a.min(set.b) == 6 {
-            // Played to 6-6; the tie-break is the deciding game.
-            let (x, y) = set.tiebreak.ok_or(missing)?;
-            for team in alternation(6, 6) {
-                push_game(events, team);
-            }
-            events.extend(alternation(x, y).map(Event::Point));
-        } else {
-            for team in alternation(u16::from(set.a), u16::from(set.b)) {
-                push_game(events, team);
-            }
+        set_events(set, index, is_deciding_super(rules, won), events)?;
+        credit_set(&mut won, usize::from(set.a < set.b));
+    }
+    Ok(())
+}
+
+/// Whether the next set is the match tie-break that stands in for a deciding third set.
+fn is_deciding_super(rules: &SetRules, won: [u8; 2]) -> bool {
+    rules.sets == SetsFormat::BestOf3
+        && rules.deciding == DecidingSet::SuperTieBreak
+        && won == [1, 1]
+}
+
+/// Add a set to the count of the team in `slot` (0 for A, 1 for B).
+fn credit_set(won: &mut [u8; 2], slot: usize) {
+    if let Some(w) = won.get_mut(slot) {
+        *w = w.saturating_add(1);
+    }
+}
+
+/// The events that play out one set: a match tie-break, a set that went to 6-6 and a tie-break,
+/// or plain games.
+fn set_events(
+    set: &SetScore,
+    index: usize,
+    deciding_super: bool,
+    events: &mut Vec<Event>,
+) -> Result<(), InvalidScore> {
+    let missing = InvalidScore::MissingTieBreak { index };
+    if deciding_super {
+        let (x, y) = set.tiebreak.ok_or(missing)?;
+        events.extend(alternation(x, y).map(Event::Point));
+    } else if set.a.max(set.b) == 7 && set.a.min(set.b) == 6 {
+        // Played to 6-6; the tie-break is the deciding game.
+        let (x, y) = set.tiebreak.ok_or(missing)?;
+        for team in alternation(6, 6) {
+            push_game(events, team);
         }
-        if let Some(w) = won.get_mut(usize::from(set.a < set.b)) {
-            *w = w.saturating_add(1);
+        events.extend(alternation(x, y).map(Event::Point));
+    } else {
+        for team in alternation(u16::from(set.a), u16::from(set.b)) {
+            push_game(events, team);
         }
     }
     Ok(())
@@ -176,21 +197,12 @@ fn validate_sets(rules: &SetRules, sets: &[SetScore]) -> Result<Team, InvalidSco
         if won.iter().any(|&w| w >= to_win) {
             return Err(InvalidScore::ExtraSets);
         }
-        let deciding_super = rules.sets == SetsFormat::BestOf3
-            && rules.deciding == DecidingSet::SuperTieBreak
-            && won == [1, 1];
-        let winner = if deciding_super {
+        let winner = if is_deciding_super(rules, won) {
             super_tiebreak_winner(index, set)?
         } else {
             regular_set_winner(index, set)?
         };
-        let slot = match winner {
-            Team::A => 0,
-            Team::B => 1,
-        };
-        if let Some(w) = won.get_mut(slot) {
-            *w = w.saturating_add(1);
-        }
+        credit_set(&mut won, usize::from(winner == Team::B));
     }
     match won {
         [a, _] if a >= to_win => Ok(Team::A),

@@ -304,13 +304,7 @@ async fn setup(
         .unwrap_or_else(PoisonError::into_inner) = None;
     state.limits.login_ip.refund(&ip_key, t);
     tracing::info!(user_id = %user.id, "first admin created");
-    let raw = state.store.create_session(&user.id, now()).await?;
-    Ok(signed_in(
-        &state,
-        StatusCode::CREATED,
-        &raw,
-        Some(Me::from(&user)),
-    ))
+    sign_in_new_session(&state, StatusCode::CREATED, &user).await
 }
 
 // Sign-in.
@@ -358,16 +352,26 @@ async fn login(
     };
     refund_all(&attempts, t);
     // Session fixation: never keep a presented session; always mint a new one.
-    if let Some(old) = session_token(&headers, &state.config) {
+    end_presented_session(&state, &headers).await?;
+    sign_in_new_session(&state, StatusCode::OK, &user).await
+}
+
+/// Mint a session for `user` and answer with its cookie and `Me`.
+async fn sign_in_new_session(
+    state: &AppState,
+    status: StatusCode,
+    user: &User,
+) -> Result<Response, ApiError> {
+    let raw = state.store.create_session(&user.id, now()).await?;
+    Ok(signed_in(state, status, &raw, Some(Me::from(user))))
+}
+
+/// Delete the session this request presented, if any.
+async fn end_presented_session(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
+    if let Some(old) = session_token(headers, &state.config) {
         state.store.delete_session(old).await?;
     }
-    let raw = state.store.create_session(&user.id, now()).await?;
-    Ok(signed_in(
-        &state,
-        StatusCode::OK,
-        &raw,
-        Some(Me::from(&user)),
-    ))
+    Ok(())
 }
 
 /// Ends the presented session, if any; a cross-site request carrying the cookie is 403.
@@ -569,40 +573,42 @@ async fn accept_invite(
     limit_code_route(&state, ip)?;
     let code = body.code;
     let valid = validate_user(&body.email, &body.display_name, &body.password)?;
-    let usable = state
-        .store
-        .invite_by_code(&code, now())
-        .await?
-        .is_some_and(|info| info.status == InviteStatus::Valid);
-    if !usable {
-        return Err(INVITE_INVALID);
-    }
+    ensure_invite_usable(&state, &code).await?;
     let password_hash = hash_password(&state.password_permits, &body.password).await?;
     let new = NewUser {
         email: valid.email,
         display_name: valid.display_name,
         password_hash,
     };
-    let user = match state.store.accept_invite(&code, new, now()).await {
-        Ok(user) => user,
-        Err(StoreError::Conflict("email_taken")) => {
-            return Err(ApiError::Conflict("email_taken"));
-        }
-        Err(StoreError::NotFound | StoreError::Conflict(_)) => return Err(INVITE_INVALID),
-        Err(e) => return Err(e.into()),
-    };
+    let user = state
+        .store
+        .accept_invite(&code, new, now())
+        .await
+        .map_err(accept_error)?;
     tracing::info!(user_id = %user.id, invited_by = ?user.invited_by, "invite accepted");
     // As at login: a session this browser presented (someone else's) ends; the new one replaces it.
-    if let Some(old) = session_token(&headers, &state.config) {
-        state.store.delete_session(old).await?;
+    end_presented_session(&state, &headers).await?;
+    sign_in_new_session(&state, StatusCode::CREATED, &user).await
+}
+
+/// `INVITE_INVALID` unless `code` names a valid invite right now.
+async fn ensure_invite_usable(state: &AppState, code: &str) -> Result<(), ApiError> {
+    let usable = state
+        .store
+        .invite_by_code(code, now())
+        .await?
+        .is_some_and(|info| info.status == InviteStatus::Valid);
+    if usable { Ok(()) } else { Err(INVITE_INVALID) }
+}
+
+/// How a failed [`Store::accept_invite`] answers: a taken email is its own conflict, any other
+/// conflict or a missing invite reads as an invalid invite.
+fn accept_error(error: StoreError) -> ApiError {
+    match error {
+        StoreError::Conflict("email_taken") => ApiError::Conflict("email_taken"),
+        StoreError::NotFound | StoreError::Conflict(_) => INVITE_INVALID,
+        other => other.into(),
     }
-    let raw = state.store.create_session(&user.id, now()).await?;
-    Ok(signed_in(
-        &state,
-        StatusCode::CREATED,
-        &raw,
-        Some(Me::from(&user)),
-    ))
 }
 
 // Admin.

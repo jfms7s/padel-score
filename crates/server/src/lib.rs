@@ -15,6 +15,7 @@ pub mod push;
 pub mod ratelimit;
 pub mod retention;
 pub mod scheduled;
+pub mod startup;
 pub mod tick;
 pub mod tokens;
 pub mod web;
