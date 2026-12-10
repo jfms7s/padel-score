@@ -799,3 +799,117 @@ async fn end_skips_a_slot_paused_or_ended_since_it_was_found_due() {
     assert!(!end_slot(ev.store(), &ev.id, 1, end + 5_000).await.unwrap());
     assert_eq!(done_at().await, Some(end));
 }
+
+async fn flag_of(ev: &Ev, match_id: &str) -> i64 {
+    sqlx::query_scalar("SELECT needs_time_up FROM non_stop_matches WHERE match_id = ?")
+        .bind(match_id)
+        .fetch_one(&ev.pool)
+        .await
+        .unwrap()
+}
+
+async fn reflag(ev: &Ev, match_id: &str) {
+    sqlx::query("UPDATE non_stop_matches SET needs_time_up = 1 WHERE match_id = ?")
+        .bind(match_id)
+        .execute(&ev.pool)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn flag_is_cleared_when_a_time_up_is_already_effective() {
+    let ev = running(None).await;
+    let one = ev.slot(1).await;
+    ev.clock(ClockAction::Start, 1, T).await;
+    fire_due(&ev.state, GO).await;
+    assert_eq!(fire_due(&ev.state, ENDS).await, 2);
+    assert_eq!(flag_of(&ev, &one[1]).await, 0);
+    let rows = ev.rows(&one[1]).await;
+
+    reflag(&ev, &one[1]).await;
+    assert_eq!(fire_due(&ev.state, ENDS + 1_000).await, 0);
+    assert_eq!(flag_of(&ev, &one[1]).await, 0);
+    assert_eq!(ev.rows(&one[1]).await, rows);
+    assert_eq!(ev.time_ups(&one[1]).await, 1);
+}
+
+#[tokio::test]
+async fn flag_is_cleared_on_a_finished_match_without_a_time_up() {
+    let ev = running(None).await;
+    let one = ev.slot(1).await;
+    ev.clock(ClockAction::Start, 1, T).await;
+    fire_due(&ev.state, GO).await;
+    ev.type_result(&one[0], 4, 2).await;
+    assert_eq!(fire_due(&ev.state, ENDS).await, 1);
+    let rows = ev.rows(&one[0]).await;
+
+    reflag(&ev, &one[0]).await;
+    assert_eq!(fire_due(&ev.state, ENDS + 1_000).await, 0);
+    assert_eq!(flag_of(&ev, &one[0]).await, 0);
+    assert_eq!(ev.rows(&one[0]).await, rows);
+}
+
+#[tokio::test]
+async fn resent_time_up_at_the_same_head_is_not_applied_again() {
+    let ev = running(None).await;
+    let one = ev.slot(1).await;
+    ev.clock(ClockAction::Start, 1, T).await;
+    fire_due(&ev.state, GO).await;
+    ev.tap(&one[1], "play", points(&[Team::A])).await;
+    assert_eq!(fire_due(&ev.state, ENDS).await, 2);
+    // Remove the time-up row so the log head is back where it was: the next request for it
+    // carries the same client id, so the saved answer comes back.
+    let head = ev.view(&one[1]).await.head_seq;
+    sqlx::query("DELETE FROM events WHERE match_id = ? AND seq = ?")
+        .bind(&one[1])
+        .bind(head)
+        .execute(&ev.pool)
+        .await
+        .unwrap();
+    reflag(&ev, &one[1]).await;
+    let rows = ev.rows(&one[1]).await;
+
+    assert_eq!(fire_due(&ev.state, ENDS + 1_000).await, 0);
+    assert_eq!(ev.rows(&one[1]).await, rows);
+    let view = ev.view(&one[1]).await;
+    assert!(view.events.iter().all(|e| e.event != Event::TimeUp));
+    // The flag stays: the log still needs its time-up.
+    assert_eq!(flag_of(&ev, &one[1]).await, 1);
+}
+
+#[tokio::test]
+async fn reasserted_time_up_tells_the_match_the_event_and_its_owner() {
+    let ev = running(None).await;
+    let one = ev.slot(1).await;
+    ev.clock(ClockAction::Start, 1, T).await;
+    fire_due(&ev.state, GO).await;
+    ev.tap(&one[1], "play", points(&[Team::A])).await;
+    assert_eq!(fire_due(&ev.state, ENDS).await, 2);
+    let time_up_seq = ev.view(&one[1]).await.events.last().unwrap().seq;
+    let m = ev
+        .store()
+        .match_owned_by(&one[1], &ev.owner)
+        .await
+        .unwrap()
+        .unwrap();
+    let req = CommandRequest {
+        client_id: "undo-time-up".into(),
+        batch: false,
+        base_revision: m.revision,
+        commands: vec![Command::Undo {
+            target_seq: time_up_seq,
+        }],
+    };
+    apply_command(ev.store(), &m, req, Authority::Scorer, NOW)
+        .await
+        .unwrap();
+
+    let mut match_sub = ev.state.hub.subscribe(&one[1]);
+    let mut event_sub = ev.state.hub.subscribe_event(&ev.id);
+    let mut user_sub = ev.state.hub.subscribe_user(&ev.owner);
+    assert_eq!(fire_due(&ev.state, ENDS + 1_000).await, 1);
+    let sent = published(&mut match_sub);
+    assert_eq!(sent, ev.view(&one[1]).await);
+    assert!(event_sub.try_recv().is_ok());
+    assert!(user_sub.try_recv().is_ok());
+}

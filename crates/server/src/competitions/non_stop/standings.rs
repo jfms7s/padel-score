@@ -445,6 +445,77 @@ mod tests {
     }
 
     #[test]
+    fn repeated_team_ids_count_once() {
+        let teams = ids(&["a", "b", "a"]);
+        let rows = standings(&teams, &[beat("a", "b")]);
+        assert_eq!(order(&rows), ["a", "b"]);
+        assert_eq!(row(&rows, "a").played, 1);
+    }
+
+    #[test]
+    fn a_win_by_the_second_side_goes_to_it() {
+        let teams = ids(&["a", "b"]);
+        let rows = standings(&teams, &[out("a", "b", Some(Team::B), [1, 6])]);
+        assert_eq!(order(&rows), ["b", "a"]);
+        let (a, b) = (row(&rows, "a"), row(&rows, "b"));
+        assert_eq!((a.lost, a.games_won, a.points), (1, 1, 0));
+        assert_eq!((b.won, b.games_won, b.points), (1, 6, 3));
+    }
+
+    #[test]
+    fn a_drawn_match_gives_each_side_a_point() {
+        let rows = standings(&ids(&["a", "b"]), &[draw("a", "b")]);
+        assert_eq!(ranges(&rows), [(1, 2), (1, 2)]);
+        assert!(rows.iter().all(|r| (r.drawn, r.points) == (1, 1)));
+    }
+
+    fn classes<'a>(group: &[&'a str], o: &[Outcome]) -> Vec<Vec<&'a str>> {
+        rank_group(group, o)
+    }
+
+    #[test]
+    fn rank_group_of_one_or_none_is_one_class() {
+        assert_eq!(classes(&["a"], &[]), vec![vec!["a"]]);
+        assert_eq!(classes(&[], &[]), vec![Vec::<&str>::new()]);
+    }
+
+    #[test]
+    fn rank_group_without_meetings_stays_one_class() {
+        let o = [beat("a", "x"), beat("b", "x")];
+        assert_eq!(classes(&["b", "a", "c"], &o), vec![vec!["b", "a", "c"]]);
+    }
+
+    #[test]
+    fn rank_group_orders_by_mini_table_and_keeps_input_order_in_a_class() {
+        let o = [beat("c", "a"), beat("c", "b"), draw("a", "b")];
+        assert_eq!(
+            classes(&["a", "b", "c"], &o),
+            vec![vec!["c"], vec!["a", "b"]]
+        );
+    }
+
+    #[test]
+    fn rank_group_gives_each_team_its_own_class_on_a_strict_order() {
+        // A strict order: a beats everyone, d beats b and c, b beats c.
+        let o = [
+            beat("a", "b"),
+            beat("a", "c"),
+            beat("a", "d"),
+            beat("d", "b"),
+            beat("b", "c"),
+            beat("d", "c"),
+        ];
+        let got = classes(&["b", "c", "d", "a"], &o);
+        assert_eq!(got, vec![vec!["a"], vec!["d"], vec!["b"], vec!["c"]]);
+    }
+
+    #[test]
+    fn rank_group_ignores_self_play_and_outsiders() {
+        let o = [beat("a", "a"), beat("a", "zed"), beat("zed", "b")];
+        assert_eq!(classes(&["a", "b"], &o), vec![vec!["a", "b"]]);
+    }
+
+    #[test]
     fn places_of_tiles() {
         for (teams, o) in [
             case_win_draw_loss(),
