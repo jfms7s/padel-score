@@ -120,22 +120,30 @@ interface MatchActions {
 	edit: boolean;
 }
 
-/** What the viewer may do now. The server decides again on every call. */
-export function matchActions(view: ScheduledView, now: number): MatchActions {
+/** Join and leave: for a viewer who is signed in, while the match is open or full. */
+function playerActions(view: ScheduledView, live: boolean): Pick<MatchActions, 'join' | 'leave'> {
 	const me = view.me;
-	const live = view.state === 'open' || view.state === 'full';
+	if (me === null || !live) return { join: false, leave: false };
 	const anOpenPlace = view.places.some((p) => p.name === null);
-	const isIn = me !== null && (me.slot !== null || me.in_line);
-	const owner = me?.owner === true;
-	const filled = view.places.length === 4 && view.places.every((p) => p.name !== null);
-	const inWindow = now >= view.starts_at - START_WINDOW_SECS && now < view.starts_at + MATCH_SECS;
 	return {
 		// Someone on the line may still take an open place by hand.
-		join: me !== null && me.slot === null && live && (!me.in_line || anOpenPlace),
-		leave: isIn && live,
-		start: owner && live && filled && inWindow,
-		edit: owner && live
+		join: me.slot === null && (!me.in_line || anOpenPlace),
+		leave: me.slot !== null || me.in_line
 	};
+}
+
+/** Start and edit: for the match's owner while it is open or full; start needs four players, near the time. */
+function ownerActions(view: ScheduledView, live: boolean, now: number): Pick<MatchActions, 'start' | 'edit'> {
+	if (view.me?.owner !== true || !live) return { start: false, edit: false };
+	const filled = view.places.length === 4 && view.places.every((p) => p.name !== null);
+	const inWindow = now >= view.starts_at - START_WINDOW_SECS && now < view.starts_at + MATCH_SECS;
+	return { start: filled && inWindow, edit: true };
+}
+
+/** What the viewer may do now. The server decides again on every call. */
+export function matchActions(view: ScheduledView, now: number): MatchActions {
+	const live = view.state === 'open' || view.state === 'full';
+	return { ...playerActions(view, live), ...ownerActions(view, live, now) };
 }
 
 /** "Wed 4 Nov 2026 · 20:00 · Club Norte". */
@@ -148,6 +156,21 @@ export function matchWhen(view: Pick<ScheduledView, 'starts_at' | 'place'>, time
 	return parts.join(' · ');
 }
 
+/** The start the form asks for when it differs from the saved one, else undefined. */
+function changedStart(
+	view: ScheduledView,
+	form: { date: string; time: string },
+	timeZone: string | undefined
+): number | undefined {
+	if (form.date === '' || form.time === '') return undefined;
+	// A start the inputs still show as saved is kept: re-reading them would pick the wrong
+	// hour of a clock change.
+	const saved = toLocalInputs(view.starts_at, timeZone);
+	if (form.date === saved.date && form.time === saved.time) return undefined;
+	const at = fromLocalInputs(form.date, form.time, timeZone);
+	return at === view.starts_at ? undefined : at;
+}
+
 /**
  * The edit of a match from its form: only the start or the place that differ from `view`, or
  * null when nothing does. An emptied place clears it.
@@ -158,15 +181,8 @@ export function scheduledChange(
 	timeZone?: string
 ): ScheduledChange | null {
 	const change: ScheduledChange = {};
-	if (form.date !== '' && form.time !== '') {
-		// A start the inputs still show as saved is kept: re-reading them would pick the wrong
-		// hour of a clock change.
-		const saved = toLocalInputs(view.starts_at, timeZone);
-		if (form.date !== saved.date || form.time !== saved.time) {
-			const at = fromLocalInputs(form.date, form.time, timeZone);
-			if (at !== view.starts_at) change.starts_at = at;
-		}
-	}
+	const startsAt = changedStart(view, form, timeZone);
+	if (startsAt !== undefined) change.starts_at = startsAt;
 	const place = form.place.trim();
 	if (place !== (view.place ?? '')) change.place = place === '' ? null : place;
 	return Object.keys(change).length > 0 ? change : null;
