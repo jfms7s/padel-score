@@ -11,11 +11,12 @@ use std::collections::{HashMap, HashSet};
 
 use padel_scoring::{Score, Team};
 use serde::Serialize;
+use sqlx::sqlite::SqliteRow;
 use sqlx::{Row, SqliteConnection};
 
 use super::courts::{
-    Court, CourtAccess, court_by_token_in, courts_in, event_match_in, event_matches_in,
-    next_queued_in,
+    Court, CourtAccess, EventMatchRow, court_by_token_in, courts_in, event_match_in,
+    event_matches_in, next_queued_in,
 };
 use super::places::{Place, places};
 use super::schedule::Schedule;
@@ -165,6 +166,17 @@ struct MatchFacts {
     has_events: bool,
 }
 
+fn parse_winner(winner: Option<&str>) -> Result<Option<Team>, StoreError> {
+    match winner {
+        Some("a") => Ok(Some(Team::A)),
+        Some("b") => Ok(Some(Team::B)),
+        Some(other) => Err(StoreError::Db(sqlx::Error::Decode(
+            format!("bad winner {other:?}").into(),
+        ))),
+        None => Ok(None),
+    }
+}
+
 async fn match_facts_in(
     conn: &mut SqliteConnection,
     event_id: &str,
@@ -182,32 +194,23 @@ async fn match_facts_in(
     .await?;
     let mut facts = HashMap::new();
     for row in &rows {
-        let locked_at: Option<i64> = row.try_get("result_locked_at")?;
-        let winner: Option<&str> = row.try_get("winner")?;
-        let score: Option<&str> = row.try_get("score")?;
-        let winner = match winner {
-            Some("a") => Some(Team::A),
-            Some("b") => Some(Team::B),
-            Some(other) => {
-                return Err(StoreError::Db(sqlx::Error::Decode(
-                    format!("bad winner {other:?}").into(),
-                )));
-            }
-            None => None,
-        };
-        facts.insert(
-            row.try_get("match_id")?,
-            MatchFacts {
-                scorer_token: row.try_get("scorer_token")?,
-                spectator_token: row.try_get("spectator_token")?,
-                locked: locked_at.is_some(),
-                winner,
-                result: score.map(decode).transpose()?,
-                has_events: row.try_get("has_events")?,
-            },
-        );
+        facts.insert(row.try_get("match_id")?, match_fact_from_row(row)?);
     }
     Ok(facts)
+}
+
+fn match_fact_from_row(row: &SqliteRow) -> Result<MatchFacts, StoreError> {
+    let locked_at: Option<i64> = row.try_get("result_locked_at")?;
+    let winner: Option<&str> = row.try_get("winner")?;
+    let score: Option<&str> = row.try_get("score")?;
+    Ok(MatchFacts {
+        scorer_token: row.try_get("scorer_token")?,
+        spectator_token: row.try_get("spectator_token")?,
+        locked: locked_at.is_some(),
+        winner: parse_winner(winner)?,
+        result: score.map(decode).transpose()?,
+        has_events: row.try_get("has_events")?,
+    })
 }
 
 /// The match's replayed score, read on `conn`.
@@ -230,31 +233,31 @@ pub(crate) async fn detail_in(
     detail_for_in(conn, ev, Some(phones), Audience::Coordinator).await
 }
 
-/// The detail of `ev` with the kind's data for `audience`; without `phones` every court counts
-/// 0 (a spectator's view drops the count anyway).
-async fn detail_for_in(
-    conn: &mut SqliteConnection,
-    ev: Competition,
-    phones: Option<&CourtPhones>,
-    audience: Audience,
-) -> Result<EventDetail, StoreError> {
-    let teams = teams_in(conn, &ev.id).await?;
-    let courts = courts_in(conn, &ev.id).await?;
-    let links = event_matches_in(conn, &ev.id).await?;
-    let mut facts = match_facts_in(conn, &ev.id).await?;
+/// The state of a match: finished once it has a result, live once its log has an effective
+/// event, else waiting.
+fn match_state(f: &MatchFacts) -> MatchState {
+    if f.result.is_some() {
+        MatchState::Finished
+    } else if f.has_events {
+        MatchState::Live
+    } else {
+        MatchState::Waiting
+    }
+}
 
+/// The event's matches in link order, each joined with its facts (consumed from `facts`); live
+/// ones are replayed.
+async fn event_matches_view_in(
+    conn: &mut SqliteConnection,
+    links: &[EventMatchRow],
+    mut facts: HashMap<String, MatchFacts>,
+) -> Result<Vec<EventMatch>, StoreError> {
     let mut matches = Vec::with_capacity(links.len());
-    for link in &links {
+    for link in links {
         let f = facts
             .remove(&link.match_id)
             .ok_or_else(|| StoreError::Corrupt(format!("event match {} lost", link.match_id)))?;
-        let state = if f.result.is_some() {
-            MatchState::Finished
-        } else if f.has_events {
-            MatchState::Live
-        } else {
-            MatchState::Waiting
-        };
+        let state = match_state(&f);
         let live = match state {
             MatchState::Live => Some(live_score_in(conn, &link.match_id).await?),
             _ => None,
@@ -275,14 +278,23 @@ async fn detail_for_in(
             spectator_token: f.spectator_token,
         });
     }
+    Ok(matches)
+}
 
+/// The unfinished matches queued on a court and current on none, as
+/// `(court, court_seq, ordinal, match id)` in queue order.
+fn queued_matches<'a>(
+    courts: &[Court],
+    links: &'a [EventMatchRow],
+    matches: &[EventMatch],
+) -> Vec<(&'a str, i64, i64, &'a str)> {
     let current: HashSet<&str> = courts
         .iter()
         .filter_map(|c| c.current_match_id.as_deref())
         .collect();
     let mut queued: Vec<(&str, i64, i64, &str)> = links
         .iter()
-        .zip(&matches)
+        .zip(matches)
         .filter(|(link, m)| {
             m.state != MatchState::Finished && !current.contains(link.match_id.as_str())
         })
@@ -297,7 +309,16 @@ async fn detail_for_in(
         })
         .collect();
     queued.sort_unstable();
-    let court_out: Vec<CourtOut> = courts
+    queued
+}
+
+/// The courts as the coordinator sees them, each with its share of `queued`.
+fn courts_view(
+    courts: &[Court],
+    queued: &[(&str, i64, i64, &str)],
+    phones: Option<&CourtPhones>,
+) -> Vec<CourtOut> {
+    courts
         .iter()
         .map(|c| CourtOut {
             id: c.id.clone(),
@@ -313,7 +334,25 @@ async fn detail_for_in(
                 .map(|(.., id)| (*id).to_owned())
                 .collect(),
         })
-        .collect();
+        .collect()
+}
+
+/// The detail of `ev` with the kind's data for `audience`; without `phones` every court counts
+/// 0 (a spectator's view drops the count anyway).
+async fn detail_for_in(
+    conn: &mut SqliteConnection,
+    ev: Competition,
+    phones: Option<&CourtPhones>,
+    audience: Audience,
+) -> Result<EventDetail, StoreError> {
+    let teams = teams_in(conn, &ev.id).await?;
+    let courts = courts_in(conn, &ev.id).await?;
+    let links = event_matches_in(conn, &ev.id).await?;
+    let facts = match_facts_in(conn, &ev.id).await?;
+
+    let matches = event_matches_view_in(conn, &links, facts).await?;
+    let queued = queued_matches(&courts, &links, &matches);
+    let court_out = courts_view(&courts, &queued, phones);
 
     let places = places(conn, &ev.id).await?;
     let kind_data = kinds::kind_data(ev.kind, conn, &ev, audience).await?;

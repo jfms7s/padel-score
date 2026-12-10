@@ -193,23 +193,37 @@ fn resolve_deadline(
     Ok(match (starts_at, requested) {
         (None, Some(Some(_))) => return Err(StoreError::InvalidField("deadline_at")),
         (None, _) => None,
-        (Some(start), Some(Some(at))) => {
-            // A stale deadline sent back unchanged is only kept while sign-ups stay as they were.
-            let stale = at <= now && (turning_on || current.deadline_at != Some(at));
-            if stale || at > start {
-                return Err(StoreError::InvalidField("deadline_at"));
-            }
-            Some(at)
-        }
+        (Some(start), Some(Some(at))) => Some(check_explicit_deadline(
+            current, at, start, turning_on, now,
+        )?),
         (Some(start), Some(None)) => Some(default_deadline(start, now)),
-        (Some(start), None) => match current.deadline_at {
-            // A kept deadline that has already passed is stale when sign-ups open.
-            Some(kept) if current.starts_at == Some(start) && !(turning_on && kept <= now) => {
-                Some(kept)
-            }
-            _ => Some(default_deadline(start, now)),
-        },
+        (Some(start), None) => Some(kept_or_default_deadline(current, start, turning_on, now)),
     })
+}
+
+/// A deadline the organiser sent: not after the start, and not stale.
+fn check_explicit_deadline(
+    current: &Schedule,
+    at: i64,
+    start: i64,
+    turning_on: bool,
+    now: i64,
+) -> Result<i64, StoreError> {
+    // A stale deadline sent back unchanged is only kept while sign-ups stay as they were.
+    let stale = at <= now && (turning_on || current.deadline_at != Some(at));
+    if stale || at > start {
+        return Err(StoreError::InvalidField("deadline_at"));
+    }
+    Ok(at)
+}
+
+/// No deadline sent: the saved one while the start stays, else the default.
+fn kept_or_default_deadline(current: &Schedule, start: i64, turning_on: bool, now: i64) -> i64 {
+    match current.deadline_at {
+        // A kept deadline that has already passed is stale when sign-ups open.
+        Some(kept) if current.starts_at == Some(start) && !(turning_on && kept <= now) => kept,
+        _ => default_deadline(start, now),
+    }
 }
 
 /// The schedule that results from applying `input` to `current`, or the invalid field. See the

@@ -139,6 +139,13 @@ pub struct CompetitionChange {
     pub schedule: Option<ScheduleInput>,
 }
 
+impl CompetitionChange {
+    /// Whether the change touches more than the name, which only `setup` allows.
+    fn edits_setup(&self) -> bool {
+        self.format.is_some() || self.settings.is_some() || self.schedule.is_some()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TeamPlayer {
     pub id: String,
@@ -209,36 +216,70 @@ pub(crate) fn not_cancelled(ev: &Competition) -> Result<(), StoreError> {
     Ok(())
 }
 
-fn competition_from_row(row: &SqliteRow) -> Result<Competition, sqlx::Error> {
+/// The columns that say where an event is in its life.
+struct Lifecycle {
+    status: Status,
+    started_at: Option<i64>,
+    finished_at: Option<i64>,
+    cancelled_at: Option<i64>,
+    signups_closed_at: Option<i64>,
+}
+
+fn lifecycle_from_row(row: &SqliteRow) -> Result<Lifecycle, sqlx::Error> {
     let cancelled_at: Option<i64> = row.try_get("cancelled_at")?;
     let status = if cancelled_at.is_some() {
         Status::Cancelled
     } else {
         Status::parse(row.try_get::<&str, _>("status")?)?
     };
+    Ok(Lifecycle {
+        status,
+        started_at: row.try_get("started_at")?,
+        finished_at: row.try_get("finished_at")?,
+        cancelled_at,
+        signups_closed_at: row.try_get("signups_closed_at")?,
+    })
+}
+
+fn schedule_from_row(row: &SqliteRow) -> Result<Schedule, sqlx::Error> {
+    Ok(Schedule {
+        starts_at: row.try_get("starts_at")?,
+        place: row.try_get("place")?,
+        signups: Signups::parse(row.try_get::<&str, _>("signups")?)?,
+        min_teams: row.try_get("min_teams")?,
+        max_teams: row.try_get("max_teams")?,
+        deadline_at: row.try_get("deadline_at")?,
+    })
+}
+
+/// The kind, format and settings columns, decoded.
+fn definition_from_row(row: &SqliteRow) -> Result<(Kind, Format, serde_json::Value), sqlx::Error> {
+    Ok((
+        Kind::parse(row.try_get::<&str, _>("kind")?)?,
+        decode(row.try_get::<&str, _>("format")?)?,
+        decode(row.try_get::<&str, _>("settings")?)?,
+    ))
+}
+
+fn competition_from_row(row: &SqliteRow) -> Result<Competition, sqlx::Error> {
+    let (kind, format, settings) = definition_from_row(row)?;
+    let life = lifecycle_from_row(row)?;
     Ok(Competition {
         id: row.try_get("id")?,
         owner_user_id: row.try_get("owner_user_id")?,
         name: row.try_get("name")?,
-        kind: Kind::parse(row.try_get::<&str, _>("kind")?)?,
-        format: decode(row.try_get::<&str, _>("format")?)?,
-        settings: decode(row.try_get::<&str, _>("settings")?)?,
-        status,
+        kind,
+        format,
+        settings,
+        status: life.status,
         spectator_token: row.try_get("spectator_token")?,
         created_at: row.try_get("created_at")?,
-        started_at: row.try_get("started_at")?,
-        finished_at: row.try_get("finished_at")?,
-        schedule: Schedule {
-            starts_at: row.try_get("starts_at")?,
-            place: row.try_get("place")?,
-            signups: Signups::parse(row.try_get::<&str, _>("signups")?)?,
-            min_teams: row.try_get("min_teams")?,
-            max_teams: row.try_get("max_teams")?,
-            deadline_at: row.try_get("deadline_at")?,
-        },
+        started_at: life.started_at,
+        finished_at: life.finished_at,
+        schedule: schedule_from_row(row)?,
         join_token: row.try_get("join_token")?,
-        cancelled_at,
-        signups_closed_at: row.try_get("signups_closed_at")?,
+        cancelled_at: life.cancelled_at,
+        signups_closed_at: life.signups_closed_at,
     })
 }
 
@@ -254,6 +295,33 @@ pub async fn competition_in(
         .fetch_optional(conn)
         .await?;
     Ok(row.as_ref().map(competition_from_row).transpose()?)
+}
+
+/// The owner's event `id`, not cancelled: what every write starts from (`NotFound`, or
+/// `Conflict("event_cancelled")`).
+pub(crate) async fn open_competition_in(
+    conn: &mut SqliteConnection,
+    owner: &str,
+    id: &str,
+) -> Result<Competition, StoreError> {
+    let ev = competition_in(conn, owner, id)
+        .await?
+        .ok_or(StoreError::NotFound)?;
+    not_cancelled(&ev)?;
+    Ok(ev)
+}
+
+/// [`open_competition_in`] for an event still in `setup` (else `Conflict("event_started")`).
+pub(crate) async fn setup_competition_in(
+    conn: &mut SqliteConnection,
+    owner: &str,
+    id: &str,
+) -> Result<Competition, StoreError> {
+    let ev = open_competition_in(conn, owner, id).await?;
+    if ev.status != Status::Setup {
+        return Err(StoreError::Conflict("event_started"));
+    }
+    Ok(ev)
 }
 
 /// The event `id` whoever owns it: for a caller that came in by a token, not as the owner.
@@ -559,6 +627,165 @@ async fn tell_moves(
     signups::queue_moves_in(tx, ev, &before, &after, actor, now).await
 }
 
+/// Apply the name, format and settings of `change` to `ev` (the name is cleaned first; the rest
+/// only in `setup`, else `Conflict("event_started")`), and check the format still fits the kind.
+fn apply_definition(ev: &mut Competition, change: &CompetitionChange) -> Result<(), StoreError> {
+    let name = change
+        .name
+        .as_deref()
+        .map(|n| clean_name(n, "name"))
+        .transpose()?;
+    if change.edits_setup() && ev.status != Status::Setup {
+        return Err(StoreError::Conflict("event_started"));
+    }
+    if let Some(name) = name {
+        ev.name = name;
+    }
+    if let Some(format) = &change.format {
+        ev.format = *format;
+    }
+    check_format(ev.kind, &ev.format)?;
+    if change.settings.is_some() {
+        ev.settings = kinds::normalize_settings(ev.kind, change.settings.as_ref())?;
+    }
+    Ok(())
+}
+
+/// Apply `change` to `ev` and return the schedule it had before.
+fn apply_change(
+    ev: &mut Competition,
+    change: CompetitionChange,
+    now: i64,
+) -> Result<Schedule, StoreError> {
+    apply_definition(ev, &change)?;
+    let before = ev.schedule.clone();
+    if change.schedule.is_some() || change.settings.is_some() {
+        // Settings are checked too: fewer legs may no longer fit the maximum.
+        let input = change.schedule.unwrap_or_default();
+        ev.schedule = normalize_schedule(ev.kind, &ev.settings, &before, &input, now)?;
+    }
+    Ok(before)
+}
+
+/// Turning sign-ups off while some exist is `Conflict("signups_exist")`; turning them on the
+/// first time makes the join token.
+async fn settle_signups_in(
+    tx: &mut Tx<'_>,
+    ev: &mut Competition,
+    before: &Schedule,
+) -> Result<(), StoreError> {
+    if ev.schedule.signups == Signups::Off
+        && before.signups != Signups::Off
+        && has_signups_in(tx, &ev.id).await?
+    {
+        return Err(StoreError::Conflict("signups_exist"));
+    }
+    if ev.schedule.signups != Signups::Off && ev.join_token.is_none() {
+        ev.join_token = Some(new_token());
+    }
+    Ok(())
+}
+
+/// A new start or place is told to the signed-up users.
+async fn notify_if_changed_in(
+    tx: &mut Tx<'_>,
+    ev: &Competition,
+    before: &Schedule,
+    now: i64,
+) -> Result<(), StoreError> {
+    if ev.schedule.starts_at != before.starts_at || ev.schedule.place != before.place {
+        notify_signed_up_in(tx, ev, NoticeKind::EventChanged, now).await?;
+    }
+    Ok(())
+}
+
+/// Write the parts of `ev` an update can change.
+async fn write_competition_in(tx: &mut Tx<'_>, ev: &Competition) -> Result<(), StoreError> {
+    sqlx::query(
+        "UPDATE competitions SET name = ?, format = ?, settings = ?, starts_at = ?, \
+         place = ?, signups = ?, min_teams = ?, max_teams = ?, deadline_at = ?, \
+         join_token = ? WHERE id = ?",
+    )
+    .bind(&ev.name)
+    .bind(encode(&ev.format)?)
+    .bind(encode(&ev.settings)?)
+    .bind(ev.schedule.starts_at)
+    .bind(&ev.schedule.place)
+    .bind(ev.schedule.signups.as_str())
+    .bind(ev.schedule.min_teams)
+    .bind(ev.schedule.max_teams)
+    .bind(ev.schedule.deadline_at)
+    .bind(&ev.join_token)
+    .bind(&ev.id)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// The cleaned custom name of a team change (`Some(None)` clears it).
+fn clean_team_name(change: &TeamChange) -> Result<Option<Option<String>>, StoreError> {
+    change
+        .name
+        .as_ref()
+        .map(|n| n.as_deref().map(|n| clean_name(n, "name")).transpose())
+        .transpose()
+}
+
+/// A re-pair needs `setup`; a rename is refused once the event is finished.
+fn check_team_change(
+    ev: &Competition,
+    change: &TeamChange,
+    renames: bool,
+) -> Result<(), StoreError> {
+    if change.players.is_some() && ev.status != Status::Setup {
+        return Err(StoreError::Conflict("event_started"));
+    }
+    if renames && ev.status == Status::Finished {
+        return Err(StoreError::Conflict("event_finished"));
+    }
+    Ok(())
+}
+
+/// The event's team `team_id`, or `NotFound`.
+async fn existing_team_in(
+    conn: &mut SqliteConnection,
+    event_id: &str,
+    team_id: &str,
+) -> Result<EventTeam, StoreError> {
+    team_in(conn, event_id, team_id)
+        .await?
+        .ok_or(StoreError::NotFound)
+}
+
+/// Write a team's new players (after [`check_pair`]) and/or its new custom name. Returns whether
+/// the change had anything to write.
+async fn write_team_change_in(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    event_id: &str,
+    team_id: &str,
+    change: &TeamChange,
+    name: &Option<Option<String>>,
+) -> Result<bool, StoreError> {
+    if let Some(pair) = &change.players {
+        check_pair(tx, owner, event_id, pair, Some(team_id)).await?;
+        sqlx::query("UPDATE competition_teams SET player1_id = ?, player2_id = ? WHERE id = ?")
+            .bind(&pair[0])
+            .bind(&pair[1])
+            .bind(team_id)
+            .execute(&mut **tx)
+            .await?;
+    }
+    if let Some(name) = name {
+        sqlx::query("UPDATE competition_teams SET name = ? WHERE id = ?")
+            .bind(name)
+            .bind(team_id)
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(change.players.is_some() || name.is_some())
+}
+
 impl Store {
     pub async fn create_competition(
         &self,
@@ -674,67 +901,12 @@ impl Store {
         now: i64,
     ) -> Result<Competition, StoreError> {
         let mut tx = self.begin().await?;
-        let mut ev = competition_in(&mut tx, owner, id)
-            .await?
-            .ok_or(StoreError::NotFound)?;
-        not_cancelled(&ev)?;
-        let name = change
-            .name
-            .as_deref()
-            .map(|n| clean_name(n, "name"))
-            .transpose()?;
-        let edits_setup =
-            change.format.is_some() || change.settings.is_some() || change.schedule.is_some();
-        if edits_setup && ev.status != Status::Setup {
-            return Err(StoreError::Conflict("event_started"));
-        }
-        if let Some(name) = name {
-            ev.name = name;
-        }
-        if let Some(format) = change.format {
-            ev.format = format;
-        }
-        check_format(ev.kind, &ev.format)?;
-        if change.settings.is_some() {
-            ev.settings = kinds::normalize_settings(ev.kind, change.settings.as_ref())?;
-        }
-        let before = ev.schedule.clone();
+        let mut ev = open_competition_in(&mut tx, owner, id).await?;
         let lines_before = layout_before(&mut tx, &ev).await?;
-        if change.schedule.is_some() || change.settings.is_some() {
-            // Settings are checked too: fewer legs may no longer fit the maximum.
-            let input = change.schedule.unwrap_or_default();
-            ev.schedule = normalize_schedule(ev.kind, &ev.settings, &before, &input, now)?;
-        }
-        if ev.schedule.signups == Signups::Off
-            && before.signups != Signups::Off
-            && has_signups_in(&mut tx, id).await?
-        {
-            return Err(StoreError::Conflict("signups_exist"));
-        }
-        if ev.schedule.signups != Signups::Off && ev.join_token.is_none() {
-            ev.join_token = Some(new_token());
-        }
-        sqlx::query(
-            "UPDATE competitions SET name = ?, format = ?, settings = ?, starts_at = ?, \
-             place = ?, signups = ?, min_teams = ?, max_teams = ?, deadline_at = ?, \
-             join_token = ? WHERE id = ?",
-        )
-        .bind(&ev.name)
-        .bind(encode(&ev.format)?)
-        .bind(encode(&ev.settings)?)
-        .bind(ev.schedule.starts_at)
-        .bind(&ev.schedule.place)
-        .bind(ev.schedule.signups.as_str())
-        .bind(ev.schedule.min_teams)
-        .bind(ev.schedule.max_teams)
-        .bind(ev.schedule.deadline_at)
-        .bind(&ev.join_token)
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-        if ev.schedule.starts_at != before.starts_at || ev.schedule.place != before.place {
-            notify_signed_up_in(&mut tx, &ev, NoticeKind::EventChanged, now).await?;
-        }
+        let before = apply_change(&mut ev, change, now)?;
+        settle_signups_in(&mut tx, &mut ev, &before).await?;
+        write_competition_in(&mut tx, &ev).await?;
+        notify_if_changed_in(&mut tx, &ev, &before, now).await?;
         // A new maximum moves teams across the line.
         tell_moves(&mut tx, &ev, lines_before, owner, now).await?;
         tx.commit().await?;
@@ -751,13 +923,7 @@ impl Store {
         now: i64,
     ) -> Result<Competition, StoreError> {
         let mut tx = self.begin().await?;
-        let mut ev = competition_in(&mut tx, owner, id)
-            .await?
-            .ok_or(StoreError::NotFound)?;
-        not_cancelled(&ev)?;
-        if ev.status != Status::Setup {
-            return Err(StoreError::Conflict("event_started"));
-        }
+        let mut ev = setup_competition_in(&mut tx, owner, id).await?;
         cancel_in(&mut tx, &mut ev, now).await?;
         tx.commit().await?;
         Ok(ev)
@@ -804,13 +970,7 @@ impl Store {
     ) -> Result<EventTeam, StoreError> {
         let name = name.as_deref().map(|n| clean_name(n, "name")).transpose()?;
         let mut tx = self.begin().await?;
-        let ev = competition_in(&mut tx, owner, event_id)
-            .await?
-            .ok_or(StoreError::NotFound)?;
-        not_cancelled(&ev)?;
-        if ev.status != Status::Setup {
-            return Err(StoreError::Conflict("event_started"));
-        }
+        let ev = setup_competition_in(&mut tx, owner, event_id).await?;
         let before = layout_before(&mut tx, &ev).await?;
         let team = add_team_in(&mut tx, owner, &ev, players, name).await?;
         tell_moves(&mut tx, &ev, before, owner, now).await?;
@@ -826,45 +986,13 @@ impl Store {
         team_id: &str,
         change: TeamChange,
     ) -> Result<EventTeam, StoreError> {
-        let name = change
-            .name
-            .as_ref()
-            .map(|n| n.as_deref().map(|n| clean_name(n, "name")).transpose())
-            .transpose()?;
+        let name = clean_team_name(&change)?;
         let mut tx = self.begin().await?;
-        let ev = competition_in(&mut tx, owner, event_id)
-            .await?
-            .ok_or(StoreError::NotFound)?;
-        not_cancelled(&ev)?;
-        let mut team = team_in(&mut tx, event_id, team_id)
-            .await?
-            .ok_or(StoreError::NotFound)?;
-        if change.players.is_some() && ev.status != Status::Setup {
-            return Err(StoreError::Conflict("event_started"));
-        }
-        if name.is_some() && ev.status == Status::Finished {
-            return Err(StoreError::Conflict("event_finished"));
-        }
-        if let Some(pair) = &change.players {
-            check_pair(&mut tx, owner, event_id, pair, Some(team_id)).await?;
-            sqlx::query("UPDATE competition_teams SET player1_id = ?, player2_id = ? WHERE id = ?")
-                .bind(&pair[0])
-                .bind(&pair[1])
-                .bind(team_id)
-                .execute(&mut *tx)
-                .await?;
-        }
-        if let Some(name) = &name {
-            sqlx::query("UPDATE competition_teams SET name = ? WHERE id = ?")
-                .bind(name)
-                .bind(team_id)
-                .execute(&mut *tx)
-                .await?;
-        }
-        if change.players.is_some() || name.is_some() {
-            team = team_in(&mut tx, event_id, team_id)
-                .await?
-                .ok_or(StoreError::NotFound)?;
+        let ev = open_competition_in(&mut tx, owner, event_id).await?;
+        let mut team = existing_team_in(&mut tx, event_id, team_id).await?;
+        check_team_change(&ev, &change, name.is_some())?;
+        if write_team_change_in(&mut tx, owner, event_id, team_id, &change, &name).await? {
+            team = existing_team_in(&mut tx, event_id, team_id).await?;
         }
         tx.commit().await?;
         Ok(team)
@@ -878,13 +1006,7 @@ impl Store {
         now: i64,
     ) -> Result<(), StoreError> {
         let mut tx = self.begin().await?;
-        let ev = competition_in(&mut tx, owner, event_id)
-            .await?
-            .ok_or(StoreError::NotFound)?;
-        not_cancelled(&ev)?;
-        if ev.status != Status::Setup {
-            return Err(StoreError::Conflict("event_started"));
-        }
+        let ev = setup_competition_in(&mut tx, owner, event_id).await?;
         let before = layout_before(&mut tx, &ev).await?;
         let done = sqlx::query("DELETE FROM competition_teams WHERE event_id = ? AND id = ?")
             .bind(event_id)

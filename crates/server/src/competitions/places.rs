@@ -7,7 +7,9 @@ use serde::{Deserialize, Serialize};
 use sqlx::{Row, SqliteConnection};
 
 use super::courts::{courts_in, event_matches_in};
-use super::{Competition, EventTeam, Status, competition_in, kinds, not_cancelled, teams_in};
+use super::{
+    Competition, EventTeam, Status, kinds, open_competition_in, setup_competition_in, teams_in,
+};
 use crate::matches::store::{Store, StoreError, Tx, rotate_scorer_token_in};
 
 /// A place, or a tied range of places (`place` to `place_to`, both included).
@@ -27,29 +29,46 @@ pub fn validate_places(team_ids: &[String], places: &[Place]) -> Result<(), Stor
     if places.len() != team_ids.len() {
         return Err(bad());
     }
+    let groups = place_groups(team_ids, places, n).ok_or_else(bad)?;
+    if ranges_tile(&groups, n) {
+        Ok(())
+    } else {
+        Err(bad())
+    }
+}
+
+/// How many teams share each `(place, place_to)`, or `None` when a team is unknown or repeated
+/// or a range does not fit `1 <= place <= place_to <= n`.
+fn place_groups(
+    team_ids: &[String],
+    places: &[Place],
+    n: u32,
+) -> Option<BTreeMap<(u32, u32), u32>> {
     let known: HashSet<&str> = team_ids.iter().map(String::as_str).collect();
     let mut seen = HashSet::new();
     let mut groups: BTreeMap<(u32, u32), u32> = BTreeMap::new();
     for p in places {
         if !known.contains(p.team_id.as_str()) || !seen.insert(p.team_id.as_str()) {
-            return Err(bad());
+            return None;
         }
         if p.place < 1 || p.place > p.place_to || p.place_to > n {
-            return Err(bad());
+            return None;
         }
         *groups.entry((p.place, p.place_to)).or_insert(0) += 1;
     }
+    Some(groups)
+}
+
+/// Each range holds as many teams as it spans, and the ranges in order tile `1..=n`.
+fn ranges_tile(groups: &BTreeMap<(u32, u32), u32>, n: u32) -> bool {
     let mut next = 1u32;
-    for ((from, to), count) in groups {
+    for (&(from, to), &count) in groups {
         if from != next || count != to - from + 1 {
-            return Err(bad());
+            return false;
         }
         next = to + 1;
     }
-    if next != n + 1 {
-        return Err(bad());
-    }
-    Ok(())
+    next == n + 1
 }
 
 /// Replace the event's placings: two rows per team (both players share the team's place), with
@@ -114,6 +133,50 @@ pub async fn places(conn: &mut SqliteConnection, event_id: &str) -> Result<Vec<P
         .map_err(StoreError::from)
 }
 
+/// The event can start: at least 2 teams, 1 court and the kind's own check.
+async fn check_startable_in(tx: &mut Tx<'_>, ev: &Competition) -> Result<(), StoreError> {
+    let teams = teams_in(tx, &ev.id).await?;
+    if teams.len() < 2 {
+        return Err(StoreError::Conflict("too_few_teams"));
+    }
+    if courts_in(tx, &ev.id).await?.is_empty() {
+        return Err(StoreError::Conflict("no_courts"));
+    }
+    kinds::check_start(ev.kind, tx, ev, &teams).await
+}
+
+/// The places the event finishes with: the kind's computed ones, else `requested`, checked
+/// against the teams.
+async fn resolve_places_in(
+    tx: &mut Tx<'_>,
+    ev: &Competition,
+    teams: &[EventTeam],
+    requested: Option<Vec<Place>>,
+) -> Result<Vec<Place>, StoreError> {
+    let places = match kinds::computed_places(ev.kind, tx, ev).await? {
+        Some(computed) => computed,
+        None => requested.ok_or(StoreError::InvalidField("places"))?,
+    };
+    let team_ids: Vec<String> = teams.iter().map(|t| t.id.clone()).collect();
+    validate_places(&team_ids, &places)?;
+    Ok(places)
+}
+
+/// Rotate the scorer token of every event match and free every court. Returns the ids of the
+/// matches rotated.
+async fn close_event_matches_in(tx: &mut Tx<'_>, id: &str) -> Result<Vec<String>, StoreError> {
+    let mut rotated = Vec::new();
+    for m in event_matches_in(tx, id).await? {
+        rotate_scorer_token_in(tx, &m.match_id).await?;
+        rotated.push(m.match_id);
+    }
+    sqlx::query("UPDATE courts SET current_match_id = NULL WHERE event_id = ?")
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(rotated)
+}
+
 impl Store {
     /// Move an event from `setup` to `running`: at least 2 teams (`Conflict("too_few_teams")`)
     /// and 1 court (`Conflict("no_courts")`), then the kind's own check and `on_start`.
@@ -124,21 +187,8 @@ impl Store {
         now: i64,
     ) -> Result<Competition, StoreError> {
         let mut tx = self.begin().await?;
-        let mut ev = competition_in(&mut tx, owner, id)
-            .await?
-            .ok_or(StoreError::NotFound)?;
-        not_cancelled(&ev)?;
-        if ev.status != Status::Setup {
-            return Err(StoreError::Conflict("event_started"));
-        }
-        let teams = teams_in(&mut tx, id).await?;
-        if teams.len() < 2 {
-            return Err(StoreError::Conflict("too_few_teams"));
-        }
-        if courts_in(&mut tx, id).await?.is_empty() {
-            return Err(StoreError::Conflict("no_courts"));
-        }
-        kinds::check_start(ev.kind, &mut tx, &ev, &teams).await?;
+        let mut ev = setup_competition_in(&mut tx, owner, id).await?;
+        check_startable_in(&mut tx, &ev).await?;
         sqlx::query("UPDATE competitions SET status = 'running', started_at = ? WHERE id = ?")
             .bind(now)
             .bind(id)
@@ -163,30 +213,14 @@ impl Store {
         now: i64,
     ) -> Result<(Competition, Vec<String>), StoreError> {
         let mut tx = self.begin().await?;
-        let mut ev = competition_in(&mut tx, owner, id)
-            .await?
-            .ok_or(StoreError::NotFound)?;
-        not_cancelled(&ev)?;
+        let mut ev = open_competition_in(&mut tx, owner, id).await?;
         if ev.status != Status::Running {
             return Err(StoreError::Conflict("event_not_running"));
         }
         let teams = teams_in(&mut tx, id).await?;
-        let places = match kinds::computed_places(ev.kind, &mut tx, &ev).await? {
-            Some(computed) => computed,
-            None => places.ok_or(StoreError::InvalidField("places"))?,
-        };
-        let team_ids: Vec<String> = teams.iter().map(|t| t.id.clone()).collect();
-        validate_places(&team_ids, &places)?;
+        let places = resolve_places_in(&mut tx, &ev, &teams, places).await?;
         write_placings_in(&mut tx, &ev, &teams, &places, now).await?;
-        let mut rotated = Vec::new();
-        for m in event_matches_in(&mut tx, id).await? {
-            rotate_scorer_token_in(&mut tx, &m.match_id).await?;
-            rotated.push(m.match_id);
-        }
-        sqlx::query("UPDATE courts SET current_match_id = NULL WHERE event_id = ?")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        let rotated = close_event_matches_in(&mut tx, id).await?;
         sqlx::query("UPDATE competitions SET status = 'finished', finished_at = ? WHERE id = ?")
             .bind(now)
             .bind(id)
