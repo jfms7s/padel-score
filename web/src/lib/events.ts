@@ -26,6 +26,7 @@ import type {
 	NewTeam,
 	Place,
 	Score,
+	SetRules,
 	SetScore,
 	Team,
 	TeamChange,
@@ -204,39 +205,55 @@ export function parseTypedScore(text: string, format: Format): ParsedScore {
 	const raw = scan(text);
 	if (raw === null) return { error: 'syntax' };
 	if (raw.length === 0) return { error: 'empty' };
+	return 'timed' in format ? parseTimed(raw, format.timed) : parseSets(raw, format.sets);
+}
 
-	if ('timed' in format) {
-		const only = raw[0]!;
-		if (raw.length > 1 || only.loser !== null) return { error: 'syntax' };
-		const score: TypedScore = { timed: { a: only.a, b: only.b, overtime_winner: null } };
-		if (only.a === only.b && !format.timed.draws_allowed) return { error: 'needs_overtime_winner', score };
-		return { ok: score };
-	}
+/** A timed match's one `a-b`; level with draws off asks for the overtime game's winner. */
+function parseTimed(raw: RawSet[], rules: Extract<Format, { timed: unknown }>['timed']): ParsedScore {
+	const only = raw[0]!;
+	if (raw.length > 1 || only.loser !== null) return { error: 'syntax' };
+	const score: TypedScore = { timed: { a: only.a, b: only.b, overtime_winner: null } };
+	if (only.a === only.b && !rules.draws_allowed) return { error: 'needs_overtime_winner', score };
+	return { ok: score };
+}
 
-	const rules = format.sets;
+/** The sets of a sets-format score; a 7-6 set without its tie-break points is reported last. */
+function parseSets(raw: RawSet[], rules: SetRules): ParsedScore {
 	const superDecider = rules.sets === 'best_of_3' && rules.deciding === 'super_tie_break';
 	const won = [0, 0];
 	const sets: SetScore[] = [];
 	let needsTiebreak = false;
-	for (const { a, b, loser } of raw) {
-		let set: SetScore;
-		if (superDecider && won[0] === 1 && won[1] === 1) {
-			if (loser !== null) return { error: 'syntax' };
-			set = { a: a > b ? 1 : 0, b: b > a ? 1 : 0, tiebreak: [a, b] };
-		} else {
-			if (a > MAX_SET_GAMES || b > MAX_SET_GAMES) return { error: 'syntax' };
-			const tiebreakSet = Math.max(a, b) === 7 && Math.min(a, b) === 6;
-			if (loser !== null && !tiebreakSet) return { error: 'syntax' };
-			if (tiebreakSet && loser === null) needsTiebreak = true;
-			const winner = loser === null ? 0 : Math.max(7, loser + 2);
-			const tiebreak: [number, number] | null = loser === null ? null : a > b ? [winner, loser] : [loser, winner];
-			set = { a, b, tiebreak };
-		}
+	for (const typed of raw) {
+		const deciding = superDecider && won[0] === 1 && won[1] === 1;
+		const set = deciding ? superTieBreakSet(typed) : playedSet(typed);
+		if (set === null) return { error: 'syntax' };
+		if (!deciding && isMissingTiebreak(typed)) needsTiebreak = true;
 		if (set.a > set.b) won[0]!++;
 		else if (set.b > set.a) won[1]!++;
 		sets.push(set);
 	}
 	return needsTiebreak ? { error: 'needs_tiebreak' } : { ok: { sets } };
+}
+
+const isTiebreakSet = ({ a, b }: RawSet) => Math.max(a, b) === 7 && Math.min(a, b) === 6;
+
+/** A 7-6 set typed without the loser's tie-break points. */
+const isMissingTiebreak = (typed: RawSet) => isTiebreakSet(typed) && typed.loser === null;
+
+/** The deciding super tie-break: its points are the tie-break, and the higher side takes the set. */
+function superTieBreakSet({ a, b, loser }: RawSet): SetScore | null {
+	if (loser !== null) return null;
+	return { a: a > b ? 1 : 0, b: b > a ? 1 : 0, tiebreak: [a, b] };
+}
+
+/** An ordinary set; null when it is a typo (too many games, or tie-break points on a set without one). */
+function playedSet(typed: RawSet): SetScore | null {
+	const { a, b, loser } = typed;
+	if (a > MAX_SET_GAMES || b > MAX_SET_GAMES) return null;
+	if (loser === null) return { a, b, tiebreak: null };
+	if (!isTiebreakSet(typed)) return null;
+	const winner = Math.max(7, loser + 2);
+	return { a, b, tiebreak: a > b ? [winner, loser] : [loser, winner] };
 }
 
 /** A level timed score with its overtime game's winner; a sets score is left as it is. */
