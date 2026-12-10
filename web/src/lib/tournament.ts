@@ -134,6 +134,24 @@ function ordinal(n: number): string {
 const same = (a: BracketPos, b: BracketPos) => a.place_from === b.place_from && a.size === b.size && a.idx === b.idx;
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
+type SlotFrom = NonNullable<BracketNode['from'][number]>;
+
+const teamName = (teams: readonly EventTeam[], id: string) => {
+	const found = teams.find((x) => x.id === id);
+	return found ? teamText(found) : strings.events.unknownTeam;
+};
+
+/** An empty slot fed by the match `from`: "A or B" once that match has both teams, else its winner or loser. */
+function sourceText(d: TournamentData, from: SlotFrom, teams: readonly EventTeam[]): string {
+	const pos = 'winner_of' in from ? from.winner_of : from.loser_of;
+	const source = d.nodes.find((n) => same(n, pos));
+	if (!source) return t.toBeDrawn;
+	const [a, b] = source.teams;
+	if (a !== null && b !== null) return t.eitherOr(teamName(teams, a), teamName(teams, b));
+	const label = lowerFirst(source.label);
+	return 'winner_of' in from ? t.winnerOf(label) : t.loserOf(label);
+}
+
 /**
  * What a slot of a bracket match shows: its team; else, when the match it comes from has both
  * teams, "A or B"; else "Winner of semi-final 1" or "Loser of quarter-final 3".
@@ -144,21 +162,11 @@ export function slotText(
 	side: 0 | 1,
 	teams: readonly EventTeam[]
 ): { text: string; known: boolean } {
-	const name = (id: string) => {
-		const found = teams.find((x) => x.id === id);
-		return found ? teamText(found) : strings.events.unknownTeam;
-	};
 	const id = node.teams[side];
-	if (id !== null) return { text: name(id), known: true };
+	if (id !== null) return { text: teamName(teams, id), known: true };
 	const from = node.from[side];
 	if (from === null) return { text: t.toBeDrawn, known: false };
-	const pos = 'winner_of' in from ? from.winner_of : from.loser_of;
-	const source = d.nodes.find((n) => same(n, pos));
-	if (!source) return { text: t.toBeDrawn, known: false };
-	const [a, b] = source.teams;
-	if (a !== null && b !== null) return { text: t.eitherOr(name(a), name(b)), known: false };
-	const label = lowerFirst(source.label);
-	return { text: 'winner_of' in from ? t.winnerOf(label) : t.loserOf(label), known: false };
+	return { text: sourceText(d, from, teams), known: false };
 }
 
 type MatchWhere = Pick<EventMatch, 'id' | 'court_id' | 'state'>;
@@ -180,6 +188,16 @@ function finalHeldBack(d: TournamentData, matches: readonly MatchWhere[]): boole
 	});
 }
 
+/** A match with no court yet: it waits for the next free one, or for the other matches when it is the final held back. */
+function waitingText(
+	node: Pick<BracketNode, 'place_from' | 'size'>,
+	matches: readonly MatchWhere[],
+	d: TournamentData | undefined
+): string {
+	const held = d !== undefined && isFinal(node) && finalHeldBack(d, matches);
+	return held ? t.afterOtherMatches : t.nextFreeCourt;
+}
+
 /**
  * The strip under a bracket match: where it is playing or will play, null when finished or not
  * made. Pass the bracket `d` so the final reads "After the other matches" while it is held back.
@@ -194,10 +212,7 @@ export function whereText(
 	const match = matches.find((m) => m.id === node.match_id);
 	if (!match || match.state === 'finished') return null;
 	const court = match.court_id === null ? undefined : courts.find((c) => c.id === match.court_id);
-	if (!court) {
-		const held = d !== undefined && isFinal(node) && finalHeldBack(d, matches);
-		return { text: held ? t.afterOtherMatches : t.nextFreeCourt, live: false };
-	}
+	if (!court) return { text: waitingText(node, matches, d), live: false };
 	if (court.current === match.id && match.state === 'live') return { text: t.liveOn(court.name), live: true };
 	return { text: t.nextOn(court.name), live: false };
 }
