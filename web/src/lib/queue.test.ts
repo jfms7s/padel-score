@@ -838,3 +838,130 @@ describe('local views', () => {
 		expect(localView(seen, state({ queued: [{ kind: 'point', team: 'a' }] }), boom)).toBe(seen);
 	});
 });
+
+describe('characterisation: send outcomes and undo paths', () => {
+	const rejected = async (): Promise<CommandOutcome> => ({ status: 'rejected', kind: 'match_over', index: 0 });
+
+	it('a stopped queue ignores the answer to a live send, applied or failed', async () => {
+		let release!: (o: CommandOutcome) => void;
+		const h = harness([() => new Promise<CommandOutcome>((r) => (release = r))], { view: seen });
+		h.queue.point('a');
+		await tick();
+		h.queue.stop();
+		release({ status: 'applied', view: grow(seen, ['a']) });
+		await tick();
+		expect(h.views).toEqual([]);
+		expect(h.queue.state().pending).toHaveLength(1);
+
+		let fail!: (e: unknown) => void;
+		const g = harness([() => new Promise<CommandOutcome>((_, r) => (fail = r))], { view: seen });
+		g.queue.point('a');
+		await tick();
+		g.queue.stop();
+		fail(new ApiError(0, 'network', 'down', true));
+		await tick();
+		expect(g.queue.state()).toMatchObject({ offline: false });
+		expect(g.queue.state().pending).toHaveLength(1);
+		expect(g.dropped).toEqual([]);
+	});
+
+	it('a live send that throws something that is not an Error is dropped with its text', async () => {
+		const h = harness(
+			[
+				async () => {
+					throw 'boom';
+				}
+			],
+			{ view: seen }
+		);
+		h.queue.point('a');
+		await tick();
+		expect(h.dropped).toEqual([{ intent: { kind: 'point', team: 'a' }, reason: { kind: 'failed', message: 'boom' } }]);
+	});
+
+	it('a stopped queue ignores the answer to a batch, applied or failed', async () => {
+		let release!: (o: CommandOutcome) => void;
+		const h = offlineWith(['a'], [() => new Promise<CommandOutcome>((r) => (release = r))]);
+		h.queue.reconnect();
+		await tick();
+		h.queue.stop();
+		release({ status: 'applied', view: grow(seen, ['a']) });
+		await tick();
+		expect(h.views).toEqual([]);
+		expect(h.queue.state()).toMatchObject({ queued: [{ kind: 'point' }], sending: 1, problem: null });
+
+		let fail!: (e: unknown) => void;
+		const g = offlineWith(['a'], [() => new Promise<CommandOutcome>((_, r) => (fail = r))]);
+		g.queue.reconnect();
+		await tick();
+		g.queue.stop();
+		fail(new Error('late'));
+		await tick();
+		expect(g.queue.state().problem).toBeNull();
+	});
+
+	it('a batch that throws something that is not an Error keeps the taps with its text', async () => {
+		const h = offlineWith(
+			['a'],
+			[
+				async () => {
+					throw 'boom';
+				}
+			]
+		);
+		await h.queue.flush();
+		expect(h.queue.state()).toMatchObject({ problem: { kind: 'failed', message: 'boom' } });
+	});
+
+	it('a rejected live tap cancels the undo queued behind it offline', async () => {
+		const h = harness([offline, rejected], { view: seen });
+		h.queue.point('a');
+		await tick();
+		h.queue.undo();
+		expect(h.queue.state().queued).toEqual([{ kind: 'undo' }]);
+		h.queue.reconnect();
+		await tick();
+		expect(h.dropped).toEqual([
+			{ intent: { kind: 'point', team: 'a' }, reason: { kind: 'rejected', error: 'match_over' } },
+			{ intent: { kind: 'undo' }, reason: { kind: 'cancelled' } }
+		]);
+		expect(h.queue.state()).toMatchObject({ pending: [], queued: [] });
+	});
+
+	it('undo does nothing once stopped', () => {
+		const h = harness([], { view: seen });
+		h.queue.stop();
+		h.queue.undo();
+		expect(h.queue.state().pending).toEqual([]);
+		expect(h.dropped).toEqual([]);
+	});
+
+	it('an offline undo with no view anywhere is refused', () => {
+		const h = harness([], { view: null });
+		h.queue.connection('offline');
+		h.queue.undo();
+		expect(h.dropped).toEqual([{ intent: { kind: 'undo' }, reason: { kind: 'nothing' } }]);
+	});
+
+	it('offline with no view, undo takes back a tap that was never sent', async () => {
+		const h = harness([hang], { view: null });
+		h.queue.connection('offline');
+		h.queue.point('a');
+		h.queue.point('b');
+		await tick();
+		expect(h.queue.state().pending.map((p) => p.sent)).toEqual([true, false]);
+		h.queue.undo();
+		expect(h.queue.state().pending.map((p) => p.intent)).toEqual([{ kind: 'point', team: 'a' }]);
+		expect(h.dropped).toEqual([]);
+	});
+
+	it('offline with no view, undo waits behind the tap in flight', async () => {
+		const h = harness([hang], { view: null });
+		h.queue.connection('offline');
+		h.queue.point('a');
+		await tick();
+		h.queue.undo();
+		expect(h.queue.state().pending.map((p) => p.intent)).toEqual([{ kind: 'point', team: 'a' }, { kind: 'undo' }]);
+		expect(h.queue.state().queued).toEqual([]);
+	});
+});
