@@ -148,6 +148,10 @@ mod tests {
         }
     }
 
+    fn courts_of(slot: &SlotPlan) -> Vec<usize> {
+        slot.matches.iter().map(|(_, c)| *c).collect()
+    }
+
     #[test]
     fn eight_teams_two_courts_is_fourteen_slots() {
         let slots = plan_slots(&round_robin(8, 1), 2);
@@ -156,8 +160,7 @@ mod tests {
             assert_eq!(s.slot as usize, i + 1);
             assert_eq!(s.round as usize, i / 2 + 1);
             assert_eq!(s.wave as usize, i % 2 + 1);
-            let courts: Vec<usize> = s.matches.iter().map(|(_, c)| *c).collect();
-            assert_eq!(courts, vec![0, 1]);
+            assert_eq!(courts_of(s), vec![0, 1]);
         }
     }
 
@@ -167,8 +170,7 @@ mod tests {
         assert_eq!(slots.len(), 3);
         for s in &slots {
             assert_eq!(s.wave, 1);
-            let courts: Vec<usize> = s.matches.iter().map(|(_, c)| *c).collect();
-            assert_eq!(courts, vec![0, 1]);
+            assert_eq!(courts_of(s), vec![0, 1]);
         }
     }
 

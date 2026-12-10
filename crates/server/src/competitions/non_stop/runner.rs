@@ -71,6 +71,50 @@ async fn clear_match_in(
     Ok(Some(view))
 }
 
+/// Whether `sql` (a `SELECT 1` over `event_id`, `slot` and `now_ms`, in that order) finds the
+/// slot, read under the write lock.
+async fn slot_still_due(
+    tx: &mut Tx<'_>,
+    sql: &'static str,
+    event_id: &str,
+    slot: u32,
+    now_ms: i64,
+) -> Result<bool, StoreError> {
+    let due: Option<i64> = sqlx::query_scalar(sql)
+        .bind(event_id)
+        .bind(slot)
+        .bind(now_ms)
+        .fetch_optional(&mut **tx)
+        .await?;
+    Ok(due.is_some())
+}
+
+/// Clear every match of the slot that has no result yet (see [`clear_match_in`]); the views of
+/// the ones that could be cleared.
+async fn clear_slot_in(
+    tx: &mut Tx<'_>,
+    event_id: &str,
+    slot: u32,
+    now_secs: i64,
+) -> Result<Vec<MatchView>, StoreError> {
+    let matches: Vec<String> = sqlx::query_scalar(
+        "SELECT n.match_id FROM non_stop_matches n WHERE n.event_id = ? AND n.slot = ? \
+         AND NOT EXISTS (SELECT 1 FROM match_results r WHERE r.match_id = n.match_id) \
+         ORDER BY n.match_id",
+    )
+    .bind(event_id)
+    .bind(slot)
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut views = Vec::new();
+    for match_id in &matches {
+        if let Some(view) = clear_match_in(tx, match_id, now_secs).await? {
+            views.push(view);
+        }
+    }
+    Ok(views)
+}
+
 /// The go of one slot, in one transaction: clear every match of it without a result, then
 /// [`went_in`]. Returns the fresh views and the event's owner, or `None` (nothing written) when
 /// the slot is no longer due to go as of `now_ms` (a Pause or a finish committed since the slot
@@ -83,37 +127,23 @@ pub async fn go_slot(
     now_secs: i64,
 ) -> Result<Option<(Vec<MatchView>, Option<String>)>, StoreError> {
     let mut tx = store.begin().await?;
-    let due: Option<i64> = sqlx::query_scalar(
+    let due = slot_still_due(
+        &mut tx,
         "SELECT 1 FROM non_stop_slots s JOIN competitions c ON c.id = s.event_id \
          WHERE s.event_id = ? AND s.slot = ? AND c.status = 'running' \
          AND s.started_at_ms IS NULL \
          AND ((s.state = 'running' AND s.starts_at_ms <= ?) OR s.state = 'done')",
+        event_id,
+        slot,
+        now_ms,
     )
-    .bind(event_id)
-    .bind(slot)
-    .bind(now_ms)
-    .fetch_optional(&mut *tx)
     .await?;
-    if due.is_none() {
+    if !due {
         // Dropping `tx` rolls it back.
         return Ok(None);
     }
     let owner = owner_of_event_in(&mut tx, event_id).await?;
-    let matches: Vec<String> = sqlx::query_scalar(
-        "SELECT n.match_id FROM non_stop_matches n WHERE n.event_id = ? AND n.slot = ? \
-         AND NOT EXISTS (SELECT 1 FROM match_results r WHERE r.match_id = n.match_id) \
-         ORDER BY n.match_id",
-    )
-    .bind(event_id)
-    .bind(slot)
-    .fetch_all(&mut *tx)
-    .await?;
-    let mut views = Vec::new();
-    for match_id in &matches {
-        if let Some(view) = clear_match_in(&mut tx, match_id, now_secs).await? {
-            views.push(view);
-        }
-    }
+    let views = clear_slot_in(&mut tx, event_id, slot, now_secs).await?;
     went_in(&mut tx, event_id, slot, now_ms).await?;
     tx.commit().await?;
     Ok(Some((views, owner)))
@@ -190,17 +220,17 @@ pub async fn end_slot(
     now_ms: i64,
 ) -> Result<bool, StoreError> {
     let mut tx = store.begin().await?;
-    let due: Option<i64> = sqlx::query_scalar(
+    let due = slot_still_due(
+        &mut tx,
         "SELECT 1 FROM non_stop_slots s JOIN competitions c ON c.id = s.event_id \
          WHERE s.event_id = ? AND s.slot = ? AND c.status = 'running' \
          AND s.state = 'running' AND s.ends_at_ms <= ?",
+        event_id,
+        slot,
+        now_ms,
     )
-    .bind(event_id)
-    .bind(slot)
-    .bind(now_ms)
-    .fetch_optional(&mut *tx)
     .await?;
-    if due.is_none() {
+    if !due {
         // Dropping `tx` rolls it back.
         return Ok(false);
     }
@@ -258,6 +288,81 @@ async fn clear_for_good(store: &Store, match_id: &str) -> Result<(), StoreError>
     clear_time_up_in(&mut conn, match_id).await
 }
 
+/// What the runner does next with a flagged match, once its time-up has been asked for.
+enum TimeUpStep {
+    /// Applied: publish the view, then settle.
+    Applied(Box<MatchView>),
+    /// Already answered at this log head: settle (the flag stays if the log still lacks it).
+    Settle,
+    /// Refused for good: clear the flag.
+    ClearForGood,
+    /// Not applied; the flag stays for the next pass.
+    Retry,
+}
+
+/// Log the outcome of a time-up request and say what to do about it.
+fn time_up_step(match_id: &str, outcome: CommandOutcome) -> TimeUpStep {
+    match outcome {
+        CommandOutcome::Applied(view) => TimeUpStep::Applied(Box::new(view)),
+        CommandOutcome::Replayed { status, .. } => {
+            tracing::info!(match_id, status, "time-up already sent at this log head");
+            TimeUpStep::Settle
+        }
+        CommandOutcome::Rejected { kind, index } => {
+            tracing::warn!(match_id, ?kind, index, "time-up refused by the engine");
+            TimeUpStep::ClearForGood
+        }
+        CommandOutcome::Invalid(message) => {
+            tracing::error!(
+                match_id,
+                outcome = "invalid",
+                message,
+                "time-up request invalid"
+            );
+            TimeUpStep::ClearForGood
+        }
+        CommandOutcome::Conflict(view) => {
+            tracing::warn!(
+                match_id,
+                outcome = "conflict",
+                revision = view.revision,
+                "time-up not applied; retried on the next pass"
+            );
+            TimeUpStep::Retry
+        }
+        CommandOutcome::Locked(view) => {
+            tracing::warn!(
+                match_id,
+                outcome = "locked",
+                revision = view.revision,
+                "time-up not applied; retried on the next pass"
+            );
+            TimeUpStep::Retry
+        }
+    }
+}
+
+/// Tell the match's streams about its applied time-up, and its event's and owner's too when
+/// it belongs to a non-stop event.
+async fn publish_time_up(
+    state: &AppState,
+    m: &StoredMatch,
+    view: MatchView,
+) -> Result<(), StoreError> {
+    state.hub.apply(Changes::new().view(view));
+    let event_id: Option<String> =
+        sqlx::query_scalar("SELECT event_id FROM non_stop_matches WHERE match_id = ?")
+            .bind(&m.id)
+            .fetch_optional(state.store.pool())
+            .await?;
+    if let Some(event_id) = event_id {
+        state
+            .hub
+            .apply(event_changed(&event_id, m.owner_user_id.as_deref()));
+    }
+    Ok(())
+}
+
 /// Call time on one flagged match. Returns whether a `TimeUp` was applied; an error leaves the
 /// flag set for the next pass.
 async fn time_up_match(
@@ -275,62 +380,22 @@ async fn time_up_match(
     };
     let client_id = format!("time_up:{match_id}:{head_seq}");
     let outcome = call_time_up(&state.store, &m, &client_id, now_secs).await?;
-    match &outcome {
-        CommandOutcome::Applied(_) => {}
-        CommandOutcome::Replayed { status, .. } => {
-            tracing::info!(match_id, status, "time-up already sent at this log head");
+    match time_up_step(match_id, outcome) {
+        TimeUpStep::Applied(view) => {
+            publish_time_up(state, &m, *view).await?;
             settle(&state.store, match_id).await?;
-            return Ok(false);
+            Ok(true)
         }
-        CommandOutcome::Rejected { kind, index } => {
-            tracing::warn!(match_id, ?kind, index, "time-up refused by the engine");
+        TimeUpStep::Settle => {
+            settle(&state.store, match_id).await?;
+            Ok(false)
+        }
+        TimeUpStep::ClearForGood => {
             clear_for_good(&state.store, match_id).await?;
-            return Ok(false);
+            Ok(false)
         }
-        CommandOutcome::Invalid(message) => {
-            tracing::error!(
-                match_id,
-                outcome = "invalid",
-                message,
-                "time-up request invalid"
-            );
-            clear_for_good(&state.store, match_id).await?;
-            return Ok(false);
-        }
-        CommandOutcome::Conflict(view) => {
-            tracing::warn!(
-                match_id,
-                outcome = "conflict",
-                revision = view.revision,
-                "time-up not applied; retried on the next pass"
-            );
-            return Ok(false);
-        }
-        CommandOutcome::Locked(view) => {
-            tracing::warn!(
-                match_id,
-                outcome = "locked",
-                revision = view.revision,
-                "time-up not applied; retried on the next pass"
-            );
-            return Ok(false);
-        }
+        TimeUpStep::Retry => Ok(false),
     }
-    if let CommandOutcome::Applied(view) = outcome {
-        state.hub.apply(Changes::new().view(view));
-        let event_id: Option<String> =
-            sqlx::query_scalar("SELECT event_id FROM non_stop_matches WHERE match_id = ?")
-                .bind(match_id)
-                .fetch_optional(state.store.pool())
-                .await?;
-        if let Some(event_id) = event_id {
-            state
-                .hub
-                .apply(event_changed(&event_id, m.owner_user_id.as_deref()));
-        }
-    }
-    settle(&state.store, match_id).await?;
-    Ok(true)
 }
 
 /// Step 2b: every flagged match of a slot that has gone gets its time-up, unless it is
@@ -421,5 +486,81 @@ pub async fn run_clock(state: AppState) {
             () = state.clock_wake.notified() => {}
             () = sleep => {}
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use crate::matches::store::Teams;
+    use padel_scoring::{DeuceRule, ErrorKind, Format, Player, Start, Team, replay};
+
+    fn view(revision: i64) -> MatchView {
+        let format = Format::Timed {
+            deuce: DeuceRule::GoldenPoint,
+            draws_allowed: false,
+        };
+        let start = Start {
+            first_server: Player {
+                team: Team::A,
+                index: 0,
+            },
+            other_first_server: 0,
+        };
+        MatchView {
+            id: "m1".into(),
+            format,
+            start,
+            teams: Teams {
+                a: ["A1".into(), "A2".into()],
+                b: ["B1".into(), "B2".into()],
+            },
+            revision,
+            head_seq: 0,
+            events: Vec::new(),
+            score: replay(&format, &start, &[]).unwrap(),
+            locked: false,
+        }
+    }
+
+    #[test]
+    fn an_applied_time_up_is_published() {
+        let step = time_up_step("m1", CommandOutcome::Applied(view(4)));
+        assert!(matches!(step, TimeUpStep::Applied(v) if v.revision == 4));
+    }
+
+    #[test]
+    fn a_saved_answer_only_settles() {
+        let outcome = CommandOutcome::Replayed {
+            status: 200,
+            body: String::new(),
+        };
+        assert!(matches!(time_up_step("m1", outcome), TimeUpStep::Settle));
+    }
+
+    #[test]
+    fn a_refusal_clears_the_flag_for_good() {
+        let rejected = CommandOutcome::Rejected {
+            kind: ErrorKind::MatchOver,
+            index: 0,
+        };
+        assert!(matches!(
+            time_up_step("m1", rejected),
+            TimeUpStep::ClearForGood
+        ));
+        let invalid = CommandOutcome::Invalid("no commands");
+        assert!(matches!(
+            time_up_step("m1", invalid),
+            TimeUpStep::ClearForGood
+        ));
+    }
+
+    #[test]
+    fn a_conflict_or_a_lock_is_retried_on_the_next_pass() {
+        let conflict = CommandOutcome::Conflict(view(1));
+        assert!(matches!(time_up_step("m1", conflict), TimeUpStep::Retry));
+        let locked = CommandOutcome::Locked(view(1));
+        assert!(matches!(time_up_step("m1", locked), TimeUpStep::Retry));
     }
 }

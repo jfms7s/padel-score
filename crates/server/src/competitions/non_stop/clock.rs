@@ -108,11 +108,21 @@ fn u32_of(row: &SqliteRow, col: &str) -> Result<u32, sqlx::Error> {
     u32::try_from(v).map_err(|e| sqlx::Error::Decode(Box::new(e)))
 }
 
+/// `(slot, round, wave)`: where the slot sits in the schedule.
+fn position_of(row: &SqliteRow) -> Result<(u32, u32, u32), sqlx::Error> {
+    Ok((
+        u32_of(row, "slot")?,
+        u32_of(row, "round")?,
+        u32_of(row, "wave")?,
+    ))
+}
+
 fn slot_from_row(row: &SqliteRow) -> Result<SlotRow, sqlx::Error> {
+    let (slot, round, wave) = position_of(row)?;
     Ok(SlotRow {
-        slot: u32_of(row, "slot")?,
-        round: u32_of(row, "round")?,
-        wave: u32_of(row, "wave")?,
+        slot,
+        round,
+        wave,
         state: SlotState::parse(row.try_get::<&str, _>("state")?)?,
         duration_ms: row.try_get("duration_ms")?,
         remaining_ms: row.try_get("remaining_ms")?,
@@ -232,6 +242,86 @@ async fn advance_finished_courts_in(
     Ok(())
 }
 
+/// The rules a clock tap needs of its event: not cancelled, a non-stop, running.
+fn check_clock_event(ev: &Competition) -> Result<(), StoreError> {
+    not_cancelled(ev)?;
+    if ev.kind != Kind::NonStop {
+        return Err(StoreError::Conflict("not_non_stop"));
+    }
+    if ev.status != Status::Running {
+        return Err(StoreError::Conflict("event_not_running"));
+    }
+    Ok(())
+}
+
+/// Start: `slot` must be the next ready one, with the clock idle and every earlier match
+/// finished. It counts in, and the courts whose turn it is move on to its matches.
+async fn start_slot_in(
+    tx: &mut Tx<'_>,
+    ev: &Competition,
+    slots: &[SlotRow],
+    slot: u32,
+    now_ms: i64,
+) -> Result<(), StoreError> {
+    if slots
+        .iter()
+        .any(|s| matches!(s.state, SlotState::Running | SlotState::Paused))
+    {
+        return Err(StoreError::Conflict("clock_busy"));
+    }
+    let next = slots.iter().find(|s| s.state == SlotState::Ready);
+    let Some(target) = next.filter(|s| s.slot == slot) else {
+        return Err(StoreError::Conflict("not_next_slot"));
+    };
+    let unfinished: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM non_stop_matches n WHERE n.event_id = ? \
+         AND n.slot < ? AND NOT EXISTS \
+         (SELECT 1 FROM match_results r WHERE r.match_id = n.match_id))",
+    )
+    .bind(&ev.id)
+    .bind(slot)
+    .fetch_one(&mut **tx)
+    .await?;
+    if unfinished {
+        return Err(StoreError::Conflict("previous_unfinished"));
+    }
+    set_running_in(tx, &ev.id, target, now_ms).await?;
+    advance_finished_courts_in(tx, ev, slot).await
+}
+
+/// Pause: a running slot keeps the time it has left.
+async fn pause_slot_in(
+    tx: &mut Tx<'_>,
+    event_id: &str,
+    target: Option<&SlotRow>,
+    slot: u32,
+    now_ms: i64,
+) -> Result<(), StoreError> {
+    let Some(target) = target.filter(|s| s.state == SlotState::Running) else {
+        return Err(StoreError::Conflict("clock_not_running"));
+    };
+    let (Some(starts), Some(ends)) = (target.starts_at_ms, target.ends_at_ms) else {
+        return Err(StoreError::Corrupt("a running slot has no times".into()));
+    };
+    // Time is over and the runner has not called it yet: nothing left to pause.
+    if ends <= now_ms {
+        return Err(StoreError::Conflict("clock_not_running"));
+    }
+    let left = ends
+        .saturating_sub(now_ms.max(starts))
+        .clamp(0, target.remaining_ms.max(0));
+    sqlx::query(
+        "UPDATE non_stop_slots SET state = 'paused', remaining_ms = ?, \
+         starts_at_ms = NULL, ends_at_ms = NULL WHERE event_id = ? AND slot = ?",
+    )
+    .bind(left)
+    .bind(event_id)
+    .bind(slot)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 impl Store {
     /// The coordinator's clock tap on `slot` (the slot their screen showed, so a stale or
     /// doubled tap is refused). One `BEGIN IMMEDIATE`.
@@ -247,67 +337,12 @@ impl Store {
         let ev = competition_in(&mut tx, owner, event_id)
             .await?
             .ok_or(StoreError::NotFound)?;
-        not_cancelled(&ev)?;
-        if ev.kind != Kind::NonStop {
-            return Err(StoreError::Conflict("not_non_stop"));
-        }
-        if ev.status != Status::Running {
-            return Err(StoreError::Conflict("event_not_running"));
-        }
+        check_clock_event(&ev)?;
         let slots = slots_in(&mut tx, event_id).await?;
         let target = slots.iter().find(|s| s.slot == slot);
-        let state = target.map(|s| s.state);
         match action {
-            ClockAction::Start => {
-                if slots
-                    .iter()
-                    .any(|s| matches!(s.state, SlotState::Running | SlotState::Paused))
-                {
-                    return Err(StoreError::Conflict("clock_busy"));
-                }
-                let next = slots.iter().find(|s| s.state == SlotState::Ready);
-                let Some(target) = next.filter(|s| s.slot == slot) else {
-                    return Err(StoreError::Conflict("not_next_slot"));
-                };
-                let unfinished: bool = sqlx::query_scalar(
-                    "SELECT EXISTS (SELECT 1 FROM non_stop_matches n WHERE n.event_id = ? \
-                     AND n.slot < ? AND NOT EXISTS \
-                     (SELECT 1 FROM match_results r WHERE r.match_id = n.match_id))",
-                )
-                .bind(event_id)
-                .bind(slot)
-                .fetch_one(&mut *tx)
-                .await?;
-                if unfinished {
-                    return Err(StoreError::Conflict("previous_unfinished"));
-                }
-                set_running_in(&mut tx, event_id, target, now_ms).await?;
-                advance_finished_courts_in(&mut tx, &ev, slot).await?;
-            }
-            ClockAction::Pause => {
-                let Some(target) = target.filter(|s| s.state == SlotState::Running) else {
-                    return Err(StoreError::Conflict("clock_not_running"));
-                };
-                let (Some(starts), Some(ends)) = (target.starts_at_ms, target.ends_at_ms) else {
-                    return Err(StoreError::Corrupt("a running slot has no times".into()));
-                };
-                // Time is over and the runner has not called it yet: nothing left to pause.
-                if ends <= now_ms {
-                    return Err(StoreError::Conflict("clock_not_running"));
-                }
-                let left = ends
-                    .saturating_sub(now_ms.max(starts))
-                    .clamp(0, target.remaining_ms.max(0));
-                sqlx::query(
-                    "UPDATE non_stop_slots SET state = 'paused', remaining_ms = ?, \
-                     starts_at_ms = NULL, ends_at_ms = NULL WHERE event_id = ? AND slot = ?",
-                )
-                .bind(left)
-                .bind(event_id)
-                .bind(slot)
-                .execute(&mut *tx)
-                .await?;
-            }
+            ClockAction::Start => start_slot_in(&mut tx, &ev, &slots, slot, now_ms).await?,
+            ClockAction::Pause => pause_slot_in(&mut tx, event_id, target, slot, now_ms).await?,
             ClockAction::Resume => {
                 let Some(target) = target.filter(|s| s.state == SlotState::Paused) else {
                     return Err(StoreError::Conflict("clock_not_paused"));
@@ -315,7 +350,10 @@ impl Store {
                 set_running_in(&mut tx, event_id, target, now_ms).await?;
             }
             ClockAction::End => {
-                if !matches!(state, Some(SlotState::Running | SlotState::Paused)) {
+                if !matches!(
+                    target.map(|s| s.state),
+                    Some(SlotState::Running | SlotState::Paused)
+                ) {
                     return Err(StoreError::Conflict("clock_not_running"));
                 }
                 mark_done_in(&mut tx, event_id, slot, now_ms).await?;
@@ -333,17 +371,16 @@ pub async fn due_go_in(
     conn: &mut SqliteConnection,
     now_ms: i64,
 ) -> Result<Vec<(String, u32)>, StoreError> {
-    let rows: Vec<(String, i64)> = sqlx::query_as(
+    event_slots_at(
+        conn,
         "SELECT s.event_id, s.slot FROM non_stop_slots s \
          JOIN competitions c ON c.id = s.event_id \
          WHERE c.status = 'running' AND s.started_at_ms IS NULL \
          AND ((s.state = 'running' AND s.starts_at_ms <= ?) OR s.state = 'done') \
          ORDER BY s.event_id, s.slot",
+        now_ms,
     )
-    .bind(now_ms)
-    .fetch_all(conn)
-    .await?;
-    event_slots(rows)
+    .await
 }
 
 /// The slot's first go: set once, so a Resume never clears again.
@@ -370,19 +407,24 @@ pub async fn due_slots_in(
     conn: &mut SqliteConnection,
     now_ms: i64,
 ) -> Result<Vec<(String, u32)>, StoreError> {
-    let rows: Vec<(String, i64)> = sqlx::query_as(
+    event_slots_at(
+        conn,
         "SELECT s.event_id, s.slot FROM non_stop_slots s \
          JOIN competitions c ON c.id = s.event_id \
          WHERE s.state = 'running' AND s.ends_at_ms <= ? AND c.status = 'running' \
          ORDER BY s.event_id, s.slot",
+        now_ms,
     )
-    .bind(now_ms)
-    .fetch_all(conn)
-    .await?;
-    event_slots(rows)
+    .await
 }
 
-fn event_slots(rows: Vec<(String, i64)>) -> Result<Vec<(String, u32)>, StoreError> {
+/// The `(event, slot)` pairs `sql` selects as of `now_ms` (its one `?`).
+async fn event_slots_at(
+    conn: &mut SqliteConnection,
+    sql: &'static str,
+    now_ms: i64,
+) -> Result<Vec<(String, u32)>, StoreError> {
+    let rows: Vec<(String, i64)> = sqlx::query_as(sql).bind(now_ms).fetch_all(conn).await?;
     rows.into_iter()
         .map(|(event, slot)| {
             u32::try_from(slot)
