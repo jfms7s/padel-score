@@ -449,7 +449,12 @@ pub async fn due_slots_in(
     conn: &mut SqliteConnection,
     now_ms: i64,
 ) -> Result<Vec<(String, u32)>, StoreError> {
-    event_slots_at(conn, "s.state = 'running' AND s.ends_at_ms <= ?", now_ms).await
+    event_slots_at(
+        conn,
+        due_sql!("s.state = 'running' AND s.ends_at_ms <= ?"),
+        now_ms,
+    )
+    .await
 }
 
 /// The `(event, slot)` pairs `sql` (from [`due_sql!`]) selects as of `now_ms`.
