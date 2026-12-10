@@ -762,6 +762,23 @@ mod tests {
         assert_eq!(l.loser_target(SF2), Target::Slot(THIRD, Side::B));
     }
 
+    /// `layout.source(p, side)` is `None` only in the first round, and otherwise the feeding
+    /// match is played and sends its winner or loser back into `(p, side)`.
+    fn check_source_inverts(layout: &Layout, played: &HashSet<Pos>, p: Pos, side: Side) {
+        let first_round = p.place_from == 1 && p.size == layout.teams;
+        let Some(src) = layout.source(p, side) else {
+            assert!(first_round, "{layout:?} {p:?} {side:?}");
+            return;
+        };
+        assert!(!first_round, "{layout:?} {p:?} {side:?}");
+        let (from, target) = match src {
+            Source::WinnerOf(q) => (q, layout.winner_target(q)),
+            Source::LoserOf(q) => (q, layout.loser_target(q)),
+        };
+        assert!(played.contains(&from), "{from:?} not played");
+        assert_eq!(target, Target::Slot(p, side), "{layout:?} {p:?}");
+    }
+
     #[test]
     fn sources_invert_targets() {
         for layout in all_layouts() {
@@ -769,19 +786,7 @@ mod tests {
             let set: HashSet<Pos> = ps.iter().copied().collect();
             for &p in &ps {
                 for side in [Side::A, Side::B] {
-                    let first_round = p.place_from == 1 && p.size == layout.teams;
-                    match layout.source(p, side) {
-                        None => assert!(first_round, "{layout:?} {p:?} {side:?}"),
-                        Some(src) => {
-                            assert!(!first_round, "{layout:?} {p:?} {side:?}");
-                            let (from, target) = match src {
-                                Source::WinnerOf(q) => (q, layout.winner_target(q)),
-                                Source::LoserOf(q) => (q, layout.loser_target(q)),
-                            };
-                            assert!(set.contains(&from), "{from:?} not played");
-                            assert_eq!(target, Target::Slot(p, side), "{layout:?} {p:?}");
-                        }
-                    }
+                    check_source_inverts(&layout, &set, p, side);
                 }
             }
         }

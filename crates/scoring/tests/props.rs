@@ -126,6 +126,53 @@ fn set_plan() -> impl Strategy<Value = Vec<PlannedSet>> {
     prop::collection::vec(set, 3)
 }
 
+/// A tie-break won by `w` up to `to` points, with `noise` points to the other team first.
+fn tiebreak_points(w: Team, noise: u8, to: usize) -> Vec<Event> {
+    let mut events = vec![Event::Point(w.other()); usize::from(noise)];
+    events.extend(vec![Event::Point(w); to]);
+    events
+}
+
+/// The winners of the games of a set that `w` wins against `loser_games`: alternate games up to
+/// the loser's total, then the winner's remaining games.
+fn game_order(w: Team, loser_games: u8) -> Vec<Team> {
+    let level = loser_games.min(5);
+    let mut order = Vec::new();
+    for _ in 0..level {
+        order.extend([w, w.other()]);
+    }
+    match loser_games {
+        6 => order.extend([w.other(), w]),
+        5 => order.push(w),
+        _ => {}
+    }
+    let winner_left = match loser_games {
+        6 => 0,
+        5 => 1,
+        l => 6 - l,
+    };
+    order.extend(vec![w; usize::from(winner_left)]);
+    order
+}
+
+/// The points of one set played as games, then a tie-break at 6-6.
+fn games_points(set: &PlannedSet) -> Vec<Event> {
+    let w = set.winner;
+    let mut events = Vec::new();
+    for (g, noise) in game_order(w, set.loser_games)
+        .iter()
+        .zip(set.game_noise.iter().cycle())
+    {
+        events.extend(vec![Event::Point(g.other()); usize::from(*noise)]);
+        events.extend(vec![Event::Point(*g); 4]);
+    }
+    if set.loser_games == 6 {
+        // 6-6: a tie-break to 7 with the loser on at most 5.
+        events.extend(tiebreak_points(w, set.tiebreak_noise.min(5), 7));
+    }
+    events
+}
+
 /// The points that play out `plan` under `format`. A deciding set under `SuperTieBreak`
 /// is played as a super tie-break; anything after the match is over is cut off by `valid_prefix`.
 fn play_plan(format: &Format, plan: &[PlannedSet]) -> Vec<Event> {
@@ -139,42 +186,13 @@ fn play_plan(format: &Format, plan: &[PlannedSet]) -> Vec<Event> {
     );
     let mut events = Vec::new();
     let mut won = [0u8; 2];
-    let tiebreak = |events: &mut Vec<Event>, w: Team, noise: u8, to: usize| {
-        events.extend(vec![Event::Point(w.other()); usize::from(noise)]);
-        events.extend(vec![Event::Point(w); to]);
-    };
     for set in plan {
-        let w = set.winner;
         if super_deciding && won == [1, 1] {
-            tiebreak(&mut events, w, set.tiebreak_noise, 10);
+            events.extend(tiebreak_points(set.winner, set.tiebreak_noise, 10));
         } else {
-            // Alternate games up to the loser's total, then the winner's remaining games.
-            let level = set.loser_games.min(5);
-            let mut order = Vec::new();
-            for _ in 0..level {
-                order.extend([w, w.other()]);
-            }
-            match set.loser_games {
-                6 => order.extend([w.other(), w]),
-                5 => order.push(w),
-                _ => {}
-            }
-            let winner_left = match set.loser_games {
-                6 => 0,
-                5 => 1,
-                l => 6 - l,
-            };
-            order.extend(vec![w; usize::from(winner_left)]);
-            for (g, noise) in order.iter().zip(set.game_noise.iter().cycle()) {
-                events.extend(vec![Event::Point(g.other()); usize::from(*noise)]);
-                events.extend(vec![Event::Point(*g); 4]);
-            }
-            if set.loser_games == 6 {
-                // 6-6: a tie-break to 7 with the loser on at most 5.
-                tiebreak(&mut events, w, set.tiebreak_noise.min(5), 7);
-            }
+            events.extend(games_points(set));
         }
-        won[usize::from(w == Team::B)] += 1;
+        won[usize::from(set.winner == Team::B)] += 1;
     }
     events
 }
