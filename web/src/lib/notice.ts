@@ -49,89 +49,83 @@ function gameBody(p: NoticePayload, opts: NoticeOptions, moved = false): string 
 	return parts.join(' · ');
 }
 
-/** "Wed 4 20:00 · Sunday cup": when an event starts and its name, leaving out what is missing. */
-function eventBody(p: NoticePayload, opts: NoticeOptions): string {
+/** "Wed 4 20:00 · tail": when something starts and one more detail, leaving out what is missing. */
+function startBody(p: NoticePayload, opts: NoticeOptions, tail: string | undefined): string {
 	const parts: string[] = [];
 	if (p.start !== undefined) {
 		parts.push(`${dayLabel(p.start, opts.timeZone, opts.locale)} ${timeText(p.start, opts.timeZone, opts.locale)}`);
 	}
-	if (p.title) parts.push(p.title);
+	if (tail) parts.push(tail);
 	return parts.join(' · ');
+}
+
+/** "Wed 4 20:00 · Sunday cup": when an event starts and its name. */
+function eventBody(p: NoticePayload, opts: NoticeOptions): string {
+	return startBody(p, opts, p.title);
 }
 
 /** "Wed 4 20:00 · Ana": when a scheduled match starts and who organises it. */
 function matchBody(p: NoticePayload, opts: NoticeOptions): string {
-	const parts: string[] = [];
-	if (p.start !== undefined) {
-		parts.push(`${dayLabel(p.start, opts.timeZone, opts.locale)} ${timeText(p.start, opts.timeZone, opts.locale)}`);
-	}
-	if (p.name) parts.push(p.name);
-	return parts.join(' · ');
+	return startBody(p, opts, p.name);
 }
+
+type Words = [title: string, body: string];
+type Maker = (p: NoticePayload, opts: NoticeOptions) => Words;
+
+/** A game-board notice whose body is the game's day and time. */
+const game =
+	(title: (p: NoticePayload) => string, moved = false): Maker =>
+	(p, opts) => [title(p), gameBody(p, opts, moved)];
+const event =
+	(title: (p: NoticePayload) => string): Maker =>
+	(p, opts) => [title(p), eventBody(p, opts)];
+const match =
+	(title: (p: NoticePayload) => string): Maker =>
+	(p, opts) => [title(p), matchBody(p, opts)];
+
+/** One game formed, or several: the server then sends one notice with the count and the earliest time. */
+const gameFormed: Maker = (p, opts) => {
+	if (Number.isInteger(p.count) && (p.count ?? 0) > 1) {
+		return [t.gamesFormed(p.count ?? 0), t.firstGame(gameBody(p, opts))];
+	}
+	return [t.gameFormed, gameBody(p, opts)];
+};
+
+/** The words of each kind of notice, as a title and a body. */
+const MAKERS: Record<string, Maker> = {
+	test: () => [t.test.title, t.test.body],
+	game_formed: gameFormed,
+	moved_in: game(() => t.movedIn),
+	player_left: game((p) => t.playerLeft(p.name)),
+	board_deleted: game(() => t.boardDeleted),
+	place_given: game((p) => t.placeGiven(p.name), true),
+	swap_asked: game((p) => t.swapAsked(p.name)),
+	swap_answered: game((p) => (p.accepted === false ? t.swapAnswered.declined : t.swapAnswered.accepted)),
+	time_asked: game((p) => t.timeAsked(p.name), true),
+	time_answered: game((p) => (p.accepted === false ? t.timeAnswered.declined : t.timeAnswered.accepted)),
+	time_changed: game(() => t.timeChanged, true),
+	event_cancelled: event(() => t.eventCancelled),
+	event_changed: event(() => t.eventChanged),
+	team_complete: event(() => t.teamComplete),
+	moved_up: event(() => t.movedUp),
+	moved_down: event(() => t.movedDown),
+	partner_left: event((p) => t.partnerLeft(p.name)),
+	no_place: event(() => t.noPlace),
+	place_opened: match(() => t.placeOpened),
+	match_changed: match(() => t.matchChanged),
+	match_cancelled: match(() => t.matchCancelled),
+	removed_from_match: match(() => t.removedFromMatch),
+	match_short: match(() => t.matchShort),
+	short_game: game(() => t.shortGame),
+	event_soon: event(() => t.eventSoon)
+};
 
 /** Words for a push payload; `opts` sets the zone and locale instants are printed in. */
 export function noticeText(p: NoticePayload, opts: NoticeOptions = {}): NoticeText {
 	const url = safeNoticeUrl(p.url);
 	// The start keeps two notices from one board from replacing each other on the phone.
 	const tag = `${String(p.kind)}:${url}:${p.start ?? ''}`;
-	const made = (title: string, body: string): NoticeText => ({ title, body, url, tag });
-	switch (p.kind) {
-		case 'test':
-			return made(t.test.title, t.test.body);
-		case 'game_formed':
-			// One write can form several games; the server then sends one notice with the count
-			// and the earliest game's time.
-			if (Number.isInteger(p.count) && (p.count ?? 0) > 1) {
-				return made(t.gamesFormed(p.count ?? 0), t.firstGame(gameBody(p, opts)));
-			}
-			return made(t.gameFormed, gameBody(p, opts));
-		case 'moved_in':
-			return made(t.movedIn, gameBody(p, opts));
-		case 'player_left':
-			return made(t.playerLeft(p.name), gameBody(p, opts));
-		case 'board_deleted':
-			return made(t.boardDeleted, gameBody(p, opts));
-		case 'place_given':
-			return made(t.placeGiven(p.name), gameBody(p, opts, true));
-		case 'swap_asked':
-			return made(t.swapAsked(p.name), gameBody(p, opts));
-		case 'swap_answered':
-			return made(p.accepted === false ? t.swapAnswered.declined : t.swapAnswered.accepted, gameBody(p, opts));
-		case 'time_asked':
-			return made(t.timeAsked(p.name), gameBody(p, opts, true));
-		case 'time_answered':
-			return made(p.accepted === false ? t.timeAnswered.declined : t.timeAnswered.accepted, gameBody(p, opts));
-		case 'time_changed':
-			return made(t.timeChanged, gameBody(p, opts, true));
-		case 'event_cancelled':
-			return made(t.eventCancelled, eventBody(p, opts));
-		case 'event_changed':
-			return made(t.eventChanged, eventBody(p, opts));
-		case 'team_complete':
-			return made(t.teamComplete, eventBody(p, opts));
-		case 'moved_up':
-			return made(t.movedUp, eventBody(p, opts));
-		case 'moved_down':
-			return made(t.movedDown, eventBody(p, opts));
-		case 'partner_left':
-			return made(t.partnerLeft(p.name), eventBody(p, opts));
-		case 'no_place':
-			return made(t.noPlace, eventBody(p, opts));
-		case 'place_opened':
-			return made(t.placeOpened, matchBody(p, opts));
-		case 'match_changed':
-			return made(t.matchChanged, matchBody(p, opts));
-		case 'match_cancelled':
-			return made(t.matchCancelled, matchBody(p, opts));
-		case 'removed_from_match':
-			return made(t.removedFromMatch, matchBody(p, opts));
-		case 'match_short':
-			return made(t.matchShort, matchBody(p, opts));
-		case 'short_game':
-			return made(t.shortGame, gameBody(p, opts));
-		case 'event_soon':
-			return made(t.eventSoon, eventBody(p, opts));
-		default:
-			return made(t.appName, t.fallback);
-	}
+	const make = Object.hasOwn(MAKERS, String(p.kind)) ? MAKERS[String(p.kind)] : undefined;
+	const [title, body] = make ? make(p, opts) : [t.appName, t.fallback];
+	return { title, body, url, tag };
 }
