@@ -224,15 +224,22 @@ function parseSets(raw: RawSet[], rules: SetRules): ParsedScore {
 	const sets: SetScore[] = [];
 	let needsTiebreak = false;
 	for (const typed of raw) {
-		const deciding = superDecider && won[0] === 1 && won[1] === 1;
+		const deciding = superDecider && atOneSetAll(won);
 		const set = deciding ? superTieBreakSet(typed) : playedSet(typed);
 		if (set === null) return { error: 'syntax' };
 		if (!deciding && isMissingTiebreak(typed)) needsTiebreak = true;
-		if (set.a > set.b) won[0]!++;
-		else if (set.b > set.a) won[1]!++;
+		credit(won, set);
 		sets.push(set);
 	}
 	return needsTiebreak ? { error: 'needs_tiebreak' } : { ok: { sets } };
+}
+
+const atOneSetAll = (won: number[]) => won[0] === 1 && won[1] === 1;
+
+/** Count the set for whoever took more games in it. */
+function credit(won: number[], set: SetScore) {
+	if (set.a > set.b) won[0]!++;
+	else if (set.b > set.a) won[1]!++;
 }
 
 const isTiebreakSet = ({ a, b }: RawSet) => Math.max(a, b) === 7 && Math.min(a, b) === 6;

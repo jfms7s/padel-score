@@ -684,14 +684,20 @@ export function createQueue(token: string, storage: StorageLike, api: QueueApi, 
 
 	function nextStep(): Step | null {
 		const job = jobs[0];
-		if (job) {
-			// An undo that names the latest event needs a view to find it: wait for one
-			// (viewArrived) rather than drop it as having nothing to undo.
-			if (job.req === null && job.intent.kind === 'undo' && job.target === null && !host.view()) return null;
-			return { do: 'live', job };
-		}
+		if (job) return liveStep(job);
 		if (outstanding?.kind === 'replace') return { do: 'replace' };
-		if (mode !== 'offline' || !online) return null;
+		return mode === 'offline' && online ? offlineStep() : null;
+	}
+
+	function liveStep(job: Job): Step | null {
+		// An undo that names the latest event needs a view to find it: wait for one
+		// (viewArrived) rather than drop it as having nothing to undo.
+		const needsView = job.req === null && job.intent.kind === 'undo' && job.target === null;
+		return needsView && !host.view() ? null : { do: 'live', job };
+	}
+
+	/** The line is up and nothing is live: ask about carried taps, or send the queue as a batch. */
+	function offlineStep(): Step | null {
 		if (!outstanding && queued.length === 0 && carried.length > 0) {
 			// No view to ask against yet: nothing changes, so stop here rather than pump again
 			// (that would recurse without end). viewArrived() comes back once there is one.
