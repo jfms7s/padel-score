@@ -30,6 +30,29 @@ describe('the next path guard', () => {
 		}
 	});
 
+	it('rejects whitespace, control characters and backslashes anywhere in the path', () => {
+		for (const bad of ['/a b', '/a\tb', '/a\nb', '/a\x00b', '/a\x1fb', '/a\x7fb', '/a\\b', '/a?x=\\y', '/a?x= y']) {
+			expect(safeNext(bad), JSON.stringify(bad)).toBe('/');
+		}
+	});
+
+	it('rejects a path of exactly the limit plus one, and keeps one at the limit', () => {
+		expect(safeNext('/'.padEnd(2049, 'a'))).toBe('/');
+		expect(safeNext('/'.padEnd(2048, 'a'))).toBe('/'.padEnd(2048, 'a'));
+	});
+
+	it('rejects sign-in only as the exact path', () => {
+		expect(safeNext('/login')).toBe('/');
+		expect(safeNext('/login#x')).toBe('/');
+		expect(safeNext('/login-help')).toBe('/login-help');
+		expect(safeNext('/login/x')).toBe('/login/x');
+	});
+
+	it('keeps dots and percent signs that are not dot segments', () => {
+		expect(safeNext('/a.b')).toBe('/a.b');
+		expect(safeNext('/a/b.c?x=..')).toBe('/a/b.c?x=..');
+	});
+
 	it('keeps same-site paths with their query', () => {
 		expect(safeNext('/account')).toBe('/account');
 		expect(safeNext('/link?x=1')).toBe('/link?x=1');
