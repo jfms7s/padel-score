@@ -125,7 +125,8 @@ export function noticeText(p: NoticePayload, opts: NoticeOptions = {}): NoticeTe
 	const url = safeNoticeUrl(p.url);
 	// The start keeps two notices from one board from replacing each other on the phone.
 	const tag = `${String(p.kind)}:${url}:${p.start ?? ''}`;
-	const make = Object.hasOwn(MAKERS, String(p.kind)) ? MAKERS[String(p.kind)] : undefined;
+	// Only a string kind names a maker: an array like `['test']` would stringify to one.
+	const make = typeof p.kind === 'string' && Object.hasOwn(MAKERS, p.kind) ? MAKERS[p.kind] : undefined;
 	const [title, body] = make ? make(p, opts) : [t.appName, t.fallback];
 	return { title, body, url, tag };
 }

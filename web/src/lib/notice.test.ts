@@ -18,6 +18,12 @@ describe('noticeText', () => {
 		expect(n.tag).toBe('from_the_future:/b/abc:');
 	});
 
+	it('falls back for a kind that is not a string, even one that stringifies to a known kind', () => {
+		const n = noticeText({ kind: ['test'] as unknown as string, url: '/b/abc' });
+		expect(n.title).toBe('Padel score');
+		expect(n.body).toBe('Something changed — tap to see');
+	});
+
 	it('opens Home when the payload has no usable url', () => {
 		expect(noticeText({ kind: 'test' }).url).toBe('/');
 		expect(noticeText({ kind: 'test', url: 'https://evil.test/x' }).tag).toBe('test:/:');
