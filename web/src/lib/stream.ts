@@ -17,7 +17,7 @@ export type StreamStatus = 'live' | 'offline' | 'gone';
 export const WATCHDOG_MS = 20_000;
 /** A connection must stay up this long before the backoff starts over, so a flapping link
  *  keeps backing off instead of reconnecting every second. */
-export const STABLE_MS = 30_000;
+const STABLE_MS = 30_000;
 /** Reconnect delays, the last one repeating. Also used to resend commands. */
 export const BACKOFF_MS = [1000, 2000, 5000, 10_000] as const;
 
@@ -27,7 +27,7 @@ export function backoffDelay(attempt: number): number {
 
 type Timer = ReturnType<typeof setTimeout>;
 
-export interface StreamDeps {
+interface StreamDeps {
 	fetch: typeof fetch;
 	setTimeout: (f: () => void, ms: number) => Timer;
 	clearTimeout: (t: Timer) => void;
@@ -113,7 +113,7 @@ export function openStream(
 }
 
 /** Which frames a stream follows: their SSE event type, and the check each payload must pass. */
-export interface FrameKind<T> {
+interface FrameKind<T> {
 	type: string;
 	accept: (v: unknown) => v is T;
 }

@@ -191,7 +191,7 @@ export function defaultDeadlineInputs(
 	return toLocalInputs(deadlineDefault(fromLocalInputs(d.date, d.time, timeZone), now), timeZone);
 }
 
-export type DraftError = 'bothDateAndTime' | 'needsDate' | 'max_teams' | 'deadline_at';
+type DraftError = 'bothDateAndTime' | 'needsDate' | 'max_teams' | 'deadline_at';
 
 /** The words for a draft that can't be sent yet. */
 export function draftErrorText(e: DraftError): string {

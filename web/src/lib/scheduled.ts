@@ -113,7 +113,7 @@ export function toNewScheduled(
 
 // ---- the match page ----------------------------------------------------------------------
 
-export interface MatchActions {
+interface MatchActions {
 	join: boolean;
 	leave: boolean;
 	start: boolean;

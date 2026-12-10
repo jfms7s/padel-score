@@ -72,7 +72,7 @@ export function parseFrom(raw: string | null): StartedFrom | null {
 }
 
 /** What New match starts with for its `from` query value (null for a plain New match). */
-export interface StartedSetup {
+interface StartedSetup {
 	setup: Setup;
 	/** The source to send with the create, once its hand-off was found. */
 	from: StartedFrom | null;

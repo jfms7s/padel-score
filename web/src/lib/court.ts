@@ -16,7 +16,7 @@ import type { CourtMatch, CourtState, EventMatch, EventTeam, MatchView } from '.
  * - `live` / `finished`: the fence, scoring or showing the final score;
  * - `gone`: no court any more (its link was replaced, or the event finished).
  */
-export type CourtScreen = 'join' | 'waiting' | 'loading' | 'serve' | 'live' | 'finished' | 'gone';
+type CourtScreen = 'join' | 'waiting' | 'loading' | 'serve' | 'live' | 'finished' | 'gone';
 
 /**
  * The screen for a court `state` (null once the link is dead), the current match's `view`, and

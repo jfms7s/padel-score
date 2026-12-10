@@ -219,7 +219,7 @@ export function takeFragmentCode(loc: PageLocation, hist: PageHistory): string |
 }
 
 /** How many characters a watch code has, without the dash. */
-export const USER_CODE_LENGTH = 8;
+const USER_CODE_LENGTH = 8;
 
 /** A watch code as typed: letters and digits only, uppercased, at most 8, as `XXXX-XXXX`. */
 export function formatUserCode(input: string): string {

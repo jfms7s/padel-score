@@ -18,7 +18,7 @@ import type {
 } from './types';
 
 /** What some refusals add: the field a 422 names, the wait a 429 asks for, the engine's reason. */
-export interface ErrorDetail {
+interface ErrorDetail {
 	field?: string;
 	retryAfterSecs?: number;
 	/** A 422 `invalid_score`: why the engine refused a typed score. */
@@ -96,7 +96,7 @@ export type FinalOutcome =
 	| { status: 'invalid_score'; reason: InvalidScore };
 
 /** What became of choosing who serves first. */
-export type StartOutcome = { status: 'applied'; view: MatchView } | { status: 'locked'; view: MatchView };
+type StartOutcome = { status: 'applied'; view: MatchView } | { status: 'locked'; view: MatchView };
 
 const enc = encodeURIComponent;
 
@@ -251,9 +251,9 @@ function post(body: unknown): RequestInit {
 }
 
 /** Account calls run argon2 on the server, so they get longer than a score read. */
-export const ACCOUNT_TIMEOUT_MS = 20_000;
+const ACCOUNT_TIMEOUT_MS = 20_000;
 
-export interface AccountCall {
+interface AccountCall {
 	method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 	body?: unknown;
 	/** The success status, or the statuses that all mean success: 200 unless given. */
@@ -331,7 +331,7 @@ async function outcome(path: string, req: unknown): Promise<CommandOutcome> {
  * A typed final score's answer, from a scoring link or the coordinator. A view or reason that is
  * not the right shape throws a non-retryable `internal` ApiError.
  */
-export function finalOutcome(status: number, body: unknown): FinalOutcome | null {
+function finalOutcome(status: number, body: unknown): FinalOutcome | null {
 	const known = viewOutcome(status, body);
 	if (known) return known;
 	if (status === 422 && isObj(body) && body.error === 'invalid_score') {

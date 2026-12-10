@@ -8,7 +8,7 @@ import type { BoardView, GameOut } from './types';
 
 export type GameAction = 'leave' | 'give' | 'swap' | 'time' | 'take' | 'start';
 
-export interface ActionState {
+interface ActionState {
 	shown: boolean;
 	enabled: boolean;
 	/** Why a shown action is disabled. */
@@ -130,7 +130,7 @@ export function gameActions(
 }
 
 /** What `RequestCard` shows: a request waiting for my answer, with the times it compares. */
-export interface RequestCardData {
+interface RequestCardData {
 	id: string;
 	kind: 'swap' | 'time';
 	from: string;

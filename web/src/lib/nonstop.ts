@@ -10,9 +10,9 @@ import { onStreamReconnect } from './stream';
 import type { EventDetail } from './types';
 
 /** The count-in before a clock moves (server: `COUNT_IN_MS`). */
-export const COUNT_IN_MS = 5000;
+const COUNT_IN_MS = 5000;
 /** The countdown turns red at this much time left or less. */
-export const LOW_MS = 60_000;
+const LOW_MS = 60_000;
 /** How late after zero a horn or a go beep still plays (a reload later stays quiet). */
 const LATE_MS = 3000;
 const BEEP_HZ = 880;
@@ -73,7 +73,7 @@ export interface NonStopData {
 }
 
 /** `kind_data` for a court. */
-export interface NonStopCourtData {
+interface NonStopCourtData {
 	clock: Clock | null;
 	rounds: number;
 	waves: number;
@@ -127,7 +127,7 @@ export const nonStopCourtData = (v: unknown): NonStopCourtData | null =>
 // ---- calls -------------------------------------------------------------------------------
 
 /** The server's clock in unix milliseconds. No credential. */
-export async function getServerTime(): Promise<number> {
+async function getServerTime(): Promise<number> {
 	const body = await plainRequest<{ now_ms: number }>('/api/time');
 	return body.now_ms;
 }
@@ -151,7 +151,7 @@ export function postClock(
 
 // ---- server time -------------------------------------------------------------------------
 
-export interface TimeSample {
+interface TimeSample {
 	t0: number;
 	t1: number;
 	server: number;
@@ -170,7 +170,7 @@ const RESYNC_MS = 10 * 60_000;
 const RETRY_MS = 15_000;
 const SAMPLE_TIMEOUT_MS = 3000;
 
-export interface ServerClock {
+interface ServerClock {
 	/** Server time in unix ms; the local time until the first sync lands. */
 	now(): number;
 	/**
@@ -329,7 +329,7 @@ export const isLow = (ms: number): boolean => ms <= LOW_MS;
 
 // ---- beeps and horn ----------------------------------------------------------------------
 
-export type Beep = 'beep' | 'go';
+type Beep = 'beep' | 'go';
 
 /** The one beep (if any) the count-in is due to play now, with its once-only key. */
 function beepNow(clock: Clock, serverNow: number, eventId: string): { kind: Beep; key: string } | null {
@@ -368,7 +368,7 @@ export function shouldHorn(clock: Clock, remaining: number, played: ReadonlySet<
 	return remaining <= 0 && remaining > -LATE_MS;
 }
 
-export interface HornTracker {
+interface HornTracker {
 	/** The `remaining` for `shouldHorn` and `soundsDue` this tick. Call it on every tick. */
 	toEnd(clock: Clock, serverNow: number, synced: boolean): number;
 }

@@ -16,7 +16,7 @@ export function latestView(current: MatchView | null, incoming: MatchView): Matc
 	return current;
 }
 
-export interface BallPosition {
+interface BallPosition {
 	team: Team;
 	/** From the server's own point of view; `centre` when the receiver picks the side. */
 	side: 'right' | 'left' | 'centre';

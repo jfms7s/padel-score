@@ -4,11 +4,11 @@ import { strings } from './strings';
 
 export type NavKey = 'home' | 'organise' | 'new' | 'results' | 'people';
 export type NavItem = { key: NavKey; href: string; label: string; current: boolean };
-export type Chrome = 'bare' | 'standalone' | 'auth' | 'app';
-export type Parent = { href: string; label: string };
+type Chrome = 'bare' | 'standalone' | 'auth' | 'app';
+type Parent = { href: string; label: string };
 
 /** Where each of the five places leads. */
-export const NAV_TARGETS: Record<NavKey, string> = {
+const NAV_TARGETS: Record<NavKey, string> = {
 	home: '/',
 	organise: '/organise',
 	new: '/new',

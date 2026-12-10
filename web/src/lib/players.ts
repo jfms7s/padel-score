@@ -71,12 +71,12 @@ export function playerMessage(e: unknown): string {
 // ---- pure helpers --------------------------------------------------------------------------
 
 /** At most this many suggestions under a name field. */
-export const MAX_SUGGESTIONS = 6;
+const MAX_SUGGESTIONS = 6;
 
 /** How names compare, as the server's `name_key` does: trimmed, lowercased. */
 export const nameKey = (name: string) => name.trim().toLocaleLowerCase();
 
-export interface Suggestion {
+interface Suggestion {
 	/** Active players not picked in another slot whose name contains the query; at most six. */
 	matches: Player[];
 	/** The one of `matches` whose name is the query. */

@@ -28,7 +28,7 @@ import type {
 	SetupStatus
 } from './types';
 
-export interface GuardOptions {
+interface GuardOptions {
 	/** Refuse unknown keys too (the fixture tests). Default false. */
 	strict?: boolean;
 }
@@ -38,7 +38,7 @@ export type Check = (v: unknown) => boolean;
 export const isObj = (v: unknown): v is Record<string, unknown> =>
 	typeof v === 'object' && v !== null && !Array.isArray(v);
 
-export type Shape = Record<string, Check>;
+type Shape = Record<string, Check>;
 
 /** The `optional` keys that are present pass their checks (serde's `skip_serializing_if`). */
 const optionalOk = (v: Record<string, unknown>, optional: Shape) =>
@@ -75,7 +75,7 @@ export const oneOf =
 	(...values: unknown[]): Check =>
 	(v) =>
 		values.includes(v);
-export const either =
+const either =
 	(...checks: Check[]): Check =>
 	(v) =>
 		checks.some((c) => c(v));
@@ -235,7 +235,6 @@ function build(exact: (shape: Shape, optional?: Shape) => Check) {
 		myMatch,
 		player: listedPlayer,
 		playerList,
-		historyEntry,
 		historyPage,
 		playerPage
 	};
@@ -262,7 +261,6 @@ export const isDevice = (v: unknown, o?: GuardOptions): v is Device => pick(o).d
 export const isMyMatch = (v: unknown, o?: GuardOptions): v is MyMatch => pick(o).myMatch(v);
 export const isPlayer = (v: unknown, o?: GuardOptions): v is Player => pick(o).player(v);
 export const isPlayerList = (v: unknown, o?: GuardOptions): v is { items: Player[] } => pick(o).playerList(v);
-export const isHistoryEntry = (v: unknown, o?: GuardOptions): v is HistoryEntry => pick(o).historyEntry(v);
 export const isHistoryPage = (v: unknown, o?: GuardOptions): v is Page<HistoryEntry> => pick(o).historyPage(v);
 export const isPlayerPage = (v: unknown, o?: GuardOptions): v is PlayerPage => pick(o).playerPage(v);
 /** A list whose every item passes `item` (lenient). */
