@@ -599,26 +599,37 @@ export function createQueue(token: string, storage: StorageLike, api: QueueApi, 
 		// Undo is never debounced, and a point right after it is a correction, not a bounce.
 		lastPoint = null;
 		if (mode === 'live') return undoLive();
+		if (takeBackQueuedPoint()) return;
+		if (queued.length === 0 && jobs.length > 0) return undoBehindLiveTaps();
+		queueUndo();
+	}
+
+	/** Offline undo of the newest queued point, if it isn't in the request on its way. */
+	function takeBackQueuedPoint(): boolean {
 		const tail = queued.at(-1);
-		if (tail && tail.intent.kind === 'point' && queued.length > (outstanding?.count ?? 0)) {
-			queued.pop();
-			retake();
-			settle();
+		if (!tail || tail.intent.kind !== 'point' || queued.length <= (outstanding?.count ?? 0)) return false;
+		queued.pop();
+		retake();
+		settle();
+		changed();
+		void pump();
+		return true;
+	}
+
+	/** Undo with only live taps outstanding: take back one not sent yet, else wait behind the last. */
+	function undoBehindLiveTaps() {
+		const last = jobs.at(-1);
+		if (last && last.intent.kind === 'point' && last.req === null) {
+			jobs.pop();
 			changed();
-			void pump();
 			return;
 		}
-		if (queued.length === 0 && jobs.length > 0) {
-			const last = jobs.at(-1);
-			if (last && last.intent.kind === 'point' && last.req === null) {
-				jobs.pop();
-				changed();
-				return;
-			}
-			// It undoes the live tap still on its way, once that one lands.
-			if (!queue({ intent: { kind: 'undo' }, after: last?.id ?? null })) undoLive();
-			return;
-		}
+		// It undoes the live tap still on its way, once that one lands.
+		if (!queue({ intent: { kind: 'undo' }, after: last?.id ?? null })) undoLive();
+	}
+
+	/** Queue an undo for the batch, or refuse it when there is nothing left to undo. */
+	function queueUndo() {
 		const on = base ?? (host.view() ? snapshot(host.view() as MatchView) : null);
 		const all = [...queued.map((q) => q.intent), { kind: 'undo' } as Intent];
 		if (!on || simulate(on.events, on.head_seq, all).skipped > 0) {
@@ -668,26 +679,42 @@ export function createQueue(token: string, storage: StorageLike, api: QueueApi, 
 		}, backoffDelay(attempt++));
 	}
 
+	/** What the pump does next, or null to wait (a view, a retry, new taps). */
+	type Step = { do: 'live'; job: Job } | { do: 'replace' | 'carried' | 'batch' };
+
+	function nextStep(): Step | null {
+		const job = jobs[0];
+		if (job) {
+			// An undo that names the latest event needs a view to find it: wait for one
+			// (viewArrived) rather than drop it as having nothing to undo.
+			if (job.req === null && job.intent.kind === 'undo' && job.target === null && !host.view()) return null;
+			return { do: 'live', job };
+		}
+		if (outstanding?.kind === 'replace') return { do: 'replace' };
+		if (mode !== 'offline' || !online) return null;
+		if (!outstanding && queued.length === 0 && carried.length > 0) {
+			// No view to ask against yet: nothing changes, so stop here rather than pump again
+			// (that would recurse without end). viewArrived() comes back once there is one.
+			return host.view() ? { do: 'carried' } : null;
+		}
+		if (outstanding !== null || (base !== null && queued.length > 0)) return { do: 'batch' };
+		return null;
+	}
+
+	async function runStep(step: Step) {
+		if (step.do === 'live') return sendLive(step.job);
+		if (step.do === 'carried') return askAboutCarried();
+		if (step.do === 'batch') buildBatch();
+		await sendOutstanding();
+	}
+
 	async function pump(): Promise<void> {
 		if (busy || stopped || retry !== null) return;
 		busy = true;
 		try {
-			const job = jobs[0];
-			if (job) {
-				// An undo that names the latest event needs a view to find it: wait for one
-				// (viewArrived) rather than drop it as having nothing to undo.
-				if (job.req === null && job.intent.kind === 'undo' && job.target === null && !host.view()) return;
-				await sendLive(job);
-			} else if (outstanding?.kind === 'replace') await sendOutstanding();
-			else if (mode === 'offline' && online && !outstanding && queued.length === 0 && carried.length > 0) {
-				// No view to ask against yet: nothing changes, so stop here rather than pump again
-				// (that would recurse without end). viewArrived() comes back once there is one.
-				if (!host.view()) return;
-				askAboutCarried();
-			} else if (mode === 'offline' && online && (outstanding !== null || (base !== null && queued.length > 0))) {
-				buildBatch();
-				await sendOutstanding();
-			} else return;
+			const step = nextStep();
+			if (!step) return;
+			await runStep(step);
 		} catch (e) {
 			// Never a job left silently unsent: whatever threw (making a client id, say), what
 			// was going out is still queued, and goes again after the backoff.
@@ -708,34 +735,35 @@ export function createQueue(token: string, storage: StorageLike, api: QueueApi, 
 		return last ? { kind: 'undo', target_seq: last.seq } : null;
 	}
 
-	async function sendLive(job: Job) {
-		if (!job.req) {
-			const cmd = command(job);
-			if (!cmd) return drop(job, { kind: 'nothing' });
-			job.req = {
-				client_id: host.newClientId(),
-				batch: false,
-				base_revision: host.view()?.revision ?? 0,
-				commands: [cmd]
-			};
-			// Once out, the tap shows until a view newer than the one it was sent on.
-			job.base = job.req.base_revision;
-			changed();
+	/** Fix the request a live tap goes as. Drops the tap and returns null when it names nothing. */
+	function prepareLive(job: Job): CommandRequest | null {
+		if (job.req) return job.req;
+		const cmd = command(job);
+		if (!cmd) {
+			drop(job, { kind: 'nothing' });
+			return null;
 		}
+		job.req = {
+			client_id: host.newClientId(),
+			batch: false,
+			base_revision: host.view()?.revision ?? 0,
+			commands: [cmd]
+		};
+		// Once out, the tap shows until a view newer than the one it was sent on.
+		job.base = job.req.base_revision;
+		changed();
+		return job.req;
+	}
+
+	async function sendLive(job: Job) {
+		const req = prepareLive(job);
+		if (!req) return;
 		let out: CommandOutcome;
 		try {
-			out = await api.post(token, job.req);
+			out = await api.post(token, req);
 		} catch (e) {
 			if (stopped) return;
-			if (e instanceof ApiError && e.retryable) {
-				goOffline();
-				changed();
-				attempt = job.attempt;
-				scheduleRetry();
-				job.attempt = attempt;
-				return;
-			}
-			return drop(job, { kind: 'failed', message: e instanceof Error ? e.message : String(e) });
+			return liveFailed(job, e);
 		}
 		if (stopped) return;
 		job.attempt = 0;
@@ -744,35 +772,57 @@ export function createQueue(token: string, storage: StorageLike, api: QueueApi, 
 		switch (out.status) {
 			case 'locked':
 				return lockedOut(out.view);
-			case 'applied': {
-				const view = out.view;
-				host.onView(view);
-				jobs.shift();
-				// The taps behind this one were made on top of it.
-				for (const j of jobs) j.base = Math.max(j.base, view.revision);
-				// An undo bound behind it undoes what it made: its answer's latest event.
-				const landed = view.events.at(-1)?.seq ?? 'none';
-				for (const j of jobs) if (j.after === job) j.target = landed;
-				if (job.offline) adopt(job, view);
-				settle();
-				changed();
-				return;
-			}
-			case 'conflict': {
-				host.onView(out.view);
-				// A live point appends whatever the score: send it again as a new command. An undo
-				// named an event that is no longer the latest, so it no longer means what was asked.
-				if (job.intent.kind === 'point' && job.conflicts++ < MAX_CONFLICTS) {
-					job.req = null;
-					job.base = out.view.revision;
-					changed();
-					return;
-				}
-				return drop(job, { kind: 'conflict' });
-			}
+			case 'applied':
+				return liveApplied(job, out.view);
+			case 'conflict':
+				return liveConflict(job, out.view);
 			case 'rejected':
 				return drop(job, { kind: 'rejected', error: out.kind });
 		}
+	}
+
+	/** A live send threw: a lost line goes offline and retries the same request, anything else drops the tap. */
+	function liveFailed(job: Job, e: unknown) {
+		if (e instanceof ApiError && e.retryable) {
+			goOffline();
+			changed();
+			attempt = job.attempt;
+			scheduleRetry();
+			job.attempt = attempt;
+			return;
+		}
+		return drop(job, failure(e));
+	}
+
+	function liveApplied(job: Job, view: MatchView) {
+		host.onView(view);
+		jobs.shift();
+		// The taps behind this one were made on top of it.
+		for (const j of jobs) j.base = Math.max(j.base, view.revision);
+		// An undo bound behind it undoes what it made: its answer's latest event.
+		const landed = view.events.at(-1)?.seq ?? 'none';
+		for (const j of jobs) if (j.after === job) j.target = landed;
+		if (job.offline) adopt(job, view);
+		settle();
+		changed();
+	}
+
+	function liveConflict(job: Job, view: MatchView) {
+		host.onView(view);
+		// A live point appends whatever the score: send it again as a new command. An undo
+		// named an event that is no longer the latest, so it no longer means what was asked.
+		if (job.intent.kind === 'point' && job.conflicts++ < MAX_CONFLICTS) {
+			job.req = null;
+			job.base = view.revision;
+			changed();
+			return;
+		}
+		return drop(job, { kind: 'conflict' });
+	}
+
+	/** A send that failed for good, as the reason shown for it. */
+	function failure(e: unknown): { kind: 'failed'; message: string } {
+		return { kind: 'failed', message: e instanceof Error ? e.message : String(e) };
 	}
 
 	/**
@@ -802,16 +852,21 @@ export function createQueue(token: string, storage: StorageLike, api: QueueApi, 
 		if (!base) return;
 		const out: Job[] = [];
 		for (const j of jobs) {
-			if (j.req !== null) {
-				j.offline = true;
-				out.push(j);
+			if (j.req === null) {
+				requeue(j);
 				continue;
 			}
-			const after = j.after && j.after.req !== null && jobs.includes(j.after) ? j.after.id : null;
-			if (queued.length < MAX_COMMANDS) queued.push({ intent: j.intent, after });
-			else host.onDropped({ intent: j.intent, reason: { kind: 'full' } });
+			j.offline = true;
+			out.push(j);
 		}
 		jobs = out;
+	}
+
+	/** A live tap that never went out joins the offline queue (or is dropped when it is full). */
+	function requeue(j: Job) {
+		const after = j.after && j.after.req !== null && jobs.includes(j.after) ? j.after.id : null;
+		if (queued.length < MAX_COMMANDS) queued.push({ intent: j.intent, after });
+		else host.onDropped({ intent: j.intent, reason: { kind: 'full' } });
 	}
 
 	/** Only carried taps: they are on the server, but landed on someone else's. Ask. */
@@ -820,6 +875,11 @@ export function createQueue(token: string, storage: StorageLike, api: QueueApi, 
 		if (!view) return;
 		conflictView = view;
 		mode = 'conflict';
+		openChoice();
+	}
+
+	/** The server's and this phone's scores are both on show: tell the page, and whoever flushed. */
+	function openChoice() {
 		changed();
 		const c = conflictOf();
 		if (c) resolve({ status: 'conflict', conflict: c });
@@ -859,14 +919,7 @@ export function createQueue(token: string, storage: StorageLike, api: QueueApi, 
 					: await api.replace(token, o.req as ReplaceRequest);
 		} catch (e) {
 			if (stopped) return;
-			if (e instanceof ApiError && e.retryable) {
-				online = false;
-				changed();
-				scheduleRetry();
-				resolve({ status: 'offline' });
-				return;
-			}
-			return stuck({ kind: 'failed', message: e instanceof Error ? e.message : String(e) });
+			return outstandingFailed(e);
 		}
 		if (stopped) return;
 		attempt = 0;
@@ -874,33 +927,47 @@ export function createQueue(token: string, storage: StorageLike, api: QueueApi, 
 		switch (out.status) {
 			case 'locked':
 				return lockedOut(out.view);
-			case 'applied': {
-				host.onView(out.view);
-				queued.splice(0, o.count);
-				outstanding = null;
-				carried = [];
-				conflictView = null;
-				base = queued.length > 0 ? snapshot(out.view) : null;
-				mode = 'offline';
-				settle();
-				changed();
-				resolve({ status: 'applied' });
-				return;
-			}
-			case 'conflict': {
-				host.onView(out.view);
-				// Never saved by the server: the next try gets a fresh client_id.
-				outstanding = null;
-				conflictView = out.view;
-				mode = 'conflict';
-				changed();
-				const c = conflictOf();
-				if (c) resolve({ status: 'conflict', conflict: c });
-				return;
-			}
+			case 'applied':
+				return outstandingApplied(o, out.view);
+			case 'conflict':
+				return outstandingConflict(out.view);
 			case 'rejected':
 				return stuck({ kind: 'rejected', error: out.kind });
 		}
+	}
+
+	/** A batch or replace threw: a lost line retries later, anything else leaves the queue stuck. */
+	function outstandingFailed(e: unknown) {
+		if (e instanceof ApiError && e.retryable) {
+			online = false;
+			changed();
+			scheduleRetry();
+			resolve({ status: 'offline' });
+			return;
+		}
+		return stuck(failure(e));
+	}
+
+	function outstandingApplied(o: Outstanding, view: MatchView) {
+		host.onView(view);
+		queued.splice(0, o.count);
+		outstanding = null;
+		carried = [];
+		conflictView = null;
+		base = queued.length > 0 ? snapshot(view) : null;
+		mode = 'offline';
+		settle();
+		changed();
+		resolve({ status: 'applied' });
+	}
+
+	function outstandingConflict(view: MatchView) {
+		host.onView(view);
+		// Never saved by the server: the next try gets a fresh client_id.
+		outstanding = null;
+		conflictView = view;
+		mode = 'conflict';
+		openChoice();
 	}
 
 	/**
