@@ -134,6 +134,25 @@ function decodeFrame<T>(kind: FrameKind<T>, data: string): { frame: T } | null {
 	return { frame: payload };
 }
 
+/** Let go of a response body that will not be read. */
+function discardBody(res: Response): void {
+	void res.body?.cancel().catch(() => {});
+}
+
+/** Read the text of `body` into `parser` until it ends or `stale()` says this connection is no longer the current one. */
+async function feedParser(
+	body: ReadableStream<Uint8Array<ArrayBuffer>>,
+	parser: { feed(chunk: string): void },
+	stale: () => boolean
+): Promise<void> {
+	const reader = body.pipeThrough(new TextDecoderStream()).getReader();
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done || stale()) break;
+		parser.feed(value);
+	}
+}
+
 /**
  * `openStream` for any frame type: follow `url`'s `kind.type` events, handing each payload that
  * passes `kind.accept` to `onFrame`. Status, watchdog and reconnects are as `openStream`'s.
@@ -234,20 +253,15 @@ export function openSseStream<T>(
 				signal: ctrl.signal
 			});
 			if (res.status === 404) {
-				void res.body?.cancel().catch(() => {});
+				discardBody(res);
 				gone(ctrl);
 				return;
 			}
 			if (!res.ok || !res.body) {
-				void res.body?.cancel().catch(() => {});
+				discardBody(res);
 				throw new Error(`stream answered ${res.status}`);
 			}
-			const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-			for (;;) {
-				const { done, value } = await reader.read();
-				if (done || ctrl !== abort) break;
-				parser.feed(value);
-			}
+			await feedParser(res.body, parser, () => ctrl !== abort);
 		} catch {
 			// Aborted, refused or dropped: all the same to the fence.
 		}
