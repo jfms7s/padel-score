@@ -35,6 +35,27 @@ pub struct StandingRow {
 
 /// Best first; level teams keep `team_ids` order. An outcome naming an unknown team is ignored.
 pub fn standings(team_ids: &[String], outcomes: &[Outcome]) -> Vec<StandingRow> {
+    let mut rows = blank_rows(team_ids);
+    let index: HashMap<String, usize> = rows
+        .iter()
+        .enumerate()
+        .map(|(i, r)| (r.team_id.clone(), i))
+        .collect();
+    for o in outcomes {
+        let (Some(&ia), Some(&ib)) = (index.get(&o.a), index.get(&o.b)) else {
+            continue;
+        };
+        if ia != ib {
+            tally(&mut rows, ia, ib, o);
+        }
+    }
+    // Stable: level teams stay in `team_ids` order.
+    rows.sort_by_key(|r| (Reverse(r.points), Reverse(r.games_won)));
+    assign_places(&rows, outcomes)
+}
+
+/// One empty row per distinct team, in `team_ids` order.
+fn blank_rows(team_ids: &[String]) -> Vec<StandingRow> {
     let mut rows: Vec<StandingRow> = Vec::new();
     for id in team_ids {
         if rows.iter().all(|r| &r.team_id != id) {
@@ -51,47 +72,41 @@ pub fn standings(team_ids: &[String], outcomes: &[Outcome]) -> Vec<StandingRow> 
             });
         }
     }
-    let index: HashMap<String, usize> = rows
-        .iter()
-        .enumerate()
-        .map(|(i, r)| (r.team_id.clone(), i))
-        .collect();
-    for o in outcomes {
-        let (Some(&ia), Some(&ib)) = (index.get(&o.a), index.get(&o.b)) else {
-            continue;
-        };
-        if ia == ib {
-            continue;
-        }
-        let a_result = match o.winner {
-            Some(Team::A) => Result3::Win,
-            Some(Team::B) => Result3::Loss,
-            None => Result3::Draw,
-        };
-        let b_result = match a_result {
-            Result3::Win => Result3::Loss,
-            Result3::Loss => Result3::Win,
-            Result3::Draw => Result3::Draw,
-        };
-        for (i, result, games) in [(ia, a_result, o.games[0]), (ib, b_result, o.games[1])] {
-            if let Some(row) = rows.get_mut(i) {
-                row.played += 1;
-                row.games_won += u32::from(games);
-                match result {
-                    Result3::Win => row.won += 1,
-                    Result3::Draw => row.drawn += 1,
-                    Result3::Loss => row.lost += 1,
-                }
-                row.points += result.points();
+    rows
+}
+
+/// Adds one played match to the rows of its two teams (`ia` is side A, `ib` side B).
+fn tally(rows: &mut [StandingRow], ia: usize, ib: usize, o: &Outcome) {
+    let a_result = match o.winner {
+        Some(Team::A) => Result3::Win,
+        Some(Team::B) => Result3::Loss,
+        None => Result3::Draw,
+    };
+    let b_result = match a_result {
+        Result3::Win => Result3::Loss,
+        Result3::Loss => Result3::Win,
+        Result3::Draw => Result3::Draw,
+    };
+    for (i, result, games) in [(ia, a_result, o.games[0]), (ib, b_result, o.games[1])] {
+        if let Some(row) = rows.get_mut(i) {
+            row.played += 1;
+            row.games_won += u32::from(games);
+            match result {
+                Result3::Win => row.won += 1,
+                Result3::Draw => row.drawn += 1,
+                Result3::Loss => row.lost += 1,
             }
+            row.points += result.points();
         }
     }
-    // Stable: level teams stay in `team_ids` order.
-    rows.sort_by_key(|r| (Reverse(r.points), Reverse(r.games_won)));
+}
 
+/// Numbers the places of rows already sorted by points and games. Each run of teams level on
+/// both is split by head-to-head ([`rank_group`]); the teams a class leaves level share its range.
+fn assign_places(rows: &[StandingRow], outcomes: &[Outcome]) -> Vec<StandingRow> {
     let mut sorted = Vec::with_capacity(rows.len());
     let mut next_place = 1u32;
-    let mut rest = rows.as_slice();
+    let mut rest = rows;
     while let Some(first) = rest.first() {
         let len = rest
             .iter()
@@ -142,6 +157,18 @@ fn rank_group<'a>(ids: &[&'a str], outcomes: &[Outcome]) -> Vec<Vec<&'a str>> {
     if ids.len() < 2 {
         return vec![ids.to_vec()];
     }
+    let subgroups = split_by_mini_table(ids, &mini_table(ids, outcomes));
+    if subgroups.len() == 1 {
+        return subgroups;
+    }
+    subgroups
+        .iter()
+        .flat_map(|sub| rank_group(sub, outcomes))
+        .collect()
+}
+
+/// Match points of each team of `ids` over the matches among them only.
+fn mini_table<'a>(ids: &[&'a str], outcomes: &[Outcome]) -> HashMap<&'a str, u32> {
     let mut mini: HashMap<&str, u32> = ids.iter().map(|id| (*id, 0)).collect();
     for o in outcomes {
         let (a, b) = (o.a.as_str(), o.b.as_str());
@@ -160,6 +187,12 @@ fn rank_group<'a>(ids: &[&'a str], outcomes: &[Outcome]) -> Vec<Vec<&'a str>> {
             *p += pb;
         }
     }
+    mini
+}
+
+/// `ids` best first by their mini-table points, in runs of equal points. Teams keep their
+/// input order inside a run.
+fn split_by_mini_table<'a>(ids: &[&'a str], mini: &HashMap<&str, u32>) -> Vec<Vec<&'a str>> {
     let points = |id: &&str| mini.get(*id).copied().unwrap_or(0);
     let mut ordered = ids.to_vec();
     ordered.sort_by_key(|id| Reverse(points(id)));
@@ -171,13 +204,7 @@ fn rank_group<'a>(ids: &[&'a str], outcomes: &[Outcome]) -> Vec<Vec<&'a str>> {
             _ => subgroups.push(vec![id]),
         }
     }
-    if subgroups.len() == 1 {
-        return subgroups;
-    }
     subgroups
-        .iter()
-        .flat_map(|sub| rank_group(sub, outcomes))
-        .collect()
 }
 
 /// The places of `rows`, which always tile `1..=n`.
@@ -442,6 +469,77 @@ mod tests {
         let rows = standings(&teams, &o);
         assert_eq!(order(&rows), ["b", "a"]);
         assert_eq!(row(&rows, "a").played, 1);
+    }
+
+    #[test]
+    fn repeated_team_ids_count_once() {
+        let teams = ids(&["a", "b", "a"]);
+        let rows = standings(&teams, &[beat("a", "b")]);
+        assert_eq!(order(&rows), ["a", "b"]);
+        assert_eq!(row(&rows, "a").played, 1);
+    }
+
+    #[test]
+    fn a_win_by_the_second_side_goes_to_it() {
+        let teams = ids(&["a", "b"]);
+        let rows = standings(&teams, &[out("a", "b", Some(Team::B), [1, 6])]);
+        assert_eq!(order(&rows), ["b", "a"]);
+        let (a, b) = (row(&rows, "a"), row(&rows, "b"));
+        assert_eq!((a.lost, a.games_won, a.points), (1, 1, 0));
+        assert_eq!((b.won, b.games_won, b.points), (1, 6, 3));
+    }
+
+    #[test]
+    fn a_drawn_match_gives_each_side_a_point() {
+        let rows = standings(&ids(&["a", "b"]), &[draw("a", "b")]);
+        assert_eq!(ranges(&rows), [(1, 2), (1, 2)]);
+        assert!(rows.iter().all(|r| (r.drawn, r.points) == (1, 1)));
+    }
+
+    fn classes<'a>(group: &[&'a str], o: &[Outcome]) -> Vec<Vec<&'a str>> {
+        rank_group(group, o)
+    }
+
+    #[test]
+    fn rank_group_of_one_or_none_is_one_class() {
+        assert_eq!(classes(&["a"], &[]), vec![vec!["a"]]);
+        assert_eq!(classes(&[], &[]), vec![Vec::<&str>::new()]);
+    }
+
+    #[test]
+    fn rank_group_without_meetings_stays_one_class() {
+        let o = [beat("a", "x"), beat("b", "x")];
+        assert_eq!(classes(&["b", "a", "c"], &o), vec![vec!["b", "a", "c"]]);
+    }
+
+    #[test]
+    fn rank_group_orders_by_mini_table_and_keeps_input_order_in_a_class() {
+        let o = [beat("c", "a"), beat("c", "b"), draw("a", "b")];
+        assert_eq!(
+            classes(&["a", "b", "c"], &o),
+            vec![vec!["c"], vec!["a", "b"]]
+        );
+    }
+
+    #[test]
+    fn rank_group_gives_each_team_its_own_class_on_a_strict_order() {
+        // A strict order: a beats everyone, d beats b and c, b beats c.
+        let o = [
+            beat("a", "b"),
+            beat("a", "c"),
+            beat("a", "d"),
+            beat("d", "b"),
+            beat("b", "c"),
+            beat("d", "c"),
+        ];
+        let got = classes(&["b", "c", "d", "a"], &o);
+        assert_eq!(got, vec![vec!["a"], vec!["d"], vec!["b"], vec!["c"]]);
+    }
+
+    #[test]
+    fn rank_group_ignores_self_play_and_outsiders() {
+        let o = [beat("a", "a"), beat("a", "zed"), beat("zed", "b")];
+        assert_eq!(classes(&["a", "b"], &o), vec![vec!["a", "b"]]);
     }
 
     #[test]
