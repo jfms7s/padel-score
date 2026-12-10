@@ -601,24 +601,7 @@ async fn undo_of_time_up_is_reasserted() {
     let time_up_seq = ev.view(&one[1]).await.events.last().unwrap().seq;
 
     // The scorer undoes the time-up.
-    let m = ev
-        .store()
-        .match_owned_by(&one[1], &ev.owner)
-        .await
-        .unwrap()
-        .unwrap();
-    let req = CommandRequest {
-        client_id: "undo-time-up".into(),
-        batch: false,
-        base_revision: m.revision,
-        commands: vec![Command::Undo {
-            target_seq: time_up_seq,
-        }],
-    };
-    match apply_command(ev.store(), &m, req, Authority::Scorer, NOW)
-        .await
-        .unwrap()
-    {
+    match scorer_undoes(&ev, &one[1], time_up_seq).await {
         CommandOutcome::Applied(view) => {
             assert!(view.events.iter().all(|e| e.event != Event::TimeUp));
         }
@@ -849,6 +832,25 @@ async fn flag_is_cleared_on_a_finished_match_without_a_time_up() {
     assert_eq!(ev.rows(&one[0]).await, rows);
 }
 
+/// The scorer undoes the event `target_seq` of the match.
+async fn scorer_undoes(ev: &Ev, match_id: &str, target_seq: i64) -> CommandOutcome {
+    let m = ev
+        .store()
+        .match_owned_by(match_id, &ev.owner)
+        .await
+        .unwrap()
+        .unwrap();
+    let req = CommandRequest {
+        client_id: "undo-time-up".into(),
+        batch: false,
+        base_revision: m.revision,
+        commands: vec![Command::Undo { target_seq }],
+    };
+    apply_command(ev.store(), &m, req, Authority::Scorer, NOW)
+        .await
+        .unwrap()
+}
+
 /// Slot 1 played to its end with one point on the second match: both got their time-up.
 async fn time_called_after_a_point(ev: &Ev) -> Vec<String> {
     let one = ev.slot(1).await;
@@ -888,23 +890,7 @@ async fn reasserted_time_up_tells_the_match_the_event_and_its_owner() {
     let ev = running(None).await;
     let one = time_called_after_a_point(&ev).await;
     let time_up_seq = ev.view(&one[1]).await.events.last().unwrap().seq;
-    let m = ev
-        .store()
-        .match_owned_by(&one[1], &ev.owner)
-        .await
-        .unwrap()
-        .unwrap();
-    let req = CommandRequest {
-        client_id: "undo-time-up".into(),
-        batch: false,
-        base_revision: m.revision,
-        commands: vec![Command::Undo {
-            target_seq: time_up_seq,
-        }],
-    };
-    apply_command(ev.store(), &m, req, Authority::Scorer, NOW)
-        .await
-        .unwrap();
+    scorer_undoes(&ev, &one[1], time_up_seq).await;
 
     let mut match_sub = ev.state.hub.subscribe(&one[1]);
     let mut event_sub = ev.state.hub.subscribe_event(&ev.id);

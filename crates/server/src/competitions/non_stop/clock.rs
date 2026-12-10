@@ -352,6 +352,24 @@ async fn end_slot_in(
     mark_done_in(tx, event_id, slot, now_ms).await
 }
 
+/// Runs one tap on `slot` against the event's `slots`.
+async fn apply_action_in(
+    tx: &mut Tx<'_>,
+    ev: &Competition,
+    slots: &[SlotRow],
+    action: ClockAction,
+    slot: u32,
+    now_ms: i64,
+) -> Result<(), StoreError> {
+    let target = slots.iter().find(|s| s.slot == slot);
+    match action {
+        ClockAction::Start => start_slot_in(tx, ev, slots, slot, now_ms).await,
+        ClockAction::Pause => pause_slot_in(tx, &ev.id, target, slot, now_ms).await,
+        ClockAction::Resume => resume_slot_in(tx, &ev.id, target, now_ms).await,
+        ClockAction::End => end_slot_in(tx, &ev.id, target, slot, now_ms).await,
+    }
+}
+
 impl Store {
     /// The coordinator's clock tap on `slot` (the slot their screen showed, so a stale or
     /// doubled tap is refused). One `BEGIN IMMEDIATE`.
@@ -369,13 +387,7 @@ impl Store {
             .ok_or(StoreError::NotFound)?;
         check_clock_event(&ev)?;
         let slots = slots_in(&mut tx, event_id).await?;
-        let target = slots.iter().find(|s| s.slot == slot);
-        match action {
-            ClockAction::Start => start_slot_in(&mut tx, &ev, &slots, slot, now_ms).await?,
-            ClockAction::Pause => pause_slot_in(&mut tx, event_id, target, slot, now_ms).await?,
-            ClockAction::Resume => resume_slot_in(&mut tx, event_id, target, now_ms).await?,
-            ClockAction::End => end_slot_in(&mut tx, event_id, target, slot, now_ms).await?,
-        }
+        apply_action_in(&mut tx, &ev, &slots, action, slot, now_ms).await?;
         tx.commit().await?;
         Ok(())
     }
