@@ -10,6 +10,7 @@
 use std::fmt;
 
 use padel_scoring::{Event, Format, RulesError, Start};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use sqlx::sqlite::SqliteRow;
 use sqlx::{Row, SqliteConnection, SqlitePool};
@@ -240,14 +241,19 @@ pub(crate) fn decode<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, sqlx::E
     serde_json::from_str(text).map_err(json_error)
 }
 
+/// A column holding JSON text, decoded.
+fn json_column<T: DeserializeOwned>(row: &SqliteRow, name: &str) -> Result<T, sqlx::Error> {
+    decode(row.try_get::<&str, _>(name)?)
+}
+
 pub(crate) fn match_from_row(row: &SqliteRow) -> Result<StoredMatch, sqlx::Error> {
     Ok(StoredMatch {
         id: row.try_get("id")?,
         scorer_token: row.try_get("scorer_token")?,
         spectator_token: row.try_get("spectator_token")?,
-        format: decode(row.try_get::<&str, _>("format")?)?,
-        start: decode(row.try_get::<&str, _>("start")?)?,
-        teams: decode(row.try_get::<&str, _>("teams")?)?,
+        format: json_column(row, "format")?,
+        start: json_column(row, "start")?,
+        teams: json_column(row, "teams")?,
         revision: row.try_get("revision")?,
         owner_user_id: row.try_get("owner_user_id")?,
         created_at: row.try_get("created_at")?,
@@ -497,6 +503,16 @@ pub async fn create_match_in(
         last_activity_at: now,
         result_locked_at: None,
     };
+    insert_match_row(tx, &stored).await?;
+    let rows: Vec<_> = picked
+        .iter()
+        .map(|(team, position, id)| (*team, *position, id.as_str()))
+        .collect();
+    insert_match_players_in(tx, &stored.id, &rows).await?;
+    Ok(stored)
+}
+
+async fn insert_match_row(tx: &mut Tx<'_>, stored: &StoredMatch) -> Result<(), StoreError> {
     sqlx::query(
         "INSERT INTO matches (id, scorer_token, spectator_token, format, start, teams, \
          revision, owner_user_id, created_at, last_activity_at) \
@@ -509,16 +525,11 @@ pub async fn create_match_in(
     .bind(encode(&stored.start)?)
     .bind(encode(&stored.teams)?)
     .bind(&stored.owner_user_id)
-    .bind(now)
-    .bind(now)
+    .bind(stored.created_at)
+    .bind(stored.last_activity_at)
     .execute(&mut **tx)
     .await?;
-    let rows: Vec<_> = picked
-        .iter()
-        .map(|(team, position, id)| (*team, *position, id.as_str()))
-        .collect();
-    insert_match_players_in(tx, &stored.id, &rows).await?;
-    Ok(stored)
+    Ok(())
 }
 
 /// Give the match a fresh scorer token, so the old link no longer finds it. The spectator token
@@ -680,5 +691,45 @@ mod clean_text_tests {
         assert!(clean_text("abcd", 3, err()).is_err());
         assert_eq!(clean_text("ééé", 3, err()).unwrap(), "ééé");
         assert!(clean_text("éééé", 3, err()).is_err());
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
+mod display_tests {
+    use super::*;
+
+    #[test]
+    fn every_store_error_formats_as_before() {
+        let cases = [
+            (
+                StoreError::InvalidRules(RulesError::InvalidPlayerIndex),
+                "invalid rules: player index must be 0 or 1",
+            ),
+            (StoreError::InvalidTeams, "invalid team names"),
+            (StoreError::InvalidPlayerName, "invalid player name"),
+            (
+                StoreError::InvalidPlayers("too many"),
+                "invalid players: too many",
+            ),
+            (StoreError::NotFound, "not found"),
+            (StoreError::Conflict("locked"), "conflict: locked"),
+            (StoreError::InvalidField("name"), "invalid field: name"),
+            (
+                StoreError::InvalidScore(padel_scoring::InvalidScore::MatchNotFinished),
+                "invalid score: the match is not finished",
+            ),
+            (
+                StoreError::Corrupt("boom".to_owned()),
+                "corrupt match log: boom",
+            ),
+            (
+                StoreError::Db(sqlx::Error::RowNotFound),
+                "database error: no rows returned by a query that expected to return at least one row",
+            ),
+        ];
+        for (err, text) in cases {
+            assert_eq!(err.to_string(), text);
+        }
     }
 }

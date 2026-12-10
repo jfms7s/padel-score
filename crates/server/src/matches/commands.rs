@@ -187,27 +187,25 @@ enum ErrorBody<'a> {
 impl CommandOutcome {
     /// The HTTP status and JSON body for this outcome.
     pub fn to_http(&self) -> Result<(u16, String), serde_json::Error> {
-        Ok(match self {
-            CommandOutcome::Applied(view) => (200, serde_json::to_string(view)?),
-            CommandOutcome::Conflict(view) => {
-                (409, serde_json::to_string(&ErrorBody::Conflict { view })?)
-            }
-            CommandOutcome::Locked(view) => {
-                (409, serde_json::to_string(&ErrorBody::Locked { view })?)
-            }
-            CommandOutcome::Rejected { kind, index } => (
+        match self {
+            CommandOutcome::Applied(view) => reply(200, view),
+            CommandOutcome::Conflict(view) => reply(409, &ErrorBody::Conflict { view }),
+            CommandOutcome::Locked(view) => reply(409, &ErrorBody::Locked { view }),
+            CommandOutcome::Rejected { kind, index } => reply(
                 422,
-                serde_json::to_string(&ErrorBody::Rejected {
+                &ErrorBody::Rejected {
                     kind: *kind,
                     index: *index,
-                })?,
+                },
             ),
-            CommandOutcome::Invalid(message) => {
-                (400, serde_json::to_string(&ErrorBody::Invalid { message })?)
-            }
-            CommandOutcome::Replayed { status, body } => (*status, body.clone()),
-        })
+            CommandOutcome::Invalid(message) => reply(400, &ErrorBody::Invalid { message }),
+            CommandOutcome::Replayed { status, body } => Ok((*status, body.clone())),
+        }
     }
+}
+
+fn reply<T: Serialize>(status: u16, body: &T) -> Result<(u16, String), serde_json::Error> {
+    Ok((status, serde_json::to_string(body)?))
 }
 
 /// The match as clients see it: the score is a replay of the effective events.
@@ -401,22 +399,38 @@ pub async fn set_start(
     let m = match_by_id_in(&mut tx, &m.id)
         .await?
         .ok_or(StoreError::NotFound)?;
-    if authority == Authority::Scorer && m.result_locked_at.is_some() {
-        return Err(StoreError::Conflict("locked"));
-    }
-    if head_seq_in(&mut tx, &m.id).await? > 0 {
-        return Err(StoreError::Conflict("already_started"));
-    }
+    check_can_start(&mut tx, &m, authority).await?;
     start.validate()?;
     set_start_in(&mut tx, &m.id, &start).await?;
     touch(&mut tx, &m.id, now).await?;
-    let m = match_by_id_in(&mut tx, &m.id)
-        .await?
-        .ok_or(StoreError::NotFound)?;
-    let events = events_in(&mut tx, &m.id).await?;
-    let view = view_of(&m, &events).map_err(corrupt)?;
+    let (_, view) = reload(&mut tx, &m.id).await?;
     tx.commit().await?;
     Ok(view)
+}
+
+/// The scorer token cannot change a locked match, and nobody changes who serves once a row exists.
+async fn check_can_start(
+    tx: &mut Tx<'_>,
+    m: &StoredMatch,
+    authority: Authority,
+) -> Result<(), StoreError> {
+    if authority == Authority::Scorer && m.result_locked_at.is_some() {
+        return Err(StoreError::Conflict("locked"));
+    }
+    if head_seq_in(tx, &m.id).await? > 0 {
+        return Err(StoreError::Conflict("already_started"));
+    }
+    Ok(())
+}
+
+/// Re-read the match and its log in `tx` and view them.
+async fn reload(tx: &mut Tx<'_>, match_id: &str) -> Result<(StoredMatch, MatchView), StoreError> {
+    let m = match_by_id_in(tx, match_id)
+        .await?
+        .ok_or(StoreError::NotFound)?;
+    let events = events_in(tx, match_id).await?;
+    let view = view_of(&m, &events).map_err(corrupt)?;
+    Ok((m, view))
 }
 
 /// Delete a match started by mistake, with everything scored on it. Only an unfinished match
@@ -427,16 +441,22 @@ pub async fn delete_unfinished(store: &Store, m: &StoredMatch) -> Result<(), Sto
     let m = match_by_id_in(&mut tx, &m.id)
         .await?
         .ok_or(StoreError::NotFound)?;
-    if is_event_match_in(&mut tx, &m.id).await? {
+    check_deletable(&mut tx, &m).await?;
+    delete_match_in(&mut tx, &m.id).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Not an event's match, and not finished.
+async fn check_deletable(tx: &mut Tx<'_>, m: &StoredMatch) -> Result<(), StoreError> {
+    if is_event_match_in(tx, &m.id).await? {
         return Err(StoreError::Conflict("event_match"));
     }
-    let events = events_in(&mut tx, &m.id).await?;
-    let view = view_of(&m, &events).map_err(corrupt)?;
+    let events = events_in(tx, &m.id).await?;
+    let view = view_of(m, &events).map_err(corrupt)?;
     if matches!(view.score.status, Status::Finished { .. }) {
         return Err(StoreError::Conflict("finished"));
     }
-    delete_match_in(&mut tx, &m.id).await?;
-    tx.commit().await?;
     Ok(())
 }
 
@@ -576,6 +596,134 @@ async fn save(
     save_result(tx, match_id, client_id, status, &body).await
 }
 
+/// What a request amounts to once the stored match is read, before anything is written.
+enum Verdict {
+    /// Answer with this outcome and write nothing; it is not saved for the `client_id`.
+    Refuse(CommandOutcome),
+    /// The engine refused a command of this request: save the outcome for the `client_id`, and
+    /// write nothing else.
+    Reject(CommandOutcome),
+    /// Mark `replaced` as replaced and write the plan.
+    Write { plan: Plan, replaced: Vec<i64> },
+}
+
+/// Decide a request against the stored match and its log, in this order: the scorer lock, the
+/// guard, the undos, the event cap, then a replay of the candidate log.
+fn decide(
+    m: &StoredMatch,
+    events: &[StoredEvent],
+    guard: &Guard,
+    commands: &[Command],
+    authority: Authority,
+) -> Result<Verdict, StoreError> {
+    let refuse = |view: Result<MatchView, ReplayError>,
+                  outcome: fn(MatchView) -> CommandOutcome| {
+        view.map(outcome).map(Verdict::Refuse).map_err(corrupt)
+    };
+    if authority == Authority::Scorer && m.result_locked_at.is_some() {
+        return refuse(view_of(m, events), CommandOutcome::Locked);
+    }
+    let head_seq = head_seq_of(events);
+    let Some(replaced) = replaced_by(guard, m.revision, events, head_seq) else {
+        return refuse(view_of(m, events), CommandOutcome::Conflict);
+    };
+    let effective = events
+        .iter()
+        .filter(|e| e.state == EventState::Effective && !replaced.contains(&e.seq))
+        .map(|e| Candidate {
+            seq: e.seq,
+            event: e.event,
+            origin: None,
+        })
+        .collect();
+    let Some(plan) = plan(effective, head_seq, commands) else {
+        return refuse(view_of(m, events), CommandOutcome::Conflict);
+    };
+    // Counted on events read inside the caller's write transaction, so two requests cannot both
+    // pass it; after the
+    // saved-result lookup, so a resend of a saved command still answers as before. What ends a
+    // match is exempt (see `MAX_EVENT_ROWS`): the owner's final and the server's time-up.
+    if is_capped(guard, authority) && events.len() + plan.appended.len() > MAX_EVENT_ROWS {
+        return Ok(Verdict::Refuse(CommandOutcome::Invalid(
+            "this match has too many events",
+        )));
+    }
+    match engine_refusal(m, &plan)? {
+        Some(outcome) => Ok(Verdict::Reject(outcome)),
+        None => Ok(Verdict::Write { plan, replaced }),
+    }
+}
+
+/// The owner's typed final locks the match.
+fn locks_match(guard: &Guard, authority: Authority) -> bool {
+    authority == Authority::Owner && matches!(guard, Guard::Final { .. })
+}
+
+/// Whether the request counts against [`MAX_EVENT_ROWS`]: not what ends a match.
+fn is_capped(guard: &Guard, authority: Authority) -> bool {
+    !locks_match(guard, authority) && !matches!(guard, Guard::ServerTimeUp)
+}
+
+/// Replay the candidate log. `Some(Rejected)` when the engine refuses a command of this request;
+/// an error when it refuses anything else, since rules are validated when the match is created
+/// and the stored events replayed cleanly before this request: the log is broken.
+fn engine_refusal(m: &StoredMatch, plan: &Plan) -> Result<Option<CommandOutcome>, StoreError> {
+    let played: Vec<Event> = plan.candidate.iter().map(|c| c.event).collect();
+    let Err(e) = replay(&m.format, &m.start, &played) else {
+        return Ok(None);
+    };
+    let origin = plan.candidate.get(e.index).and_then(|c| c.origin);
+    match (e.kind, origin) {
+        (ErrorKind::InvalidRules(_), _) | (_, None) => Err(corrupt(e)),
+        (kind, Some(index)) => Ok(Some(CommandOutcome::Rejected { kind, index })),
+    }
+}
+
+/// Write the plan to the log, bump the revision and, for the owner's final, lock the match.
+async fn write_log(
+    tx: &mut Tx<'_>,
+    match_id: &str,
+    client_id: &str,
+    plan: &Plan,
+    replaced: &[i64],
+    locks: bool,
+    now: i64,
+) -> Result<(), StoreError> {
+    mark(tx, match_id, replaced, EventState::Replaced).await?;
+    for (seq, event) in &plan.appended {
+        append(tx, match_id, *seq, *event, client_id, now).await?;
+    }
+    // An undo may target a row appended just above, so mark after appending.
+    mark(tx, match_id, &plan.undone, EventState::Undone).await?;
+    touch(tx, match_id, now).await?;
+    if locks {
+        lock_result(tx, match_id, now).await?;
+    }
+    Ok(())
+}
+
+/// Write an accepted plan, and the results projection that follows the log, in `tx`. Returns the
+/// applied outcome and the matches the new result withdrew.
+async fn write_plan(
+    tx: &mut Tx<'_>,
+    match_id: &str,
+    client_id: &str,
+    plan: &Plan,
+    replaced: &[i64],
+    locks: bool,
+    now: i64,
+) -> Result<Executed, StoreError> {
+    write_log(tx, match_id, client_id, plan, replaced, locks, now).await?;
+    let (m, view) = reload(tx, match_id).await?;
+    // The results projection follows the log in the same transaction (rejected or conflicting
+    // commands write nothing).
+    results::sync_in(tx, &m, &view.score, now).await?;
+    let withdrawn = crate::competitions::after_result_in(tx, &m, now).await?;
+    let outcome = CommandOutcome::Applied(view);
+    save(tx, match_id, client_id, &outcome).await?;
+    Ok(Executed { outcome, withdrawn })
+}
+
 async fn execute(
     store: &Store,
     match_id: &str,
@@ -601,78 +749,35 @@ async fn execute(
         .await?
         .ok_or(StoreError::NotFound)?;
     let events = events_in(&mut tx, match_id).await?;
-    if authority == Authority::Scorer && m.result_locked_at.is_some() {
-        return Ok(CommandOutcome::Locked(view_of(&m, &events).map_err(corrupt)?).into());
-    }
-    let head_seq = head_seq_of(&events);
-    let conflict = || -> Result<Executed, StoreError> {
-        Ok(CommandOutcome::Conflict(view_of(&m, &events).map_err(corrupt)?).into())
-    };
-    let locks = authority == Authority::Owner && matches!(guard, Guard::Final { .. });
-    let Some(replaced) = replaced_by(&guard, m.revision, &events, head_seq) else {
-        return conflict();
-    };
+    let verdict = decide(&m, &events, &guard, commands, authority)?;
+    let locks = locks_match(&guard, authority);
+    settle(tx, verdict, match_id, client_id, locks, now).await
+}
 
-    let effective = events
-        .iter()
-        .filter(|e| e.state == EventState::Effective && !replaced.contains(&e.seq))
-        .map(|e| Candidate {
-            seq: e.seq,
-            event: e.event,
-            origin: None,
-        })
-        .collect();
-    let Some(plan) = plan(effective, head_seq, commands) else {
-        return conflict();
-    };
-    // Counted inside this write transaction, so two requests cannot both pass it; after the
-    // saved-result lookup above, so a resend of a saved command still answers as before. What
-    // ends a match is exempt (see `MAX_EVENT_ROWS`): the owner's final and the server's time-up.
-    let capped = !locks && !matches!(guard, Guard::ServerTimeUp);
-    if capped && events.len() + plan.appended.len() > MAX_EVENT_ROWS {
-        return Ok(CommandOutcome::Invalid("this match has too many events").into());
+/// Carry out the verdict: write nothing, save a rejection, or write the plan. Only the last two
+/// commit; a refusal drops `tx` and so rolls back.
+async fn settle(
+    mut tx: Tx<'_>,
+    verdict: Verdict,
+    match_id: &str,
+    client_id: &str,
+    locks: bool,
+    now: i64,
+) -> Result<Executed, StoreError> {
+    match verdict {
+        Verdict::Refuse(outcome) => Ok(outcome.into()),
+        Verdict::Reject(outcome) => {
+            save(&mut tx, match_id, client_id, &outcome).await?;
+            tx.commit().await?;
+            Ok(outcome.into())
+        }
+        Verdict::Write { plan, replaced } => {
+            let done =
+                write_plan(&mut tx, match_id, client_id, &plan, &replaced, locks, now).await?;
+            tx.commit().await?;
+            Ok(done)
+        }
     }
-
-    let played: Vec<Event> = plan.candidate.iter().map(|c| c.event).collect();
-    if let Err(e) = replay(&m.format, &m.start, &played) {
-        let origin = plan.candidate.get(e.index).and_then(|c| c.origin);
-        return match (e.kind, origin) {
-            // Rules are validated when the match is created, and the stored events replayed
-            // cleanly before this request: either failing here means the log is broken.
-            (ErrorKind::InvalidRules(_), _) | (_, None) => Err(corrupt(e)),
-            (kind, Some(index)) => {
-                let outcome = CommandOutcome::Rejected { kind, index };
-                save(&mut tx, match_id, client_id, &outcome).await?;
-                tx.commit().await?;
-                Ok(outcome.into())
-            }
-        };
-    }
-
-    mark(&mut tx, match_id, &replaced, EventState::Replaced).await?;
-    for (seq, event) in &plan.appended {
-        append(&mut tx, match_id, *seq, *event, client_id, now).await?;
-    }
-    // An undo may target a row appended just above, so mark after appending.
-    mark(&mut tx, match_id, &plan.undone, EventState::Undone).await?;
-    touch(&mut tx, match_id, now).await?;
-    if locks {
-        lock_result(&mut tx, match_id, now).await?;
-    }
-
-    let m = match_by_id_in(&mut tx, match_id)
-        .await?
-        .ok_or(StoreError::NotFound)?;
-    let events = events_in(&mut tx, match_id).await?;
-    let view = view_of(&m, &events).map_err(corrupt)?;
-    // The results projection follows the log in the same transaction (rejected or conflicting
-    // commands return above and write nothing).
-    results::sync_in(&mut tx, &m, &view.score, now).await?;
-    let withdrawn = crate::competitions::after_result_in(&mut tx, &m, now).await?;
-    let outcome = CommandOutcome::Applied(view);
-    save(&mut tx, match_id, client_id, &outcome).await?;
-    tx.commit().await?;
-    Ok(Executed { outcome, withdrawn })
 }
 
 #[cfg(test)]

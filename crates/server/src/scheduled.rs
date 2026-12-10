@@ -13,6 +13,7 @@ pub mod api;
 
 use padel_scoring::Format;
 use serde::{Deserialize, Serialize};
+use sqlx::sqlite::SqliteRow;
 use sqlx::{Row, SqliteConnection};
 
 use crate::boards::formation::FILL_CUTOFF_SECS;
@@ -202,9 +203,13 @@ async fn row_in(
     else {
         return Ok(None);
     };
+    Ok(Some(sched_from_row(&r)?))
+}
+
+fn sched_from_row(r: &SqliteRow) -> Result<Sched, StoreError> {
     let format: String = r.try_get(7)?;
     let listing: String = r.try_get(6)?;
-    Ok(Some(Sched {
+    Ok(Sched {
         id: r.try_get(0)?,
         owner_id: r.try_get(1)?,
         owner_name: r.try_get(2)?,
@@ -216,7 +221,7 @@ async fn row_in(
         cancelled: r.try_get(8)?,
         started: r.try_get(9)?,
         spectator_token: r.try_get(10)?,
-    }))
+    })
 }
 
 async fn by_token_in(conn: &mut SqliteConnection, token: &str) -> Result<Sched, StoreError> {
@@ -231,6 +236,18 @@ async fn owned_in(conn: &mut SqliteConnection, owner: &str, id: &str) -> Result<
         .await?
         .filter(|row| row.owner_id == owner)
         .ok_or(StoreError::NotFound)
+}
+
+/// The owner's match, still open to changes: `owned_in` then `check_open`.
+async fn open_owned_in(
+    conn: &mut SqliteConnection,
+    owner: &str,
+    id: &str,
+    now: i64,
+) -> Result<Sched, StoreError> {
+    let row = owned_in(conn, owner, id).await?;
+    check_open(&row, now)?;
+    Ok(row)
 }
 
 /// A match that can no longer be joined or changed.
@@ -513,6 +530,277 @@ async fn take_place_in(
     Ok(())
 }
 
+/// Give `user` the lowest open place, or a spot in the line when it is full.
+async fn claim_in(tx: &mut Tx<'_>, row: &Sched, user: &str, now: i64) -> Result<(), StoreError> {
+    let open = open_slot_in(tx, &row.id).await?;
+    if slot_of_in(tx, &row.id, user).await?.is_some() {
+        return Err(StoreError::Conflict("already_in"));
+    }
+    let queued = in_line_in(tx, &row.id, user).await?;
+    match (open, queued) {
+        (Some(slot), _) => take_place_in(tx, &row.id, user, slot, now).await,
+        (None, true) => Err(StoreError::Conflict("already_in")),
+        (None, false) => join_line_in(tx, &row.id, user, now).await,
+    }
+}
+
+/// Take a spot at the back of the line, unless it already holds [`MAX_LINE`].
+async fn join_line_in(tx: &mut Tx<'_>, id: &str, user: &str, now: i64) -> Result<(), StoreError> {
+    if line_in(tx, id).await?.len() >= MAX_LINE {
+        return Err(StoreError::Conflict("line_full"));
+    }
+    sqlx::query("INSERT INTO scheduled_line (scheduled_id, user_id, joined_at) VALUES (?, ?, ?)")
+        .bind(id)
+        .bind(user)
+        .bind(now)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// Free `user`'s place and let the line fill it, or take them out of the line.
+async fn leave_in(tx: &mut Tx<'_>, row: &Sched, user: &str, now: i64) -> Result<(), StoreError> {
+    let Some(slot) = slot_of_in(tx, &row.id, user).await? else {
+        return leave_line_in(tx, &row.id, user).await;
+    };
+    free_place_in(tx, &row.id, slot).await?;
+    let slot = u8::try_from(slot).map_err(|_| StoreError::Corrupt("place slot".into()))?;
+    fill_from_line_in(tx, row, slot, user, now).await
+}
+
+async fn free_place_in(tx: &mut Tx<'_>, id: &str, slot: i64) -> Result<(), StoreError> {
+    sqlx::query("DELETE FROM scheduled_places WHERE scheduled_id = ? AND slot = ?")
+        .bind(id)
+        .bind(slot)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+/// Drop `user`'s spot in the line; `NotFound` when they had none.
+async fn leave_line_in(tx: &mut Tx<'_>, id: &str, user: &str) -> Result<(), StoreError> {
+    let done = sqlx::query("DELETE FROM scheduled_line WHERE scheduled_id = ? AND user_id = ?")
+        .bind(id)
+        .bind(user)
+        .execute(&mut **tx)
+        .await?;
+    if done.rows_affected() == 0 {
+        return Err(StoreError::NotFound);
+    }
+    Ok(())
+}
+
+/// Set the new start and place on `row`; `true` when either differs. A start must be in the
+/// future.
+fn apply_change(row: &mut Sched, change: ScheduledChange, now: i64) -> Result<bool, StoreError> {
+    let mut changed = false;
+    if let Some(starts_at) = change.starts_at {
+        if starts_at <= now {
+            return Err(StoreError::InvalidField("starts_at"));
+        }
+        changed |= starts_at != row.starts_at;
+        row.starts_at = starts_at;
+    }
+    if let Some(place) = change.place {
+        let place = normalize_place(place.as_deref())?;
+        changed |= place != row.place;
+        row.place = place;
+    }
+    Ok(changed)
+}
+
+/// The owner's entry for a filled place (an account becomes an automatic link), with the
+/// account it is linked to.
+async fn start_player_in(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    place: Filled,
+    now: i64,
+) -> Result<(StartPlayer, Option<String>), StoreError> {
+    let player_id = match (place.player_id, place.user_id) {
+        (Some(player), _) => player,
+        (None, Some(user)) => auto_entry_in(tx, owner, &user, now).await?,
+        (None, None) => return Err(StoreError::Corrupt("empty place".into())),
+    };
+    let (name, linked): (String, Option<String>) =
+        sqlx::query_as("SELECT name, linked_user_id FROM players WHERE id = ?")
+            .bind(&player_id)
+            .fetch_one(&mut **tx)
+            .await?;
+    Ok((StartPlayer { player_id, name }, linked))
+}
+
+/// A new match starts in the future and has a valid format and place; returns the cleaned place.
+fn check_new(new: &NewScheduled, now: i64) -> Result<Option<String>, StoreError> {
+    if new.starts_at <= now {
+        return Err(StoreError::InvalidField("starts_at"));
+    }
+    new.format.validate()?;
+    normalize_place(new.place.as_deref())
+}
+
+/// Store the changed start and place, and tell the players and the line (not the owner).
+async fn save_change_in(
+    tx: &mut Tx<'_>,
+    row: &Sched,
+    owner: &str,
+    now: i64,
+) -> Result<(), StoreError> {
+    sqlx::query("UPDATE scheduled_matches SET starts_at = ?, place = ? WHERE id = ?")
+        .bind(row.starts_at)
+        .bind(&row.place)
+        .bind(&row.id)
+        .execute(&mut **tx)
+        .await?;
+    let who = everyone_in(tx, row, owner).await?;
+    tell_in(tx, NoticeKind::MatchChanged, row, who, now).await
+}
+
+/// A start moved out of the last hour reopens the line's claim on open places.
+async fn refill_open_places_in(
+    tx: &mut Tx<'_>,
+    row: &Sched,
+    owner: &str,
+    now: i64,
+) -> Result<(), StoreError> {
+    for slot in 0..PLACES {
+        if open_slot_in(tx, &row.id).await? == Some(slot) {
+            fill_from_line_in(tx, row, slot, owner, now).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Free the filled `slot`, tell whoever held it (unless it is the owner) and let the line fill it.
+async fn remove_in(
+    tx: &mut Tx<'_>,
+    row: &Sched,
+    slot: u8,
+    owner: &str,
+    now: i64,
+) -> Result<(), StoreError> {
+    let found = filled_in(tx, &row.id)
+        .await?
+        .into_iter()
+        .find(|f| f.slot == slot)
+        .ok_or(StoreError::NotFound)?;
+    free_place_in(tx, &row.id, i64::from(slot)).await?;
+    if let Some(user) = found.user_id.filter(|u| u != owner) {
+        tell_in(tx, NoticeKind::RemovedFromMatch, row, vec![user], now).await?;
+    }
+    fill_from_line_in(tx, row, slot, owner, now).await
+}
+
+/// The owner's entries for the filled places, no entry and no account twice.
+async fn start_players_in(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    filled: Vec<Filled>,
+    now: i64,
+) -> Result<Vec<StartPlayer>, StoreError> {
+    let mut players: Vec<StartPlayer> = Vec::with_capacity(filled.len());
+    let mut accounts: Vec<String> = Vec::new();
+    for place in filled {
+        let (player, linked) = start_player_in(tx, owner, place, now).await?;
+        let account_twice = linked.as_ref().is_some_and(|u| accounts.contains(u));
+        if account_twice || players.iter().any(|p| p.player_id == player.player_id) {
+            return Err(StoreError::Conflict("same_player_twice"));
+        }
+        accounts.extend(linked);
+        players.push(player);
+    }
+    Ok(players)
+}
+
+/// The owner may hold [`MAX_OPEN_SCHEDULED_PER_OWNER`] open matches: not cancelled, started or past.
+async fn check_capacity_in(tx: &mut Tx<'_>, owner: &str, now: i64) -> Result<(), StoreError> {
+    let open: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM scheduled_matches WHERE owner_user_id = ? \
+         AND cancelled_at IS NULL AND match_id IS NULL AND starts_at + ? > ?",
+    )
+    .bind(owner)
+    .bind(MATCH_SECS)
+    .bind(now)
+    .fetch_one(&mut **tx)
+    .await?;
+    if usize::try_from(open).unwrap_or(usize::MAX) >= MAX_OPEN_SCHEDULED_PER_OWNER {
+        return Err(StoreError::Conflict("too_many_scheduled"));
+    }
+    Ok(())
+}
+
+/// The owner's active entries picked for the places, as `(slot, player id, linked account)`,
+/// each entry and each account once.
+async fn pick_places_in(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    places: &[Option<String>],
+) -> Result<Vec<(u8, String, Option<String>)>, StoreError> {
+    let mut picked: Vec<(u8, String, Option<String>)> = Vec::new();
+    for (slot, id) in (0u8..).zip(places) {
+        let Some(id) = id else { continue };
+        let (player, linked) = linked_player_in(tx, owner, id)
+            .await?
+            .filter(|(p, _)| !p.archived)
+            .ok_or(StoreError::InvalidPlayers("unknown player"))?;
+        let twice = picked
+            .iter()
+            .any(|(_, other, user)| *other == player.id || (linked.is_some() && *user == linked));
+        if twice {
+            return Err(StoreError::InvalidPlayers("same player twice"));
+        }
+        picked.push((slot, player.id, linked));
+    }
+    Ok(picked)
+}
+
+async fn insert_scheduled_in(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    id: &str,
+    new: &NewScheduled,
+    place: &Option<String>,
+    now: i64,
+) -> Result<(), StoreError> {
+    sqlx::query(
+        "INSERT INTO scheduled_matches (id, owner_user_id, join_token, starts_at, place, \
+         listing, format, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(id)
+    .bind(owner)
+    .bind(new_token())
+    .bind(new.starts_at)
+    .bind(place)
+    .bind(new.listing.as_str())
+    .bind(encode(&new.format)?)
+    .bind(now)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// The place follows the entry's current link: no copy of the account is stored.
+async fn insert_places_in(
+    tx: &mut Tx<'_>,
+    id: &str,
+    picked: &[(u8, String, Option<String>)],
+    now: i64,
+) -> Result<(), StoreError> {
+    for (slot, player_id, _) in picked {
+        sqlx::query(
+            "INSERT INTO scheduled_places (scheduled_id, slot, player_id, joined_at) \
+             VALUES (?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(i64::from(*slot))
+        .bind(player_id)
+        .bind(now)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
+}
+
 impl Store {
     /// Make a scheduled match for `owner`. The start is in the future, the place and format are
     /// valid and the pre-filled entries are the owner's active ones, each once (and each
@@ -525,67 +813,13 @@ impl Store {
         new: NewScheduled,
         now: i64,
     ) -> Result<ScheduledView, StoreError> {
-        if new.starts_at <= now {
-            return Err(StoreError::InvalidField("starts_at"));
-        }
-        new.format.validate()?;
-        let place = normalize_place(new.place.as_deref())?;
+        let place = check_new(&new, now)?;
         let mut tx = self.begin().await?;
-        let open: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM scheduled_matches WHERE owner_user_id = ? \
-             AND cancelled_at IS NULL AND match_id IS NULL AND starts_at + ? > ?",
-        )
-        .bind(owner)
-        .bind(MATCH_SECS)
-        .bind(now)
-        .fetch_one(&mut *tx)
-        .await?;
-        if usize::try_from(open).unwrap_or(usize::MAX) >= MAX_OPEN_SCHEDULED_PER_OWNER {
-            return Err(StoreError::Conflict("too_many_scheduled"));
-        }
-        let mut picked: Vec<(u8, String, Option<String>)> = Vec::new();
-        for (slot, id) in (0u8..).zip(&new.places) {
-            let Some(id) = id else { continue };
-            let (player, linked) = linked_player_in(&mut tx, owner, id)
-                .await?
-                .filter(|(p, _)| !p.archived)
-                .ok_or(StoreError::InvalidPlayers("unknown player"))?;
-            let twice = picked.iter().any(|(_, other, user)| {
-                *other == player.id || (linked.is_some() && *user == linked)
-            });
-            if twice {
-                return Err(StoreError::InvalidPlayers("same player twice"));
-            }
-            picked.push((slot, player.id, linked));
-        }
+        check_capacity_in(&mut tx, owner, now).await?;
+        let picked = pick_places_in(&mut tx, owner, &new.places).await?;
         let id = uuid::Uuid::new_v4().to_string();
-        sqlx::query(
-            "INSERT INTO scheduled_matches (id, owner_user_id, join_token, starts_at, place, \
-             listing, format, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(&id)
-        .bind(owner)
-        .bind(new_token())
-        .bind(new.starts_at)
-        .bind(&place)
-        .bind(new.listing.as_str())
-        .bind(encode(&new.format)?)
-        .bind(now)
-        .execute(&mut *tx)
-        .await?;
-        // The place follows the entry's current link: no copy of the account is stored.
-        for (slot, player_id, _) in &picked {
-            sqlx::query(
-                "INSERT INTO scheduled_places (scheduled_id, slot, player_id, joined_at) \
-                 VALUES (?, ?, ?, ?)",
-            )
-            .bind(&id)
-            .bind(i64::from(*slot))
-            .bind(player_id)
-            .bind(now)
-            .execute(&mut *tx)
-            .await?;
-        }
+        insert_scheduled_in(&mut tx, owner, &id, &new, &place, now).await?;
+        insert_places_in(&mut tx, &id, &picked, now).await?;
         let row = owned_in(&mut tx, owner, &id).await?;
         let view = view_in(&mut tx, row, Some(owner), now).await?;
         tx.commit().await?;
@@ -621,29 +855,7 @@ impl Store {
         let mut tx = self.begin().await?;
         let row = by_token_in(&mut tx, token).await?;
         check_open(&row, now)?;
-        let open = open_slot_in(&mut tx, &row.id).await?;
-        if slot_of_in(&mut tx, &row.id, user).await?.is_some() {
-            return Err(StoreError::Conflict("already_in"));
-        }
-        let queued = in_line_in(&mut tx, &row.id, user).await?;
-        match (open, queued) {
-            (Some(slot), _) => take_place_in(&mut tx, &row.id, user, slot, now).await?,
-            (None, true) => return Err(StoreError::Conflict("already_in")),
-            (None, false) => {
-                let waiting = line_in(&mut tx, &row.id).await?.len();
-                if waiting >= MAX_LINE {
-                    return Err(StoreError::Conflict("line_full"));
-                }
-                sqlx::query(
-                    "INSERT INTO scheduled_line (scheduled_id, user_id, joined_at) VALUES (?, ?, ?)",
-                )
-                .bind(&row.id)
-                .bind(user)
-                .bind(now)
-                .execute(&mut *tx)
-                .await?;
-            }
-        }
+        claim_in(&mut tx, &row, user, now).await?;
         let view = view_in(&mut tx, row, Some(user), now).await?;
         tx.commit().await?;
         Ok(view)
@@ -661,25 +873,7 @@ impl Store {
         let mut tx = self.begin().await?;
         let row = by_token_in(&mut tx, token).await?;
         check_open(&row, now)?;
-        if let Some(slot) = slot_of_in(&mut tx, &row.id, user).await? {
-            sqlx::query("DELETE FROM scheduled_places WHERE scheduled_id = ? AND slot = ?")
-                .bind(&row.id)
-                .bind(slot)
-                .execute(&mut *tx)
-                .await?;
-            let slot = u8::try_from(slot).map_err(|_| StoreError::Corrupt("place slot".into()))?;
-            fill_from_line_in(&mut tx, &row, slot, user, now).await?;
-        } else {
-            let done =
-                sqlx::query("DELETE FROM scheduled_line WHERE scheduled_id = ? AND user_id = ?")
-                    .bind(&row.id)
-                    .bind(user)
-                    .execute(&mut *tx)
-                    .await?;
-            if done.rows_affected() == 0 {
-                return Err(StoreError::NotFound);
-            }
-        }
+        leave_in(&mut tx, &row, user, now).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -694,37 +888,11 @@ impl Store {
         now: i64,
     ) -> Result<ScheduledView, StoreError> {
         let mut tx = self.begin().await?;
-        let mut row = owned_in(&mut tx, owner, id).await?;
-        check_open(&row, now)?;
-        let mut changed = false;
-        if let Some(starts_at) = change.starts_at {
-            if starts_at <= now {
-                return Err(StoreError::InvalidField("starts_at"));
-            }
-            changed |= starts_at != row.starts_at;
-            row.starts_at = starts_at;
+        let mut row = open_owned_in(&mut tx, owner, id, now).await?;
+        if apply_change(&mut row, change, now)? {
+            save_change_in(&mut tx, &row, owner, now).await?;
         }
-        if let Some(place) = change.place {
-            let place = normalize_place(place.as_deref())?;
-            changed |= place != row.place;
-            row.place = place;
-        }
-        if changed {
-            sqlx::query("UPDATE scheduled_matches SET starts_at = ?, place = ? WHERE id = ?")
-                .bind(row.starts_at)
-                .bind(&row.place)
-                .bind(&row.id)
-                .execute(&mut *tx)
-                .await?;
-            let who = everyone_in(&mut tx, &row, owner).await?;
-            tell_in(&mut tx, NoticeKind::MatchChanged, &row, who, now).await?;
-        }
-        // A start moved out of the last hour reopens the line's claim on open places.
-        for slot in 0..PLACES {
-            if open_slot_in(&mut tx, &row.id).await? == Some(slot) {
-                fill_from_line_in(&mut tx, &row, slot, owner, now).await?;
-            }
-        }
+        refill_open_places_in(&mut tx, &row, owner, now).await?;
         let view = view_in(&mut tx, row, Some(owner), now).await?;
         tx.commit().await?;
         Ok(view)
@@ -740,22 +908,8 @@ impl Store {
         now: i64,
     ) -> Result<ScheduledView, StoreError> {
         let mut tx = self.begin().await?;
-        let row = owned_in(&mut tx, owner, id).await?;
-        check_open(&row, now)?;
-        let found = filled_in(&mut tx, &row.id)
-            .await?
-            .into_iter()
-            .find(|f| f.slot == slot)
-            .ok_or(StoreError::NotFound)?;
-        sqlx::query("DELETE FROM scheduled_places WHERE scheduled_id = ? AND slot = ?")
-            .bind(&row.id)
-            .bind(i64::from(slot))
-            .execute(&mut *tx)
-            .await?;
-        if let Some(user) = found.user_id.filter(|u| u != owner) {
-            tell_in(&mut tx, NoticeKind::RemovedFromMatch, &row, vec![user], now).await?;
-        }
-        fill_from_line_in(&mut tx, &row, slot, owner, now).await?;
+        let row = open_owned_in(&mut tx, owner, id, now).await?;
+        remove_in(&mut tx, &row, slot, owner, now).await?;
         let view = view_in(&mut tx, row, Some(owner), now).await?;
         tx.commit().await?;
         Ok(view)
@@ -769,8 +923,7 @@ impl Store {
         now: i64,
     ) -> Result<ScheduledView, StoreError> {
         let mut tx = self.begin().await?;
-        let mut row = owned_in(&mut tx, owner, id).await?;
-        check_open(&row, now)?;
+        let mut row = open_owned_in(&mut tx, owner, id, now).await?;
         sqlx::query("UPDATE scheduled_matches SET cancelled_at = ? WHERE id = ?")
             .bind(now)
             .bind(&row.id)
@@ -802,26 +955,7 @@ impl Store {
         if filled.len() < usize::from(PLACES) {
             return Err(StoreError::Conflict("match_short"));
         }
-        let mut players: Vec<StartPlayer> = Vec::with_capacity(filled.len());
-        let mut accounts: Vec<String> = Vec::new();
-        for place in filled {
-            let player_id = match (place.player_id, place.user_id) {
-                (Some(player), _) => player,
-                (None, Some(user)) => auto_entry_in(&mut tx, owner, &user, now).await?,
-                (None, None) => return Err(StoreError::Corrupt("empty place".into())),
-            };
-            let (name, linked): (String, Option<String>) =
-                sqlx::query_as("SELECT name, linked_user_id FROM players WHERE id = ?")
-                    .bind(&player_id)
-                    .fetch_one(&mut *tx)
-                    .await?;
-            let account_twice = linked.as_ref().is_some_and(|u| accounts.contains(u));
-            if account_twice || players.iter().any(|p| p.player_id == player_id) {
-                return Err(StoreError::Conflict("same_player_twice"));
-            }
-            accounts.extend(linked);
-            players.push(StartPlayer { player_id, name });
-        }
+        let players = start_players_in(&mut tx, owner, filled, now).await?;
         tx.commit().await?;
         Ok(StartPlayers {
             players,
