@@ -322,6 +322,36 @@ async fn pause_slot_in(
     Ok(())
 }
 
+/// Resume: a paused slot counts in again.
+async fn resume_slot_in(
+    tx: &mut Tx<'_>,
+    event_id: &str,
+    target: Option<&SlotRow>,
+    now_ms: i64,
+) -> Result<(), StoreError> {
+    let Some(target) = target.filter(|s| s.state == SlotState::Paused) else {
+        return Err(StoreError::Conflict("clock_not_paused"));
+    };
+    set_running_in(tx, event_id, target, now_ms).await
+}
+
+/// End: a running or paused slot is over now.
+async fn end_slot_in(
+    tx: &mut Tx<'_>,
+    event_id: &str,
+    target: Option<&SlotRow>,
+    slot: u32,
+    now_ms: i64,
+) -> Result<(), StoreError> {
+    if !matches!(
+        target.map(|s| s.state),
+        Some(SlotState::Running | SlotState::Paused)
+    ) {
+        return Err(StoreError::Conflict("clock_not_running"));
+    }
+    mark_done_in(tx, event_id, slot, now_ms).await
+}
+
 impl Store {
     /// The coordinator's clock tap on `slot` (the slot their screen showed, so a stale or
     /// doubled tap is refused). One `BEGIN IMMEDIATE`.
@@ -343,25 +373,26 @@ impl Store {
         match action {
             ClockAction::Start => start_slot_in(&mut tx, &ev, &slots, slot, now_ms).await?,
             ClockAction::Pause => pause_slot_in(&mut tx, event_id, target, slot, now_ms).await?,
-            ClockAction::Resume => {
-                let Some(target) = target.filter(|s| s.state == SlotState::Paused) else {
-                    return Err(StoreError::Conflict("clock_not_paused"));
-                };
-                set_running_in(&mut tx, event_id, target, now_ms).await?;
-            }
-            ClockAction::End => {
-                if !matches!(
-                    target.map(|s| s.state),
-                    Some(SlotState::Running | SlotState::Paused)
-                ) {
-                    return Err(StoreError::Conflict("clock_not_running"));
-                }
-                mark_done_in(&mut tx, event_id, slot, now_ms).await?;
-            }
+            ClockAction::Resume => resume_slot_in(&mut tx, event_id, target, now_ms).await?,
+            ClockAction::End => end_slot_in(&mut tx, event_id, target, slot, now_ms).await?,
         }
         tx.commit().await?;
         Ok(())
     }
+}
+
+/// The slots of running events that meet `$predicate` (SQL over `s`, the slot, with one `?`
+/// for `now_ms`), in play order.
+macro_rules! due_sql {
+    ($predicate:literal) => {
+        concat!(
+            "SELECT s.event_id, s.slot FROM non_stop_slots s \
+             JOIN competitions c ON c.id = s.event_id \
+             WHERE c.status = 'running' AND ",
+            $predicate,
+            " ORDER BY s.event_id, s.slot"
+        )
+    };
 }
 
 /// Slots whose go is due: of running events, not gone yet (`started_at_ms` empty), and either
@@ -373,11 +404,10 @@ pub async fn due_go_in(
 ) -> Result<Vec<(String, u32)>, StoreError> {
     event_slots_at(
         conn,
-        "SELECT s.event_id, s.slot FROM non_stop_slots s \
-         JOIN competitions c ON c.id = s.event_id \
-         WHERE c.status = 'running' AND s.started_at_ms IS NULL \
-         AND ((s.state = 'running' AND s.starts_at_ms <= ?) OR s.state = 'done') \
-         ORDER BY s.event_id, s.slot",
+        due_sql!(
+            "s.started_at_ms IS NULL \
+             AND ((s.state = 'running' AND s.starts_at_ms <= ?) OR s.state = 'done')"
+        ),
         now_ms,
     )
     .await
@@ -407,18 +437,10 @@ pub async fn due_slots_in(
     conn: &mut SqliteConnection,
     now_ms: i64,
 ) -> Result<Vec<(String, u32)>, StoreError> {
-    event_slots_at(
-        conn,
-        "SELECT s.event_id, s.slot FROM non_stop_slots s \
-         JOIN competitions c ON c.id = s.event_id \
-         WHERE s.state = 'running' AND s.ends_at_ms <= ? AND c.status = 'running' \
-         ORDER BY s.event_id, s.slot",
-        now_ms,
-    )
-    .await
+    event_slots_at(conn, "s.state = 'running' AND s.ends_at_ms <= ?", now_ms).await
 }
 
-/// The `(event, slot)` pairs `sql` selects as of `now_ms` (its one `?`).
+/// The `(event, slot)` pairs `sql` (from [`due_sql!`]) selects as of `now_ms`.
 async fn event_slots_at(
     conn: &mut SqliteConnection,
     sql: &'static str,

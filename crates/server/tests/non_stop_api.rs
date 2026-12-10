@@ -849,14 +849,20 @@ async fn flag_is_cleared_on_a_finished_match_without_a_time_up() {
     assert_eq!(ev.rows(&one[0]).await, rows);
 }
 
-#[tokio::test]
-async fn resent_time_up_at_the_same_head_is_not_applied_again() {
-    let ev = running(None).await;
+/// Slot 1 played to its end with one point on the second match: both got their time-up.
+async fn time_called_after_a_point(ev: &Ev) -> Vec<String> {
     let one = ev.slot(1).await;
     ev.clock(ClockAction::Start, 1, T).await;
     fire_due(&ev.state, GO).await;
     ev.tap(&one[1], "play", points(&[Team::A])).await;
     assert_eq!(fire_due(&ev.state, ENDS).await, 2);
+    one
+}
+
+#[tokio::test]
+async fn resent_time_up_at_the_same_head_is_not_applied_again() {
+    let ev = running(None).await;
+    let one = time_called_after_a_point(&ev).await;
     // Remove the time-up row so the log head is back where it was: the next request for it
     // carries the same client id, so the saved answer comes back.
     let head = ev.view(&one[1]).await.head_seq;
@@ -880,11 +886,7 @@ async fn resent_time_up_at_the_same_head_is_not_applied_again() {
 #[tokio::test]
 async fn reasserted_time_up_tells_the_match_the_event_and_its_owner() {
     let ev = running(None).await;
-    let one = ev.slot(1).await;
-    ev.clock(ClockAction::Start, 1, T).await;
-    fire_due(&ev.state, GO).await;
-    ev.tap(&one[1], "play", points(&[Team::A])).await;
-    assert_eq!(fire_due(&ev.state, ENDS).await, 2);
+    let one = time_called_after_a_point(&ev).await;
     let time_up_seq = ev.view(&one[1]).await.events.last().unwrap().seq;
     let m = ev
         .store()

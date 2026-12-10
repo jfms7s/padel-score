@@ -71,8 +71,19 @@ async fn clear_match_in(
     Ok(Some(view))
 }
 
-/// Whether `sql` (a `SELECT 1` over `event_id`, `slot` and `now_ms`, in that order) finds the
-/// slot, read under the write lock.
+/// `SELECT 1` when the slot of a running event meets `$predicate` (SQL over `s`, the slot, with
+/// one `?` for `now_ms`); binds are `event_id`, `slot`, `now_ms`.
+macro_rules! slot_due_sql {
+    ($predicate:literal) => {
+        concat!(
+            "SELECT 1 FROM non_stop_slots s JOIN competitions c ON c.id = s.event_id \
+             WHERE s.event_id = ? AND s.slot = ? AND c.status = 'running' AND ",
+            $predicate
+        )
+    };
+}
+
+/// Whether `sql` (from [`slot_due_sql!`]) still finds the slot, read under the write lock.
 async fn slot_still_due(
     tx: &mut Tx<'_>,
     sql: &'static str,
@@ -129,10 +140,10 @@ pub async fn go_slot(
     let mut tx = store.begin().await?;
     let due = slot_still_due(
         &mut tx,
-        "SELECT 1 FROM non_stop_slots s JOIN competitions c ON c.id = s.event_id \
-         WHERE s.event_id = ? AND s.slot = ? AND c.status = 'running' \
-         AND s.started_at_ms IS NULL \
-         AND ((s.state = 'running' AND s.starts_at_ms <= ?) OR s.state = 'done')",
+        slot_due_sql!(
+            "s.started_at_ms IS NULL \
+             AND ((s.state = 'running' AND s.starts_at_ms <= ?) OR s.state = 'done')"
+        ),
         event_id,
         slot,
         now_ms,
@@ -222,9 +233,7 @@ pub async fn end_slot(
     let mut tx = store.begin().await?;
     let due = slot_still_due(
         &mut tx,
-        "SELECT 1 FROM non_stop_slots s JOIN competitions c ON c.id = s.event_id \
-         WHERE s.event_id = ? AND s.slot = ? AND c.status = 'running' \
-         AND s.state = 'running' AND s.ends_at_ms <= ?",
+        slot_due_sql!("s.state = 'running' AND s.ends_at_ms <= ?"),
         event_id,
         slot,
         now_ms,
@@ -363,6 +372,40 @@ async fn publish_time_up(
     Ok(())
 }
 
+/// The match and its log head when it still needs a time-up (see [`check_in`]).
+async fn unsettled(
+    state: &AppState,
+    match_id: &str,
+) -> Result<Option<(StoredMatch, i64)>, StoreError> {
+    let mut conn = acquire(&state.store).await?;
+    check_in(&mut conn, match_id).await
+}
+
+/// What the runner does once the time-up request of `m` has an answer. Returns whether a
+/// `TimeUp` was applied.
+async fn follow_up(
+    state: &AppState,
+    m: &StoredMatch,
+    step: TimeUpStep,
+) -> Result<bool, StoreError> {
+    match step {
+        TimeUpStep::Applied(view) => {
+            publish_time_up(state, m, *view).await?;
+            settle(&state.store, &m.id).await?;
+            Ok(true)
+        }
+        TimeUpStep::Settle => {
+            settle(&state.store, &m.id).await?;
+            Ok(false)
+        }
+        TimeUpStep::ClearForGood => {
+            clear_for_good(&state.store, &m.id).await?;
+            Ok(false)
+        }
+        TimeUpStep::Retry => Ok(false),
+    }
+}
+
 /// Call time on one flagged match. Returns whether a `TimeUp` was applied; an error leaves the
 /// flag set for the next pass.
 async fn time_up_match(
@@ -370,32 +413,13 @@ async fn time_up_match(
     match_id: &str,
     now_secs: i64,
 ) -> Result<bool, StoreError> {
-    let check = {
-        let mut conn = acquire(&state.store).await?;
-        check_in(&mut conn, match_id).await?
-    };
-    let Some((m, head_seq)) = check else {
+    let Some((m, head_seq)) = unsettled(state, match_id).await? else {
         settle(&state.store, match_id).await?;
         return Ok(false);
     };
     let client_id = format!("time_up:{match_id}:{head_seq}");
     let outcome = call_time_up(&state.store, &m, &client_id, now_secs).await?;
-    match time_up_step(match_id, outcome) {
-        TimeUpStep::Applied(view) => {
-            publish_time_up(state, &m, *view).await?;
-            settle(&state.store, match_id).await?;
-            Ok(true)
-        }
-        TimeUpStep::Settle => {
-            settle(&state.store, match_id).await?;
-            Ok(false)
-        }
-        TimeUpStep::ClearForGood => {
-            clear_for_good(&state.store, match_id).await?;
-            Ok(false)
-        }
-        TimeUpStep::Retry => Ok(false),
-    }
+    follow_up(state, &m, time_up_step(match_id, outcome)).await
 }
 
 /// Step 2b: every flagged match of a slot that has gone gets its time-up, unless it is
@@ -494,34 +518,35 @@ pub async fn run_clock(state: AppState) {
 mod tests {
     use super::*;
     use crate::matches::store::Teams;
-    use padel_scoring::{DeuceRule, ErrorKind, Format, Player, Start, Team, replay};
+    use padel_scoring::{DeuceRule, ErrorKind, Format, Player, Start, Team};
 
     fn view(revision: i64) -> MatchView {
-        let format = Format::Timed {
-            deuce: DeuceRule::GoldenPoint,
-            draws_allowed: false,
-        };
-        let start = Start {
-            first_server: Player {
-                team: Team::A,
-                index: 0,
-            },
-            other_first_server: 0,
-        };
-        MatchView {
+        let m = StoredMatch {
             id: "m1".into(),
-            format,
-            start,
+            scorer_token: String::new(),
+            spectator_token: String::new(),
+            format: Format::Timed {
+                deuce: DeuceRule::GoldenPoint,
+                draws_allowed: false,
+            },
+            start: Start {
+                first_server: Player {
+                    team: Team::A,
+                    index: 0,
+                },
+                other_first_server: 0,
+            },
             teams: Teams {
                 a: ["A1".into(), "A2".into()],
                 b: ["B1".into(), "B2".into()],
             },
             revision,
-            head_seq: 0,
-            events: Vec::new(),
-            score: replay(&format, &start, &[]).unwrap(),
-            locked: false,
-        }
+            owner_user_id: None,
+            created_at: 0,
+            last_activity_at: 0,
+            result_locked_at: None,
+        };
+        view_of(&m, &[]).unwrap()
     }
 
     #[test]

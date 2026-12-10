@@ -19,7 +19,7 @@ use super::{Audience, Competition, EventTeam, Status, teams_in};
 use crate::matches::results::FinalScore;
 use crate::matches::store::{StoreError, Tx};
 use clock::{current_clock, slot_of_match_in, slots_in};
-use schedule::{Pairing, plan_slots, round_robin};
+use schedule::{Pairing, SlotPlan, plan_slots, round_robin};
 use standings::{Outcome, StandingRow, places_of};
 
 pub const DEFAULT_MATCH_MINUTES: u32 = 15;
@@ -143,14 +143,34 @@ fn team_order(settings: &Settings, teams: usize) -> Result<Vec<usize>, StoreErro
     Ok(order)
 }
 
+/// The two teams and the court of one pairing of the plan.
+fn resolve_pairing<'a>(
+    order: &[usize],
+    teams: &'a [EventTeam],
+    courts: &'a [Court],
+    pairing: &Pairing,
+    court_idx: usize,
+) -> Result<([&'a EventTeam; 2], &'a Court), StoreError> {
+    let team_of = |i: usize| {
+        order
+            .get(i)
+            .and_then(|&t| teams.get(t))
+            .ok_or_else(|| StoreError::Corrupt("schedule names a missing team".into()))
+    };
+    let pair = [team_of(pairing.a)?, team_of(pairing.b)?];
+    let court = courts
+        .get(court_idx)
+        .ok_or_else(|| StoreError::Corrupt("schedule names a missing court".into()))?;
+    Ok((pair, court))
+}
+
 /// Creates one scheduled match: the event match on its court, queued, and its slot link.
 async fn create_slot_match_in(
     tx: &mut Tx<'_>,
     ev: &Competition,
     slot: u32,
     pairing: &Pairing,
-    teams: [&EventTeam; 2],
-    court: &Court,
+    (teams, court): ([&EventTeam; 2], &Court),
     now: i64,
 ) -> Result<(), StoreError> {
     let label = format!("Round {}, match {}", pairing.round, pairing.index);
@@ -167,6 +187,28 @@ async fn create_slot_match_in(
     Ok(())
 }
 
+/// Inserts a `ready` slot of the plan.
+async fn insert_slot_in(
+    tx: &mut Tx<'_>,
+    event_id: &str,
+    plan: &SlotPlan,
+    duration_ms: i64,
+) -> Result<(), StoreError> {
+    sqlx::query(
+        "INSERT INTO non_stop_slots (event_id, slot, round, wave, state, duration_ms, \
+         remaining_ms) VALUES (?, ?, ?, ?, 'ready', ?, ?)",
+    )
+    .bind(event_id)
+    .bind(plan.slot)
+    .bind(plan.round)
+    .bind(plan.wave)
+    .bind(duration_ms)
+    .bind(duration_ms)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 /// Creates the whole schedule: every slot, and every match queued on its court in play order.
 pub async fn on_start(tx: &mut Tx<'_>, ev: &Competition, now: i64) -> Result<(), StoreError> {
     let settings = settings_of(ev)?;
@@ -176,30 +218,10 @@ pub async fn on_start(tx: &mut Tx<'_>, ev: &Competition, now: i64) -> Result<(),
     let rounds = round_robin(teams.len(), settings.legs);
     let duration_ms = i64::from(settings.match_minutes) * 60_000;
     for plan in plan_slots(&rounds, courts.len()) {
-        sqlx::query(
-            "INSERT INTO non_stop_slots (event_id, slot, round, wave, state, duration_ms, \
-             remaining_ms) VALUES (?, ?, ?, ?, 'ready', ?, ?)",
-        )
-        .bind(&ev.id)
-        .bind(plan.slot)
-        .bind(plan.round)
-        .bind(plan.wave)
-        .bind(duration_ms)
-        .bind(duration_ms)
-        .execute(&mut **tx)
-        .await?;
+        insert_slot_in(tx, &ev.id, &plan, duration_ms).await?;
         for (pairing, court_idx) in &plan.matches {
-            let team_of = |i: usize| {
-                order
-                    .get(i)
-                    .and_then(|&t| teams.get(t))
-                    .ok_or_else(|| StoreError::Corrupt("schedule names a missing team".into()))
-            };
-            let pair = [team_of(pairing.a)?, team_of(pairing.b)?];
-            let court = courts
-                .get(*court_idx)
-                .ok_or_else(|| StoreError::Corrupt("schedule names a missing court".into()))?;
-            create_slot_match_in(tx, ev, plan.slot, pairing, pair, court, now).await?;
+            let resolved = resolve_pairing(&order, &teams, &courts, pairing, *court_idx)?;
+            create_slot_match_in(tx, ev, plan.slot, pairing, resolved, now).await?;
         }
     }
     Ok(())
