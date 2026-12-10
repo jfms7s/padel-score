@@ -7,17 +7,26 @@ const MAX_NEXT = 2048;
 const BASE = 'https://padel-score.invalid';
 
 /**
- * `raw` when it is a same-site path, else `/`. It must start with one `/` (not `//` or `/\`,
- * which browsers read as another host), and hold no whitespace, control character or backslash
- * (browsers strip or rewrite those, so `/\t/evil` turns into `//evil`). The fragment is dropped:
- * it can carry a secret code. Sign-in itself is never a destination.
+ * Does `raw` look like a same-site path before it is parsed? It must start with one `/` (not `//`
+ * or `/\`, which browsers read as another host), stay short, and hold no whitespace, control
+ * character or backslash (browsers strip or rewrite those, so `/\t/evil` turns into `//evil`),
+ * and no dot segment, plain or percent-encoded (they resolve away, and `/.//evil` resolves to
+ * `//evil`).
+ */
+function isPlainPath(raw: string | null | undefined): raw is string {
+	if (typeof raw !== 'string' || raw.length > MAX_NEXT) return false;
+	if (!raw.startsWith('/') || raw.startsWith('//')) return false;
+	if (/[\s\\\u0000-\u001f\u007f]/.test(raw)) return false;
+	return !/%2e/i.test(raw) && !hasDotSegment(raw);
+}
+
+/**
+ * `raw` when it is a same-site path, else `/`. The checks of `isPlainPath` come first; then the
+ * path is parsed against a made-up origin and must stay on it. The fragment is dropped: it can
+ * carry a secret code. Sign-in itself is never a destination.
  */
 export function safeNext(raw: string | null | undefined): string {
-	if (typeof raw !== 'string' || raw.length > MAX_NEXT) return HOME;
-	if (!raw.startsWith('/') || raw.startsWith('//')) return HOME;
-	if (/[\s\\\u0000-\u001f\u007f]/.test(raw)) return HOME;
-	// Dot segments (plain or percent-encoded) resolve away, and `/.//evil` resolves to `//evil`.
-	if (/%2e/i.test(raw) || hasDotSegment(raw)) return HOME;
+	if (!isPlainPath(raw)) return HOME;
 	let url: URL;
 	try {
 		url = new URL(raw, BASE);

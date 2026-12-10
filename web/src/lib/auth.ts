@@ -174,14 +174,18 @@ const MESSAGES: Record<string, string> = {
 
 const FIELDS: Record<string, string> = strings.auth.errors.field;
 
+/** The codes whose words depend on more than the code: a retry time, or which field was wrong. */
+const COMPUTED: Record<string, (e: ApiError) => string> = {
+	network: () => strings.networkError,
+	too_many_requests: (e) => strings.auth.errors.tooMany(Math.max(1, Math.ceil((e.retryAfterSecs ?? 60) / 60))),
+	validation: (e) => FIELDS[e.field ?? ''] ?? FIELDS.other!
+};
+
 /** What to tell the user about a failed account call. */
 export function authMessage(e: unknown): string {
 	if (!(e instanceof ApiError)) return strings.networkError;
-	if (e.code === 'network') return strings.networkError;
-	if (e.code === 'too_many_requests') {
-		return strings.auth.errors.tooMany(Math.max(1, Math.ceil((e.retryAfterSecs ?? 60) / 60)));
-	}
-	if (e.code === 'validation') return FIELDS[e.field ?? ''] ?? FIELDS.other!;
+	const computed = Object.hasOwn(COMPUTED, e.code) ? COMPUTED[e.code] : undefined;
+	if (computed) return computed(e);
 	return MESSAGES[e.code] ?? strings.serverError(e.status);
 }
 
