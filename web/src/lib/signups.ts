@@ -166,8 +166,9 @@ export interface ScheduleDraft {
 }
 
 export function draftFromSchedule(s: Schedule | null, timeZone?: string): ScheduleDraft {
-	const start = s?.starts_at == null ? null : toLocalInputs(s.starts_at, timeZone);
-	const deadline = s?.deadline_at == null ? null : toLocalInputs(s.deadline_at, timeZone);
+	const inputsOf = (at: number | null | undefined) => (at == null ? null : toLocalInputs(at, timeZone));
+	const start = inputsOf(s?.starts_at);
+	const deadline = inputsOf(s?.deadline_at);
 	return {
 		date: start?.date ?? '',
 		time: start?.time ?? '',
@@ -199,6 +200,42 @@ export function draftErrorText(e: DraftError): string {
 }
 
 /**
+ * The start the draft asks for. A start the organiser did not touch is kept as it is:
+ * re-reading the fields would round it to the minute, or pick the wrong hour of a clock change.
+ */
+function startFromDraft(d: ScheduleDraft, current: Schedule | null, timeZone: string | undefined): number | null {
+	if (d.date === '') return null;
+	const saved = current?.starts_at ?? null;
+	if (saved !== null) {
+		const kept = toLocalInputs(saved, timeZone);
+		if (d.date === kept.date && d.time === kept.time) return saved;
+	}
+	return fromLocalInputs(d.date, d.time, timeZone);
+}
+
+/** What sign-ups need that the draft lacks: a start and a team maximum. */
+function signupsError(d: ScheduleDraft, startsAt: number | null): DraftError | null {
+	if (d.signups === 'off') return null;
+	if (startsAt === null) return 'needsDate';
+	return d.max === null ? 'max_teams' : null;
+}
+
+/**
+ * The deadline part of a sign-up event's input: the organiser's own when they chose one, the
+ * server's default when the start changed (or the event is new), and nothing otherwise.
+ */
+function deadlineInput(
+	d: ScheduleDraft,
+	current: Schedule | null,
+	startsAt: number,
+	timeZone: string | undefined
+): { deadline_at?: number | null } | { error: DraftError } {
+	if (!d.deadlineTouched) return current === null || current.starts_at !== startsAt ? { deadline_at: null } : {};
+	if (d.deadlineDate === '' || d.deadlineTime === '') return { error: 'deadline_at' };
+	return { deadline_at: fromLocalInputs(d.deadlineDate, d.deadlineTime, timeZone) };
+}
+
+/**
  * What the draft asks the server to change, or why it can't be asked yet. `current` is the
  * saved schedule (null for a new event). A new event with nothing filled in sends no schedule
  * at all (`ok: undefined`).
@@ -209,20 +246,11 @@ export function scheduleInput(
 	timeZone: string | undefined
 ): { ok: ScheduleInput | undefined } | { error: DraftError } {
 	if ((d.date === '') !== (d.time === '')) return { error: 'bothDateAndTime' };
-	// A start the organiser did not touch is kept as it is: re-reading the fields would round it
-	// to the minute, or pick the wrong hour of a clock change.
-	const savedStart = current?.starts_at ?? null;
-	const startKept =
-		savedStart !== null &&
-		d.date === toLocalInputs(savedStart, timeZone).date &&
-		d.time === toLocalInputs(savedStart, timeZone).time;
-	const startsAt = d.date === '' ? null : startKept ? savedStart : fromLocalInputs(d.date, d.time, timeZone);
+	const startsAt = startFromDraft(d, current, timeZone);
 	const place = d.place.trim() === '' ? null : d.place.trim();
 	if (current === null && startsAt === null && place === null && d.signups === 'off') return { ok: undefined };
-	if (d.signups !== 'off') {
-		if (startsAt === null) return { error: 'needsDate' };
-		if (d.max === null) return { error: 'max_teams' };
-	}
+	const error = signupsError(d, startsAt);
+	if (error !== null) return { error };
 	const input: ScheduleInput = {
 		starts_at: startsAt,
 		place,
@@ -231,10 +259,9 @@ export function scheduleInput(
 		max_teams: d.max
 	};
 	if (d.signups !== 'off' && startsAt !== null) {
-		if (d.deadlineTouched) {
-			if (d.deadlineDate === '' || d.deadlineTime === '') return { error: 'deadline_at' };
-			input.deadline_at = fromLocalInputs(d.deadlineDate, d.deadlineTime, timeZone);
-		} else if (current === null || current.starts_at !== startsAt) input.deadline_at = null;
+		const deadline = deadlineInput(d, current, startsAt, timeZone);
+		if ('error' in deadline) return deadline;
+		Object.assign(input, deadline);
 	}
 	return { ok: input };
 }
