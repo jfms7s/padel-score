@@ -108,48 +108,52 @@ fn default_deadline(starts_at: i64, now: i64) -> i64 {
     }
 }
 
-/// The schedule that results from applying `input` to `current`, or the invalid field. See the
-/// field names in [`StoreError::InvalidField`]: `starts_at`, `place`, `signups`, `min_teams`,
-/// `max_teams`, `deadline_at`.
-pub fn normalize_schedule(
-    kind: Kind,
-    settings: &serde_json::Value,
+/// The start after applying `input`: a changed start must be in the future.
+fn resolve_start(
     current: &Schedule,
     input: &ScheduleInput,
     now: i64,
-) -> Result<Schedule, StoreError> {
-    let starts_at = match input.starts_at {
-        None => current.starts_at,
-        Some(None) => None,
+) -> Result<Option<i64>, StoreError> {
+    match input.starts_at {
+        None => Ok(current.starts_at),
+        Some(None) => Ok(None),
         Some(Some(at)) => {
             if current.starts_at != Some(at) && at <= now {
                 return Err(StoreError::InvalidField("starts_at"));
             }
-            Some(at)
-        }
-    };
-    let place = match &input.place {
-        None => current.place.clone(),
-        Some(raw) => normalize_place(raw.as_deref())?,
-    };
-    let signups = input.signups.unwrap_or(current.signups);
-    let min_teams = input.min_teams.unwrap_or(current.min_teams);
-    let max_teams = input.max_teams.unwrap_or(current.max_teams);
-
-    let turning_on = signups != Signups::Off && current.signups == Signups::Off;
-    if signups != Signups::Off {
-        match starts_at {
-            None => return Err(StoreError::InvalidField("starts_at")),
-            // Opening sign-ups for a start that has already passed.
-            Some(start) if turning_on && start <= now => {
-                return Err(StoreError::InvalidField("starts_at"));
-            }
-            Some(_) => {}
-        }
-        if max_teams.is_none() {
-            return Err(StoreError::InvalidField("max_teams"));
+            Ok(Some(at))
         }
     }
+}
+
+/// Sign-ups need a start (not already passed when they open) and a maximum.
+fn check_signups_open(
+    turning_on: bool,
+    starts_at: Option<i64>,
+    max_teams: Option<u32>,
+    now: i64,
+) -> Result<(), StoreError> {
+    match starts_at {
+        None => return Err(StoreError::InvalidField("starts_at")),
+        // Opening sign-ups for a start that has already passed.
+        Some(start) if turning_on && start <= now => {
+            return Err(StoreError::InvalidField("starts_at"));
+        }
+        Some(_) => {}
+    }
+    if max_teams.is_none() {
+        return Err(StoreError::InvalidField("max_teams"));
+    }
+    Ok(())
+}
+
+/// The minimum and maximum field size fit the kind, and the minimum is within the maximum.
+fn check_team_limits(
+    kind: Kind,
+    settings: &serde_json::Value,
+    min_teams: u32,
+    max_teams: Option<u32>,
+) -> Result<(), StoreError> {
     let min_floor = match kind {
         Kind::Tournament => 4,
         Kind::NonStop => 2,
@@ -157,24 +161,36 @@ pub fn normalize_schedule(
     if min_teams < min_floor {
         return Err(StoreError::InvalidField("min_teams"));
     }
-    if let Some(max) = max_teams {
-        let fits = match kind {
-            Kind::Tournament => TOURNAMENT_SIZES.contains(&max),
-            Kind::NonStop => {
-                let legs = serde_json::from_value::<non_stop::Settings>(settings.clone())
-                    .map_or(1, |s| s.legs);
-                max.is_multiple_of(2) && max >= 2 && max <= max_non_stop_teams(legs)
-            }
-        };
-        if !fits {
-            return Err(StoreError::InvalidField("max_teams"));
+    let Some(max) = max_teams else {
+        return Ok(());
+    };
+    let fits = match kind {
+        Kind::Tournament => TOURNAMENT_SIZES.contains(&max),
+        Kind::NonStop => {
+            let legs = serde_json::from_value::<non_stop::Settings>(settings.clone())
+                .map_or(1, |s| s.legs);
+            max.is_multiple_of(2) && max >= 2 && max <= max_non_stop_teams(legs)
         }
-        if min_teams > max {
-            return Err(StoreError::InvalidField("min_teams"));
-        }
+    };
+    if !fits {
+        return Err(StoreError::InvalidField("max_teams"));
     }
+    if min_teams > max {
+        return Err(StoreError::InvalidField("min_teams"));
+    }
+    Ok(())
+}
 
-    let deadline_at = match (starts_at, input.deadline_at) {
+/// The sign-up deadline for the new start: an explicit one is checked, an absent one is kept
+/// while the start stays, else the default.
+fn resolve_deadline(
+    current: &Schedule,
+    requested: Option<Option<i64>>,
+    starts_at: Option<i64>,
+    turning_on: bool,
+    now: i64,
+) -> Result<Option<i64>, StoreError> {
+    Ok(match (starts_at, requested) {
         (None, Some(Some(_))) => return Err(StoreError::InvalidField("deadline_at")),
         (None, _) => None,
         (Some(start), Some(Some(at))) => {
@@ -193,7 +209,34 @@ pub fn normalize_schedule(
             }
             _ => Some(default_deadline(start, now)),
         },
+    })
+}
+
+/// The schedule that results from applying `input` to `current`, or the invalid field. See the
+/// field names in [`StoreError::InvalidField`]: `starts_at`, `place`, `signups`, `min_teams`,
+/// `max_teams`, `deadline_at`.
+pub fn normalize_schedule(
+    kind: Kind,
+    settings: &serde_json::Value,
+    current: &Schedule,
+    input: &ScheduleInput,
+    now: i64,
+) -> Result<Schedule, StoreError> {
+    let starts_at = resolve_start(current, input, now)?;
+    let place = match &input.place {
+        None => current.place.clone(),
+        Some(raw) => normalize_place(raw.as_deref())?,
     };
+    let signups = input.signups.unwrap_or(current.signups);
+    let min_teams = input.min_teams.unwrap_or(current.min_teams);
+    let max_teams = input.max_teams.unwrap_or(current.max_teams);
+
+    let turning_on = signups != Signups::Off && current.signups == Signups::Off;
+    if signups != Signups::Off {
+        check_signups_open(turning_on, starts_at, max_teams, now)?;
+    }
+    check_team_limits(kind, settings, min_teams, max_teams)?;
+    let deadline_at = resolve_deadline(current, input.deadline_at, starts_at, turning_on, now)?;
     Ok(Schedule {
         starts_at,
         place,
@@ -481,6 +524,67 @@ mod tests {
             ..ScheduleInput::default()
         };
         assert!(normalize_schedule(Kind::Tournament, &json!({}), &on, &same, later).is_ok());
+    }
+
+    #[test]
+    fn deadline_without_a_start_is_refused() {
+        let i = ScheduleInput {
+            deadline_at: Some(Some(NOW + DAY)),
+            ..ScheduleInput::default()
+        };
+        assert_eq!(
+            invalid(normalize(Kind::Tournament, &json!({}), &i)),
+            "deadline_at"
+        );
+        let none = ScheduleInput {
+            deadline_at: Some(None),
+            ..ScheduleInput::default()
+        };
+        let s = normalize(Kind::Tournament, &json!({}), &none).unwrap();
+        assert_eq!(s.deadline_at, None);
+    }
+
+    #[test]
+    fn an_unchanged_start_in_the_past_is_allowed() {
+        let past = Schedule {
+            starts_at: Some(NOW - DAY),
+            deadline_at: Some(NOW - 2 * DAY),
+            ..Schedule::default()
+        };
+        let same = ScheduleInput {
+            starts_at: Some(Some(NOW - DAY)),
+            place: Some(Some("Club".to_owned())),
+            ..ScheduleInput::default()
+        };
+        let s = normalize_schedule(Kind::Tournament, &json!({}), &past, &same, NOW).unwrap();
+        assert_eq!(s.starts_at, Some(NOW - DAY));
+        assert_eq!(s.deadline_at, Some(NOW - 2 * DAY));
+    }
+
+    #[test]
+    fn the_first_failing_field_decides_the_error() {
+        let all_bad = ScheduleInput {
+            starts_at: Some(Some(NOW)),
+            place: Some(Some("x".repeat(81))),
+            signups: Some(Signups::Public),
+            min_teams: Some(1),
+            max_teams: Some(Some(5)),
+            deadline_at: Some(Some(NOW - 1)),
+        };
+        let mut i = all_bad.clone();
+        let check = |i: &ScheduleInput| invalid(normalize(Kind::Tournament, &json!({}), i));
+        assert_eq!(check(&i), "starts_at");
+        i.starts_at = Some(Some(NOW + 3 * DAY));
+        assert_eq!(check(&i), "place");
+        i.place = None;
+        i.max_teams = Some(None);
+        assert_eq!(check(&i), "max_teams");
+        i.max_teams = Some(Some(5));
+        assert_eq!(check(&i), "min_teams");
+        i.min_teams = Some(4);
+        assert_eq!(check(&i), "max_teams");
+        i.max_teams = Some(Some(8));
+        assert_eq!(check(&i), "deadline_at");
     }
 
     #[test]
