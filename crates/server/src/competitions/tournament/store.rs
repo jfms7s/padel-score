@@ -4,12 +4,13 @@
 //! functions run in the caller's transaction and take `now` as a parameter.
 
 use serde::{Deserialize, Serialize};
-use sqlx::{Row, SqliteConnection};
+use sqlx::sqlite::SqliteRow;
+use sqlx::{FromRow, SqliteConnection};
 
 use super::bracket::{Bracket, Layout, Node, Plan, Pos, Side, Source, shuffle};
 use super::settings_of;
 use crate::competitions::courts::{
-    advance_court_in, assign_in, courts_in, create_event_match_in, next_queued_in,
+    Court, advance_court_in, assign_in, courts_in, create_event_match_in, next_queued_in,
 };
 use crate::competitions::places::{Place, validate_places, write_placings_in};
 use crate::competitions::{
@@ -41,30 +42,11 @@ pub async fn load_in(
     if rows.is_empty() {
         return Ok(None);
     }
-    let mut stored = Vec::with_capacity(rows.len());
-    let mut teams = 0;
-    for row in &rows {
-        let pos = Pos {
-            place_from: to_u32(row.try_get("place_from")?)?,
-            size: to_u32(row.try_get("size")?)?,
-            idx: to_u32(row.try_get("idx")?)?,
-        };
-        teams = teams.max(pos.size);
-        let winner: Option<String> = row.try_get("winner")?;
-        let node = Node {
-            pos,
-            teams: [row.try_get("team_a_id")?, row.try_get("team_b_id")?],
-            match_id: row.try_get("match_id")?,
-            started: row.try_get("started")?,
-            winner: match winner.as_deref() {
-                Some("a") => Some(Side::A),
-                Some("b") => Some(Side::B),
-                _ => None,
-            },
-            held: row.try_get("held")?,
-        };
-        stored.push(node);
-    }
+    let stored = rows
+        .iter()
+        .map(node_from_row)
+        .collect::<Result<Vec<_>, _>>()?;
+    let teams = stored.iter().map(|n| n.pos.size).max().unwrap_or(0);
     let layout = Layout::new(teams as usize, settings_of(ev).full_placement)
         .ok_or_else(|| StoreError::Corrupt("the bracket has an unsupported size".into()))?;
     let mut nodes = Vec::with_capacity(stored.len());
@@ -76,6 +58,40 @@ pub async fn load_in(
         nodes.push(node.clone());
     }
     Ok(Some(Bracket { layout, nodes }))
+}
+
+/// One row of the [`load_in`] query.
+#[derive(sqlx::FromRow)]
+struct NodeRow {
+    place_from: i64,
+    size: i64,
+    idx: i64,
+    team_a_id: Option<String>,
+    team_b_id: Option<String>,
+    match_id: Option<String>,
+    held: bool,
+    winner: Option<String>,
+    started: bool,
+}
+
+fn node_from_row(row: &SqliteRow) -> Result<Node, StoreError> {
+    let row = NodeRow::from_row(row)?;
+    Ok(Node {
+        pos: Pos {
+            place_from: to_u32(row.place_from)?,
+            size: to_u32(row.size)?,
+            idx: to_u32(row.idx)?,
+        },
+        teams: [row.team_a_id, row.team_b_id],
+        match_id: row.match_id,
+        started: row.started,
+        winner: match row.winner.as_deref() {
+            Some("a") => Some(Side::A),
+            Some("b") => Some(Side::B),
+            _ => None,
+        },
+        held: row.held,
+    })
 }
 
 /// A uniform random `u32` from the OS. Panicking on a missing OS randomness source is
@@ -283,39 +299,58 @@ pub async fn decide_in(
     }
     let pos = node.pos;
     match choice {
-        Choice::Keep => {
-            let plan = Plan {
-                held: vec![(pos, false)],
-                ..Plan::default()
-            };
-            apply_plan_in(tx, ev, &bracket, &plan, now).await?;
-            if ev.status == Status::Finished {
-                rewrite_placings_in(tx, ev, now).await?;
-            }
-            Ok(Vec::new())
-        }
-        Choice::Replay => {
-            if ev.status != Status::Running {
-                return Err(StoreError::Conflict("event_finished"));
-            }
-            let plan = bracket.replay(pos);
-            let mut withdrawn = apply_plan_in(tx, ev, &bracket, &plan, now).await?;
-            // Only applying a plan changes the rows, so reload after one and not per position.
-            let mut current = load_in(tx, ev).await?;
-            for p in bracket.layout.positions() {
-                let Some(bracket) = current.as_ref() else {
-                    break;
-                };
-                if !bracket.node(p).is_some_and(|n| n.held) {
-                    continue;
-                }
-                let plan = bracket.on_result(p);
-                withdrawn.extend(apply_plan_in(tx, ev, bracket, &plan, now).await?);
-                current = load_in(tx, ev).await?;
-            }
-            Ok(withdrawn)
-        }
+        Choice::Keep => keep_in(tx, ev, &bracket, pos, now).await,
+        Choice::Replay => replay_in(tx, ev, &bracket, pos, now).await,
     }
+}
+
+/// `Keep`: clear the hold at `pos`, and after Finish write the placings again.
+async fn keep_in(
+    tx: &mut Tx<'_>,
+    ev: &Competition,
+    bracket: &Bracket,
+    pos: Pos,
+    now: i64,
+) -> Result<Vec<String>, StoreError> {
+    let plan = Plan {
+        held: vec![(pos, false)],
+        ..Plan::default()
+    };
+    apply_plan_in(tx, ev, bracket, &plan, now).await?;
+    if ev.status == Status::Finished {
+        rewrite_placings_in(tx, ev, now).await?;
+    }
+    Ok(Vec::new())
+}
+
+/// `Replay`: discard the later matches the old winner played, then look at every hold still set
+/// again.
+async fn replay_in(
+    tx: &mut Tx<'_>,
+    ev: &Competition,
+    bracket: &Bracket,
+    pos: Pos,
+    now: i64,
+) -> Result<Vec<String>, StoreError> {
+    if ev.status != Status::Running {
+        return Err(StoreError::Conflict("event_finished"));
+    }
+    let plan = bracket.replay(pos);
+    let mut withdrawn = apply_plan_in(tx, ev, bracket, &plan, now).await?;
+    // Only applying a plan changes the rows, so reload after one and not per position.
+    let mut current = load_in(tx, ev).await?;
+    for p in bracket.layout.positions() {
+        let Some(bracket) = current.as_ref() else {
+            break;
+        };
+        if !bracket.node(p).is_some_and(|n| n.held) {
+            continue;
+        }
+        let plan = bracket.on_result(p);
+        withdrawn.extend(apply_plan_in(tx, ev, bracket, &plan, now).await?);
+        current = load_in(tx, ev).await?;
+    }
+    Ok(withdrawn)
 }
 
 /// The bracket's places, if it is complete and they pass `validate_places`.
@@ -485,6 +520,48 @@ impl Store {
     }
 }
 
+async fn set_slots_in(
+    tx: &mut Tx<'_>,
+    ev: &Competition,
+    slots: &[(Pos, Side, Option<String>)],
+) -> Result<(), StoreError> {
+    for (pos, side, team) in slots {
+        set_teams_in(tx, ev, *pos, *side, team.as_deref()).await?;
+    }
+    Ok(())
+}
+
+async fn set_holds_in(
+    tx: &mut Tx<'_>,
+    ev: &Competition,
+    holds: &[(Pos, bool)],
+) -> Result<(), StoreError> {
+    for (pos, held) in holds {
+        set_held_in(tx, ev, *pos, *held).await?;
+    }
+    Ok(())
+}
+
+async fn set_held_in(
+    tx: &mut Tx<'_>,
+    ev: &Competition,
+    pos: Pos,
+    held: bool,
+) -> Result<(), StoreError> {
+    sqlx::query(
+        "UPDATE bracket_matches SET held = ? WHERE event_id = ? AND place_from = ? \
+         AND size = ? AND idx = ?",
+    )
+    .bind(i64::from(held))
+    .bind(&ev.id)
+    .bind(pos.place_from)
+    .bind(pos.size)
+    .bind(pos.idx)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
 /// Carry out a plan, in this order: withdraw the matches, set the slots, create the matches
 /// (labelled by the layout), write the holds, then fill the free courts if the event is
 /// running. Returns the withdrawn match ids, so the caller can close their live streams.
@@ -498,25 +575,11 @@ pub async fn apply_plan_in(
     for match_id in &plan.withdraw {
         withdraw_in(tx, ev, match_id).await?;
     }
-    for (pos, side, team) in &plan.set {
-        set_teams_in(tx, ev, *pos, *side, team.as_deref()).await?;
-    }
+    set_slots_in(tx, ev, &plan.set).await?;
     for pos in &plan.create {
         create_match_for_in(tx, ev, &bracket.layout, *pos, now).await?;
     }
-    for (pos, held) in &plan.held {
-        sqlx::query(
-            "UPDATE bracket_matches SET held = ? WHERE event_id = ? AND place_from = ? \
-             AND size = ? AND idx = ?",
-        )
-        .bind(i64::from(*held))
-        .bind(&ev.id)
-        .bind(pos.place_from)
-        .bind(pos.size)
-        .bind(pos.idx)
-        .execute(&mut **tx)
-        .await?;
-    }
+    set_holds_in(tx, ev, &plan.held).await?;
     if ev.status == Status::Running {
         fill_courts_in(tx, ev).await?;
     }
@@ -600,17 +663,7 @@ pub async fn fill_courts_in(tx: &mut Tx<'_>, ev: &Competition) -> Result<(), Sto
         if waiting.is_empty() {
             break;
         }
-        if let Some(current) = &court.current_match_id {
-            let finished: Option<i64> =
-                sqlx::query_scalar("SELECT 1 FROM match_results WHERE match_id = ? LIMIT 1")
-                    .bind(current)
-                    .fetch_optional(&mut **tx)
-                    .await?;
-            if finished.is_none() {
-                continue;
-            }
-        }
-        if next_queued_in(tx, &court.id).await?.is_some() {
+        if !court_is_free_in(tx, &court).await? {
             continue;
         }
         if let Some(match_id) = waiting.pop_front() {
@@ -618,4 +671,19 @@ pub async fn fill_courts_in(tx: &mut Tx<'_>, ev: &Competition) -> Result<(), Sto
         }
     }
     Ok(())
+}
+
+/// A court is free when its current match is finished or absent and nothing is queued on it.
+async fn court_is_free_in(tx: &mut Tx<'_>, court: &Court) -> Result<bool, StoreError> {
+    if let Some(current) = &court.current_match_id {
+        let finished: Option<i64> =
+            sqlx::query_scalar("SELECT 1 FROM match_results WHERE match_id = ? LIMIT 1")
+                .bind(current)
+                .fetch_optional(&mut **tx)
+                .await?;
+        if finished.is_none() {
+            return Ok(false);
+        }
+    }
+    Ok(next_queued_in(tx, &court.id).await?.is_none())
 }

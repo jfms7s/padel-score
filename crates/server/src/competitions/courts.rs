@@ -16,7 +16,8 @@ use sqlx::sqlite::SqliteRow;
 use sqlx::{Row, SqliteConnection};
 
 use super::{
-    Competition, Status, clean_name, competition_by_id_in, competition_in, not_cancelled, team_in,
+    Competition, EventTeam, Status, clean_name, competition_by_id_in, competition_in,
+    not_cancelled, team_in,
 };
 use crate::matches::store::{
     NewMatch, Store, StoreError, Teams, Tx, create_match_in, rotate_scorer_token_in,
@@ -249,26 +250,89 @@ pub async fn create_event_match_in(
     if ev.status != Status::Running {
         return Err(StoreError::Conflict("event_not_running"));
     }
+    let (a, b) = teams_of_event_in(tx, &ev.id, team_a, team_b).await?;
+    let label = clean_label(label)?;
+    let ordinal = next_ordinal_in(tx, &ev.id).await?;
+    let label = label.unwrap_or_else(|| format!("Match {ordinal}"));
+    let id = insert_match_with_players_in(tx, ev, &a, &b, now).await?;
+    link_match_in(tx, &ev.id, &id, [&a.id, &b.id], &label, ordinal).await?;
+    if court_id.is_some() {
+        // A new match was on no court, so nothing is rotated.
+        assign_in(tx, ev, &id, court_id).await?;
+    }
+    event_match_in(tx, &ev.id, &id)
+        .await?
+        .ok_or(StoreError::NotFound)
+}
+
+/// The next 1-based creation order within the event.
+async fn next_ordinal_in(tx: &mut Tx<'_>, event_id: &str) -> Result<i64, StoreError> {
+    Ok(sqlx::query_scalar(
+        "SELECT COALESCE(MAX(ordinal), 0) + 1 FROM competition_matches WHERE event_id = ?",
+    )
+    .bind(event_id)
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
+/// The `competition_matches` link of a new match.
+async fn link_match_in(
+    tx: &mut Tx<'_>,
+    event_id: &str,
+    match_id: &str,
+    teams: [&str; 2],
+    label: &str,
+    ordinal: i64,
+) -> Result<(), StoreError> {
+    let [team_a, team_b] = teams;
+    sqlx::query(
+        "INSERT INTO competition_matches (match_id, event_id, team_a_id, team_b_id, label, \
+         ordinal) VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(match_id)
+    .bind(event_id)
+    .bind(team_a)
+    .bind(team_b)
+    .bind(label)
+    .bind(ordinal)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Two different teams of the event, else `InvalidField("teams")`.
+async fn teams_of_event_in(
+    tx: &mut Tx<'_>,
+    event_id: &str,
+    team_a: &str,
+    team_b: &str,
+) -> Result<(EventTeam, EventTeam), StoreError> {
     if team_a == team_b {
         return Err(StoreError::InvalidField("teams"));
     }
-    let a = team_in(tx, &ev.id, team_a)
+    let a = team_in(tx, event_id, team_a)
         .await?
         .ok_or(StoreError::InvalidField("teams"))?;
-    let b = team_in(tx, &ev.id, team_b)
+    let b = team_in(tx, event_id, team_b)
         .await?
         .ok_or(StoreError::InvalidField("teams"))?;
-    let label = label
-        .as_deref()
-        .map(|l| clean_name(l, "label"))
-        .transpose()?;
-    let ordinal: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(MAX(ordinal), 0) + 1 FROM competition_matches WHERE event_id = ?",
-    )
-    .bind(&ev.id)
-    .fetch_one(&mut **tx)
-    .await?;
-    let label = label.unwrap_or_else(|| format!("Match {ordinal}"));
+    Ok((a, b))
+}
+
+/// The optional match label, cleaned (`InvalidField("label")`).
+fn clean_label(label: Option<String>) -> Result<Option<String>, StoreError> {
+    label.as_deref().map(|l| clean_name(l, "label")).transpose()
+}
+
+/// The `matches` row for a match between the two teams, named from their players as they are
+/// now, and its four `match_players` rows. Returns the new match id.
+async fn insert_match_with_players_in(
+    tx: &mut Tx<'_>,
+    ev: &Competition,
+    a: &EventTeam,
+    b: &EventTeam,
+    now: i64,
+) -> Result<String, StoreError> {
     let [a1, a2] = &a.players;
     let [b1, b2] = &b.players;
     let m = create_match_in(
@@ -303,25 +367,7 @@ pub async fn create_event_match_in(
         ],
     )
     .await?;
-    sqlx::query(
-        "INSERT INTO competition_matches (match_id, event_id, team_a_id, team_b_id, label, \
-         ordinal) VALUES (?, ?, ?, ?, ?, ?)",
-    )
-    .bind(&m.id)
-    .bind(&ev.id)
-    .bind(&a.id)
-    .bind(&b.id)
-    .bind(&label)
-    .bind(ordinal)
-    .execute(&mut **tx)
-    .await?;
-    if court_id.is_some() {
-        // A new match was on no court, so nothing is rotated.
-        assign_in(tx, ev, &m.id, court_id).await?;
-    }
-    event_match_in(tx, &ev.id, &m.id)
-        .await?
-        .ok_or(StoreError::NotFound)
+    Ok(m.id)
 }
 
 /// Put the match in `court_id`'s queue, or with `None` take it off any court. Returns the id of
@@ -339,50 +385,12 @@ pub async fn assign_in(
     match_id: &str,
     court_id: Option<&str>,
 ) -> Result<Option<String>, StoreError> {
-    not_cancelled(ev)?;
-    if ev.status == Status::Finished {
-        return Err(StoreError::Conflict("event_finished"));
-    }
-    let row = event_match_in(tx, &ev.id, match_id)
-        .await?
-        .ok_or(StoreError::NotFound)?;
-    if is_finished_in(tx, match_id).await? {
-        return Err(StoreError::Conflict("match_finished"));
-    }
-    let target = match court_id {
-        Some(id) => Some(
-            court_in(tx, &ev.id, id)
-                .await?
-                .ok_or(StoreError::InvalidField("court_id"))?,
-        ),
-        None => None,
-    };
+    let (row, target) = assignable_in(tx, ev, match_id, court_id).await?;
     if row.court_id.as_deref() == court_id {
         return Ok(None);
     }
-    let current_on: Option<String> =
-        sqlx::query_scalar("SELECT id FROM courts WHERE current_match_id = ?")
-            .bind(match_id)
-            .fetch_optional(&mut **tx)
-            .await?;
-    let mut rotated = None;
-    if let Some(old) = &current_on {
-        set_current_in(tx, old, None).await?;
-        rotate_scorer_token_in(tx, match_id).await?;
-        rotated = Some(match_id.to_owned());
-    }
-    let seq: Option<i64> = match &target {
-        Some(court) => Some(
-            sqlx::query_scalar(
-                "SELECT COALESCE(MAX(court_seq), 0) + 1 FROM competition_matches \
-                 WHERE court_id = ?",
-            )
-            .bind(&court.id)
-            .fetch_one(&mut **tx)
-            .await?,
-        ),
-        None => None,
-    };
+    let current_on = take_off_current_court_in(tx, match_id).await?;
+    let seq = next_court_seq_in(tx, target.as_ref()).await?;
     sqlx::query("UPDATE competition_matches SET court_id = ?, court_seq = ? WHERE match_id = ?")
         .bind(court_id)
         .bind(seq)
@@ -398,7 +406,87 @@ pub async fn assign_in(
     {
         set_current_in(tx, &court.id, Some(match_id)).await?;
     }
-    Ok(rotated)
+    Ok(current_on.map(|_| match_id.to_owned()))
+}
+
+/// The checks of [`assign_in`], in the order they decide the error: the event is open, the
+/// match is an unfinished one of it, and the target court (if any) is one of its courts.
+async fn assignable_in(
+    tx: &mut Tx<'_>,
+    ev: &Competition,
+    match_id: &str,
+    court_id: Option<&str>,
+) -> Result<(EventMatchRow, Option<Court>), StoreError> {
+    ensure_not_finished(ev)?;
+    let row = event_match_in(tx, &ev.id, match_id)
+        .await?
+        .ok_or(StoreError::NotFound)?;
+    if is_finished_in(tx, match_id).await? {
+        return Err(StoreError::Conflict("match_finished"));
+    }
+    let target = target_court_in(tx, &ev.id, court_id).await?;
+    Ok((row, target))
+}
+
+/// A match that is current on a court leaves it: the court has no current match and the match
+/// gets a fresh scorer token. Returns the court it left.
+async fn take_off_current_court_in(
+    tx: &mut Tx<'_>,
+    match_id: &str,
+) -> Result<Option<String>, StoreError> {
+    let current_on: Option<String> =
+        sqlx::query_scalar("SELECT id FROM courts WHERE current_match_id = ?")
+            .bind(match_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    if let Some(old) = &current_on {
+        set_current_in(tx, old, None).await?;
+        rotate_scorer_token_in(tx, match_id).await?;
+    }
+    Ok(current_on)
+}
+
+/// The event is not cancelled (`Conflict("event_cancelled")`) nor finished
+/// (`Conflict("event_finished")`).
+fn ensure_not_finished(ev: &Competition) -> Result<(), StoreError> {
+    not_cancelled(ev)?;
+    if ev.status == Status::Finished {
+        return Err(StoreError::Conflict("event_finished"));
+    }
+    Ok(())
+}
+
+/// The court an assignment targets: `None` for taking the match off any court, else the event's
+/// court (`InvalidField("court_id")` for an unknown one).
+async fn target_court_in(
+    tx: &mut Tx<'_>,
+    event_id: &str,
+    court_id: Option<&str>,
+) -> Result<Option<Court>, StoreError> {
+    let Some(id) = court_id else {
+        return Ok(None);
+    };
+    let court = court_in(tx, event_id, id)
+        .await?
+        .ok_or(StoreError::InvalidField("court_id"))?;
+    Ok(Some(court))
+}
+
+/// The `court_seq` a match gets at the back of the target court's queue; `None` off any court.
+async fn next_court_seq_in(
+    tx: &mut Tx<'_>,
+    target: Option<&Court>,
+) -> Result<Option<i64>, StoreError> {
+    let Some(court) = target else {
+        return Ok(None);
+    };
+    let seq = sqlx::query_scalar(
+        "SELECT COALESCE(MAX(court_seq), 0) + 1 FROM competition_matches WHERE court_id = ?",
+    )
+    .bind(&court.id)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(Some(seq))
 }
 
 /// Move the court on: the current match must be finished or absent
@@ -410,28 +498,31 @@ pub async fn advance_court_in(
     ev: &Competition,
     court_id: &str,
 ) -> Result<Advanced, StoreError> {
-    not_cancelled(ev)?;
-    if ev.status == Status::Finished {
-        return Err(StoreError::Conflict("event_finished"));
-    }
+    ensure_not_finished(ev)?;
     let court = court_in(tx, &ev.id, court_id)
         .await?
         .ok_or(StoreError::NotFound)?;
-    let mut rotated = None;
-    if let Some(current) = court.current_match_id {
-        if !is_finished_in(tx, &current).await? {
-            return Err(StoreError::Conflict("match_not_finished"));
-        }
-        set_current_in(tx, court_id, None).await?;
-        rotate_scorer_token_in(tx, &current).await?;
-        rotated = Some(current);
-    }
+    let rotated = retire_current_in(tx, &court).await?;
     let next = next_queued_in(tx, court_id).await?;
     set_current_in(tx, court_id, next.as_deref()).await?;
     Ok(Advanced {
         current: next,
         rotated,
     })
+}
+
+/// Retire the court's current match, which must be finished (`Conflict("match_not_finished")`):
+/// the court has none and the match gets a fresh scorer token. Returns that match, if any.
+async fn retire_current_in(tx: &mut Tx<'_>, court: &Court) -> Result<Option<String>, StoreError> {
+    let Some(current) = &court.current_match_id else {
+        return Ok(None);
+    };
+    if !is_finished_in(tx, current).await? {
+        return Err(StoreError::Conflict("match_not_finished"));
+    }
+    set_current_in(tx, &court.id, None).await?;
+    rotate_scorer_token_in(tx, current).await?;
+    Ok(Some(current.clone()))
 }
 
 /// The court whose scorer or spectator token is `token`, with its event (whoever owns it) and
@@ -473,6 +564,62 @@ async fn owned_event_in(
         .ok_or(StoreError::NotFound)
 }
 
+async fn insert_court_in(tx: &mut Tx<'_>, event_id: &str, court: &Court) -> Result<(), StoreError> {
+    sqlx::query(
+        "INSERT INTO courts (id, event_id, name, position, scorer_token, spectator_token) \
+         VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&court.id)
+    .bind(event_id)
+    .bind(&court.name)
+    .bind(court.position)
+    .bind(&court.scorer_token)
+    .bind(&court.spectator_token)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// The owner's event (`NotFound` if not theirs, `Conflict("event_cancelled")` if cancelled) and
+/// one of its courts (`NotFound`). The prelude of the court edits.
+async fn owned_live_court_in(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    event_id: &str,
+    court_id: &str,
+) -> Result<Court, StoreError> {
+    not_cancelled(&owned_event_in(tx, owner, event_id).await?)?;
+    court_in(tx, event_id, court_id)
+        .await?
+        .ok_or(StoreError::NotFound)
+}
+
+/// The owner's event (`NotFound` if not theirs, `Conflict("event_cancelled")` if cancelled)
+/// and one of its matches (`NotFound`).
+async fn owned_live_event_match_in(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    event_id: &str,
+    match_id: &str,
+) -> Result<Competition, StoreError> {
+    let ev = owned_event_in(tx, owner, event_id).await?;
+    not_cancelled(&ev)?;
+    event_match_in(tx, event_id, match_id)
+        .await?
+        .ok_or(StoreError::NotFound)?;
+    Ok(ev)
+}
+
+/// Whether the court is current for a match or any event match is on it (queued or played).
+async fn court_in_use_in(tx: &mut Tx<'_>, court: &Court) -> Result<bool, StoreError> {
+    let used: Option<i64> =
+        sqlx::query_scalar("SELECT 1 FROM competition_matches WHERE court_id = ? LIMIT 1")
+            .bind(&court.id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    Ok(court.current_match_id.is_some() || used.is_some())
+}
+
 impl Store {
     /// See [`court_by_token_in`].
     pub async fn court_by_token(
@@ -494,10 +641,7 @@ impl Store {
         let name = name.as_deref().map(|n| clean_name(n, "name")).transpose()?;
         let mut tx = self.begin().await?;
         let ev = owned_event_in(&mut tx, owner, event_id).await?;
-        not_cancelled(&ev)?;
-        if ev.status == Status::Finished {
-            return Err(StoreError::Conflict("event_finished"));
-        }
+        ensure_not_finished(&ev)?;
         let (count, position): (i64, i64) = sqlx::query_as(
             "SELECT COUNT(*), COALESCE(MAX(position), 0) + 1 FROM courts WHERE event_id = ?",
         )
@@ -515,18 +659,7 @@ impl Store {
             spectator_token: new_token(),
             current_match_id: None,
         };
-        sqlx::query(
-            "INSERT INTO courts (id, event_id, name, position, scorer_token, spectator_token) \
-             VALUES (?, ?, ?, ?, ?, ?)",
-        )
-        .bind(&court.id)
-        .bind(event_id)
-        .bind(&court.name)
-        .bind(court.position)
-        .bind(&court.scorer_token)
-        .bind(&court.spectator_token)
-        .execute(&mut *tx)
-        .await?;
+        insert_court_in(&mut tx, event_id, &court).await?;
         tx.commit().await?;
         Ok(court)
     }
@@ -540,10 +673,7 @@ impl Store {
     ) -> Result<Court, StoreError> {
         let name = clean_name(&name, "name")?;
         let mut tx = self.begin().await?;
-        not_cancelled(&owned_event_in(&mut tx, owner, event_id).await?)?;
-        let mut court = court_in(&mut tx, event_id, court_id)
-            .await?
-            .ok_or(StoreError::NotFound)?;
+        let mut court = owned_live_court_in(&mut tx, owner, event_id, court_id).await?;
         sqlx::query("UPDATE courts SET name = ? WHERE id = ?")
             .bind(&name)
             .bind(court_id)
@@ -563,16 +693,8 @@ impl Store {
         court_id: &str,
     ) -> Result<(), StoreError> {
         let mut tx = self.begin().await?;
-        not_cancelled(&owned_event_in(&mut tx, owner, event_id).await?)?;
-        let court = court_in(&mut tx, event_id, court_id)
-            .await?
-            .ok_or(StoreError::NotFound)?;
-        let used: Option<i64> =
-            sqlx::query_scalar("SELECT 1 FROM competition_matches WHERE court_id = ? LIMIT 1")
-                .bind(court_id)
-                .fetch_optional(&mut *tx)
-                .await?;
-        if court.current_match_id.is_some() || used.is_some() {
+        let court = owned_live_court_in(&mut tx, owner, event_id, court_id).await?;
+        if court_in_use_in(&mut tx, &court).await? {
             return Err(StoreError::Conflict("court_in_use"));
         }
         sqlx::query("DELETE FROM courts WHERE id = ?")
@@ -593,10 +715,7 @@ impl Store {
         court_id: &str,
     ) -> Result<Court, StoreError> {
         let mut tx = self.begin().await?;
-        not_cancelled(&owned_event_in(&mut tx, owner, event_id).await?)?;
-        let mut court = court_in(&mut tx, event_id, court_id)
-            .await?
-            .ok_or(StoreError::NotFound)?;
+        let mut court = owned_live_court_in(&mut tx, owner, event_id, court_id).await?;
         court.scorer_token = new_token();
         sqlx::query("UPDATE courts SET scorer_token = ? WHERE id = ?")
             .bind(&court.scorer_token)
@@ -655,16 +774,9 @@ impl Store {
         court: Option<Option<&str>>,
         label: Option<String>,
     ) -> Result<Option<String>, StoreError> {
-        let label = label
-            .as_deref()
-            .map(|l| clean_name(l, "label"))
-            .transpose()?;
+        let label = clean_label(label)?;
         let mut tx = self.begin().await?;
-        let ev = owned_event_in(&mut tx, owner, event_id).await?;
-        not_cancelled(&ev)?;
-        event_match_in(&mut tx, event_id, match_id)
-            .await?
-            .ok_or(StoreError::NotFound)?;
+        let ev = owned_live_event_match_in(&mut tx, owner, event_id, match_id).await?;
         if let Some(label) = &label {
             sqlx::query("UPDATE competition_matches SET label = ? WHERE match_id = ?")
                 .bind(label)
