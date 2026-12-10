@@ -361,6 +361,154 @@ async fn insert_user_in(
     }
 }
 
+/// Whether the user is an admin, and when they were disabled; `NotFound` for an unknown id.
+async fn admin_and_disabled_in(
+    conn: &mut SqliteConnection,
+    id: &str,
+) -> Result<(bool, Option<i64>), StoreError> {
+    let row = sqlx::query("SELECT is_admin, disabled_at FROM users WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await?;
+    let Some(row) = row else {
+        return Err(StoreError::NotFound);
+    };
+    Ok((row.try_get("is_admin")?, row.try_get("disabled_at")?))
+}
+
+/// `Conflict("last_admin")` unless an enabled admin other than `id` exists.
+async fn ensure_another_admin_in(conn: &mut SqliteConnection, id: &str) -> Result<(), StoreError> {
+    let others: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM users WHERE is_admin = 1 AND disabled_at IS NULL AND id != ?",
+    )
+    .bind(id)
+    .fetch_one(&mut *conn)
+    .await?;
+    if others == 0 {
+        return Err(StoreError::Conflict("last_admin"));
+    }
+    Ok(())
+}
+
+/// Disable the user as of `at` (keeping an earlier time), end their sessions and device tokens,
+/// and revoke the invites they have not seen used.
+async fn disable_in(conn: &mut SqliteConnection, id: &str, at: i64) -> Result<(), StoreError> {
+    sqlx::query("UPDATE users SET disabled_at = COALESCE(disabled_at, ?) WHERE id = ?")
+        .bind(at)
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    revoke_credentials_in(&mut *conn, id, at).await?;
+    // A disabled user's invites stay dead if they are enabled again.
+    sqlx::query(
+        "UPDATE invites SET revoked_at = ? \
+         WHERE created_by = ? AND used_at IS NULL AND revoked_at IS NULL",
+    )
+    .bind(at)
+    .bind(id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// The device code columns one poll decides on.
+struct PolledCode {
+    expires_at: i64,
+    last_polled_at: Option<i64>,
+    approved_user_id: Option<String>,
+    denied_at: Option<i64>,
+    consumed_at: Option<i64>,
+    user_disabled_at: Option<i64>,
+}
+
+impl PolledCode {
+    fn from_row(row: &SqliteRow) -> Result<PolledCode, sqlx::Error> {
+        Ok(PolledCode {
+            expires_at: row.try_get("expires_at")?,
+            last_polled_at: row.try_get("last_polled_at")?,
+            approved_user_id: row.try_get("approved_user_id")?,
+            denied_at: row.try_get("denied_at")?,
+            consumed_at: row.try_get("consumed_at")?,
+            user_disabled_at: row.try_get("user_disabled_at")?,
+        })
+    }
+}
+
+/// What a poll does with a code.
+enum PollDecision {
+    Done(PollOutcome),
+    /// Approved by a user who is still enabled: mint the device token.
+    Issue {
+        user_id: String,
+    },
+}
+
+/// The answer to a poll, by the first rule that holds: consumed, denied, expired, approved (as
+/// denied when the user has since been disabled), too soon after the last poll, pending.
+fn poll_decision(code: &PolledCode, now: i64) -> PollDecision {
+    if code.consumed_at.is_some() {
+        return PollDecision::Done(PollOutcome::Consumed);
+    }
+    if code.denied_at.is_some() {
+        return PollDecision::Done(PollOutcome::Denied);
+    }
+    if code.expires_at <= now {
+        return PollDecision::Done(PollOutcome::Expired);
+    }
+    if let Some(user_id) = &code.approved_user_id {
+        return if code.user_disabled_at.is_some() {
+            PollDecision::Done(PollOutcome::Denied)
+        } else {
+            PollDecision::Issue {
+                user_id: user_id.clone(),
+            }
+        };
+    }
+    let too_soon = code
+        .last_polled_at
+        .is_some_and(|t| now - t < DEVICE_POLL_INTERVAL_SECS - POLL_SLACK_SECS);
+    PollDecision::Done(if too_soon {
+        PollOutcome::SlowDown
+    } else {
+        PollOutcome::Pending
+    })
+}
+
+/// Mint the device token for an approved code and mark the code consumed, in the poll's
+/// transaction. A code consumed in between is `Conflict("device_code_used")`.
+async fn issue_device_token_in(
+    conn: &mut SqliteConnection,
+    code_id: &str,
+    user_id: &str,
+    device_name: &str,
+    now: i64,
+) -> Result<PollOutcome, StoreError> {
+    let raw_token = format!("{DEVICE_TOKEN_PREFIX}{}", new_token());
+    let prefix: String = raw_token.chars().take(DISPLAY_PREFIX_CHARS).collect();
+    sqlx::query(
+        "INSERT INTO device_tokens (id, user_id, name, token_hash, prefix, \
+         created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(new_id())
+    .bind(user_id)
+    .bind(device_name)
+    .bind(hash_token(&raw_token))
+    .bind(&prefix)
+    .bind(now)
+    .execute(&mut *conn)
+    .await?;
+    let done =
+        sqlx::query("UPDATE device_codes SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL")
+            .bind(now)
+            .bind(code_id)
+            .execute(&mut *conn)
+            .await?;
+    if done.rows_affected() != 1 {
+        return Err(StoreError::Conflict("device_code_used"));
+    }
+    Ok(PollOutcome::Issued { raw_token })
+}
+
 /// End every way the user is signed in: delete their sessions, revoke their device tokens, and
 /// deny their approved device codes that have not been polled yet.
 async fn revoke_credentials_in(
@@ -549,44 +697,13 @@ impl Store {
     /// admin cannot be disabled (`Conflict("last_admin")`). Disabling twice keeps the first time.
     pub async fn set_disabled(&self, id: &str, at: Option<i64>) -> Result<(), StoreError> {
         let mut tx = self.begin().await?;
-        let row = sqlx::query("SELECT is_admin, disabled_at FROM users WHERE id = ?")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?;
-        let Some(row) = row else {
-            return Err(StoreError::NotFound);
-        };
-        let is_admin: bool = row.try_get("is_admin")?;
-        let disabled_at: Option<i64> = row.try_get("disabled_at")?;
+        let (is_admin, disabled_at) = admin_and_disabled_in(&mut tx, id).await?;
         match at {
             Some(at) => {
                 if is_admin && disabled_at.is_none() {
-                    let others: i64 = sqlx::query_scalar(
-                        "SELECT COUNT(*) FROM users \
-                         WHERE is_admin = 1 AND disabled_at IS NULL AND id != ?",
-                    )
-                    .bind(id)
-                    .fetch_one(&mut *tx)
-                    .await?;
-                    if others == 0 {
-                        return Err(StoreError::Conflict("last_admin"));
-                    }
+                    ensure_another_admin_in(&mut tx, id).await?;
                 }
-                sqlx::query("UPDATE users SET disabled_at = COALESCE(disabled_at, ?) WHERE id = ?")
-                    .bind(at)
-                    .bind(id)
-                    .execute(&mut *tx)
-                    .await?;
-                revoke_credentials_in(&mut tx, id, at).await?;
-                // A disabled user's invites stay dead if they are enabled again.
-                sqlx::query(
-                    "UPDATE invites SET revoked_at = ? \
-                     WHERE created_by = ? AND used_at IS NULL AND revoked_at IS NULL",
-                )
-                .bind(at)
-                .bind(id)
-                .execute(&mut *tx)
-                .await?;
+                disable_in(&mut tx, id, at).await?;
             }
             None => {
                 sqlx::query("UPDATE users SET disabled_at = NULL WHERE id = ?")
@@ -1044,51 +1161,12 @@ impl Store {
             .bind(&id)
             .execute(&mut *tx)
             .await?;
-        let approved_user_id: Option<String> = row.try_get("approved_user_id")?;
-        let last_polled_at: Option<i64> = row.try_get("last_polled_at")?;
-        let outcome = if row.try_get::<Option<i64>, _>("consumed_at")?.is_some() {
-            PollOutcome::Consumed
-        } else if row.try_get::<Option<i64>, _>("denied_at")?.is_some() {
-            PollOutcome::Denied
-        } else if row.try_get::<i64, _>("expires_at")? <= now {
-            PollOutcome::Expired
-        } else if let Some(user_id) = approved_user_id {
-            if row.try_get::<Option<i64>, _>("user_disabled_at")?.is_some() {
-                PollOutcome::Denied
-            } else {
+        let outcome = match poll_decision(&PolledCode::from_row(&row)?, now) {
+            PollDecision::Done(outcome) => outcome,
+            PollDecision::Issue { user_id } => {
                 let name: String = row.try_get("device_name")?;
-                let raw_token = format!("{DEVICE_TOKEN_PREFIX}{}", new_token());
-                let prefix: String = raw_token.chars().take(DISPLAY_PREFIX_CHARS).collect();
-                sqlx::query(
-                    "INSERT INTO device_tokens (id, user_id, name, token_hash, prefix, \
-                     created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                )
-                .bind(new_id())
-                .bind(&user_id)
-                .bind(&name)
-                .bind(hash_token(&raw_token))
-                .bind(&prefix)
-                .bind(now)
-                .execute(&mut *tx)
-                .await?;
-                let done = sqlx::query(
-                    "UPDATE device_codes SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL",
-                )
-                .bind(now)
-                .bind(&id)
-                .execute(&mut *tx)
-                .await?;
-                if done.rows_affected() != 1 {
-                    return Err(StoreError::Conflict("device_code_used"));
-                }
-                PollOutcome::Issued { raw_token }
+                issue_device_token_in(&mut tx, &id, &user_id, &name, now).await?
             }
-        } else if last_polled_at
-            .is_some_and(|t| now - t < DEVICE_POLL_INTERVAL_SECS - POLL_SLACK_SECS)
-        {
-            PollOutcome::SlowDown
-        } else {
-            PollOutcome::Pending
         };
         tx.commit().await?;
         Ok(outcome)

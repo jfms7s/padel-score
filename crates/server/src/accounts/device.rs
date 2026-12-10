@@ -211,13 +211,16 @@ async fn lookup(
     }))
 }
 
-/// Count one decision by `user_id` against the `device_approve` budget.
-fn limit_decision(state: &AppState, user_id: &str, t: i64) -> Result<(), ApiError> {
+/// Count one decision by `user_id` against the `device_approve` budget; returns the time it was
+/// made at.
+fn limit_decision(state: &AppState, user_id: &str) -> Result<i64, ApiError> {
+    let t = now();
     state
         .limits
         .device_approve
         .try_acquire(user_id, t)
-        .map_err(|retry_after| ApiError::TooMany { retry_after })
+        .map_err(|retry_after| ApiError::TooMany { retry_after })?;
+    Ok(t)
 }
 
 async fn approve(
@@ -225,8 +228,7 @@ async fn approve(
     SessionUser(user): SessionUser,
     ApiPath(user_code): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
-    let t = now();
-    limit_decision(&state, &user.user.id, t)?;
+    let t = limit_decision(&state, &user.user.id)?;
     state
         .store
         .approve_device(&user_code, &user.user.id, t)
@@ -239,8 +241,7 @@ async fn deny(
     SessionUser(user): SessionUser,
     ApiPath(user_code): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
-    let t = now();
-    limit_decision(&state, &user.user.id, t)?;
+    let t = limit_decision(&state, &user.user.id)?;
     state.store.deny_device(&user_code, t).await?;
     Ok(StatusCode::NO_CONTENT)
 }
