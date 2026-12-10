@@ -2,10 +2,12 @@
 
 use serde::Serialize;
 
+use super::actions::settle_view_commit;
+use super::formation::BoardState;
 use super::ranges::{Piece, uncovered_parts};
 use super::{
     BoardView, MAX_PIECES_PER_MEMBER, bump_version_in, drop_line_head_in, insert_piece_in, join_in,
-    leave_board_in, leave_in, load_state_in, mine, open_board_in, settle_in, view_in,
+    leave_board_in, leave_in, load_state_in, mine, open_board_in, view_in,
 };
 use crate::matches::store::{Store, StoreError, Tx};
 use crate::players::{name_key, normalize_name};
@@ -53,37 +55,7 @@ impl Store {
             return Err(StoreError::Conflict("guests_off"));
         }
         let name = normalize_name(name).map_err(|_| StoreError::InvalidField("name"))?;
-        let key = name_key(&name);
-        let clash: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM board_guests \
-             WHERE board_id = ? AND name_key = ? AND gone_at IS NULL",
-        )
-        .bind(&board.id)
-        .bind(&key)
-        .fetch_one(&mut *tx)
-        .await?;
-        if clash > 0 {
-            return Err(StoreError::Conflict("guest_name_taken"));
-        }
-        let guest_id = new_guest_id();
-        sqlx::query(
-            "INSERT INTO board_guests (id, board_id, name, name_key, created_at) \
-             VALUES (?, ?, ?, ?, ?)",
-        )
-        .bind(&guest_id)
-        .bind(&board.id)
-        .bind(&name)
-        .bind(&key)
-        .bind(now)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| {
-            if is_unique_violation(&e) {
-                StoreError::Conflict("guest_name_taken")
-            } else {
-                e.into()
-            }
-        })?;
+        let guest_id = insert_guest_in(&mut tx, &board.id, &name, now).await?;
         join_in(&mut tx, &board.id, &guest_id, now).await?;
         let guest_key = insert_key_in(&mut tx, &guest_id, now).await?;
         let view = view_in(&mut tx, &board, Some(&guest_id), now).await?;
@@ -153,64 +125,15 @@ impl Store {
             return Err(StoreError::NotFound);
         }
         let state = load_state_in(&mut tx, &board.id).await?;
-        let kept = mine(&state, user);
-        let added = claimed_pieces(&kept, &mine(&state, guest_id), user);
-        if kept.len() + added.len() > MAX_PIECES_PER_MEMBER {
-            return Err(StoreError::Conflict("too_many_ranges"));
-        }
+        let added = pieces_to_claim(&state, user, guest_id)?;
 
-        let upcoming = state
-            .games
-            .iter()
-            .filter(|g| !g.played && g.end > now && g.players.iter().any(|p| p == guest_id));
-        for game in upcoming {
-            let claimer_in = game.players.iter().any(|p| p == user);
-            if claimer_in || state.busy(user, game.start, game.end, Some(&game.id)) {
-                leave_in(&mut tx, &board.id, &game.id, guest_id, now).await?;
-            } else {
-                sqlx::query(
-                    "UPDATE board_game_players SET user_id = ? WHERE game_id = ? AND user_id = ?",
-                )
-                .bind(user)
-                .bind(&game.id)
-                .bind(guest_id)
-                .execute(&mut *tx)
-                .await?;
-                bump_version_in(&mut tx, &game.id).await?;
-                drop_line_head_in(&mut tx, &game.id, user).await?;
-            }
-        }
-        move_line_heads_in(&mut tx, guest_id, user).await?;
-        sqlx::query(
-            "UPDATE board_requests SET status = 'expired', decided_at = ? \
-             WHERE board_id = ? AND status = 'pending' AND (from_user_id = ? OR to_user_id = ?)",
-        )
-        .bind(now)
-        .bind(&board.id)
-        .bind(guest_id)
-        .bind(guest_id)
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query("DELETE FROM board_ranges WHERE board_id = ? AND user_id = ?")
-            .bind(&board.id)
-            .bind(guest_id)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("DELETE FROM board_members WHERE board_id = ? AND user_id = ?")
-            .bind(&board.id)
-            .bind(guest_id)
-            .execute(&mut *tx)
-            .await?;
-        end_guest_in(&mut tx, guest_id, now).await?;
+        hand_over_in(&mut tx, &board.id, &state, (guest_id, user), now).await?;
 
         join_in(&mut tx, &board.id, user, now).await?;
         for (start, end, created_at) in added {
             insert_piece_in(&mut tx, &board.id, user, start, end, created_at).await?;
         }
-        settle_in(&mut tx, &board.id, Some(user), now).await?;
-        let view = view_in(&mut tx, &board, Some(user), now).await?;
-        tx.commit().await?;
-        Ok(view)
+        settle_view_commit(tx, &board, user, now).await
     }
 
     /// The guest id a raw key stands for, if that guest is live and on the board with `token`.
@@ -230,6 +153,126 @@ impl Store {
         .fetch_optional(self.pool())
         .await?)
     }
+}
+
+/// Add a live guest with this (already normalised) name to the board's guests: the name must
+/// not be in use by another live guest. Returns the new guest id.
+async fn insert_guest_in(
+    tx: &mut Tx<'_>,
+    board_id: &str,
+    name: &str,
+    now: i64,
+) -> Result<String, StoreError> {
+    let key = name_key(name);
+    let clash: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM board_guests \
+         WHERE board_id = ? AND name_key = ? AND gone_at IS NULL",
+    )
+    .bind(board_id)
+    .bind(&key)
+    .fetch_one(&mut **tx)
+    .await?;
+    if clash > 0 {
+        return Err(StoreError::Conflict("guest_name_taken"));
+    }
+    let guest_id = new_guest_id();
+    sqlx::query(
+        "INSERT INTO board_guests (id, board_id, name, name_key, created_at) \
+         VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(&guest_id)
+    .bind(board_id)
+    .bind(name)
+    .bind(&key)
+    .bind(now)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| {
+        if is_unique_violation(&e) {
+            StoreError::Conflict("guest_name_taken")
+        } else {
+            e.into()
+        }
+    })?;
+    Ok(guest_id)
+}
+
+/// The guest's seats, line places and pending requests go the claimer's way, and the guest ends.
+/// The ids are (guest, claimer).
+async fn hand_over_in(
+    tx: &mut Tx<'_>,
+    board_id: &str,
+    state: &BoardState,
+    (guest_id, user): (&str, &str),
+    now: i64,
+) -> Result<(), StoreError> {
+    hand_over_seats_in(tx, board_id, state, (guest_id, user), now).await?;
+    move_line_heads_in(tx, guest_id, user).await?;
+    retire_guest_in(tx, board_id, guest_id, now).await
+}
+
+/// The guest's seats in games not yet played go to the claimer, or are freed for the line where
+/// the claimer is already in the game or busy then. The ids are (guest, claimer).
+async fn hand_over_seats_in(
+    tx: &mut Tx<'_>,
+    board_id: &str,
+    state: &BoardState,
+    (guest_id, user): (&str, &str),
+    now: i64,
+) -> Result<(), StoreError> {
+    let upcoming = state
+        .games
+        .iter()
+        .filter(|g| !g.played && g.end > now && g.players.iter().any(|p| p == guest_id));
+    for game in upcoming {
+        let claimer_in = game.players.iter().any(|p| p == user);
+        if claimer_in || state.busy(user, game.start, game.end, Some(&game.id)) {
+            leave_in(tx, board_id, &game.id, guest_id, now).await?;
+        } else {
+            sqlx::query(
+                "UPDATE board_game_players SET user_id = ? WHERE game_id = ? AND user_id = ?",
+            )
+            .bind(user)
+            .bind(&game.id)
+            .bind(guest_id)
+            .execute(&mut **tx)
+            .await?;
+            bump_version_in(tx, &game.id).await?;
+            drop_line_head_in(tx, &game.id, user).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Close the guest's pending requests and drop their free time and membership, then end the
+/// guest.
+async fn retire_guest_in(
+    tx: &mut Tx<'_>,
+    board_id: &str,
+    guest_id: &str,
+    now: i64,
+) -> Result<(), StoreError> {
+    sqlx::query(
+        "UPDATE board_requests SET status = 'expired', decided_at = ? \
+         WHERE board_id = ? AND status = 'pending' AND (from_user_id = ? OR to_user_id = ?)",
+    )
+    .bind(now)
+    .bind(board_id)
+    .bind(guest_id)
+    .bind(guest_id)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query("DELETE FROM board_ranges WHERE board_id = ? AND user_id = ?")
+        .bind(board_id)
+        .bind(guest_id)
+        .execute(&mut **tx)
+        .await?;
+    sqlx::query("DELETE FROM board_members WHERE board_id = ? AND user_id = ?")
+        .bind(board_id)
+        .bind(guest_id)
+        .execute(&mut **tx)
+        .await?;
+    end_guest_in(tx, guest_id, now).await
 }
 
 /// Mint a key for the guest, store its hash and return the raw value.
@@ -280,6 +323,21 @@ pub(super) async fn end_guest_in(
         .execute(&mut **tx)
         .await?;
     Ok(())
+}
+
+/// The pieces the claimer gains from the guest, or `too_many_ranges` if they would end up over
+/// the cap.
+fn pieces_to_claim(
+    state: &BoardState,
+    user: &str,
+    guest_id: &str,
+) -> Result<Vec<(i64, i64, i64)>, StoreError> {
+    let kept = mine(state, user);
+    let added = claimed_pieces(&kept, &mine(state, guest_id), user);
+    if kept.len() + added.len() > MAX_PIECES_PER_MEMBER {
+        return Err(StoreError::Conflict("too_many_ranges"));
+    }
+    Ok(added)
 }
 
 /// The pieces the claimer gains: the parts of the guest's free time they do not already have,

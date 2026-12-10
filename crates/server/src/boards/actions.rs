@@ -9,11 +9,11 @@ use std::collections::HashMap;
 use sqlx::SqliteConnection;
 
 use super::formation::{self, BoardState, Give, GiveRefusal, PLACES, can_swap, check_new_time};
-use super::ranges::{Trim, trim, uncovered_parts};
+use super::ranges::{Trim, trim};
 use super::{
-    BoardRow, BoardView, MAX_PIECES_PER_MEMBER, MemberRef, RequestKind, RequestOut,
-    display_name_in, find_by_id_in, find_by_token_in, insert_piece_in, join_in, load_state_in,
-    mine, settle_in, view_in,
+    BoardRow, BoardView, MemberRef, RequestKind, RequestOut, add_free_range_in, display_name_in,
+    find_by_id_in, find_by_token_in, insert_piece_in, join_in, load_state_in, mine, settle_in,
+    view_in,
 };
 use crate::matches::store::{Store, StoreError, Tx};
 use crate::push::{Notice, NoticeKind, queue_in};
@@ -70,6 +70,44 @@ async fn open_game_in(
     Ok((board, game))
 }
 
+/// [`open_game_in`] for an action on a game that has not started or been played, with the
+/// board's state.
+async fn open_unplayed_game_in(
+    tx: &mut Tx<'_>,
+    token: &str,
+    game_id: &str,
+    version: i64,
+    now: i64,
+) -> Result<(BoardRow, GameRow, BoardState), StoreError> {
+    let (board, game) = open_game_in(tx, token, game_id, version, now).await?;
+    still_open(&game, now)?;
+    let state = load_state_in(tx, &board.id).await?;
+    Ok((board, game, state))
+}
+
+/// Settle the board after an action, show it to `user` and commit.
+pub(super) async fn settle_view_commit(
+    mut tx: Tx<'_>,
+    board: &BoardRow,
+    user: &str,
+    now: i64,
+) -> Result<BoardView, StoreError> {
+    settle_in(&mut tx, &board.id, Some(user), now).await?;
+    view_commit(tx, board, user, now).await
+}
+
+/// Show the board to `user` and commit.
+pub(super) async fn view_commit(
+    mut tx: Tx<'_>,
+    board: &BoardRow,
+    user: &str,
+    now: i64,
+) -> Result<BoardView, StoreError> {
+    let view = view_in(&mut tx, board, Some(user), now).await?;
+    tx.commit().await?;
+    Ok(view)
+}
+
 /// A played game, or one that has started, takes no more actions.
 fn still_open(game: &GameRow, now: i64) -> Result<(), StoreError> {
     if game.played {
@@ -112,7 +150,7 @@ async fn seat_of_in(tx: &mut Tx<'_>, game_id: &str, user: &str) -> Result<i64, S
     seat.ok_or_else(|| StoreError::Corrupt(format!("{user} has no seat in game {game_id}")))
 }
 
-async fn seat_in(
+pub(super) async fn seat_in(
     tx: &mut Tx<'_>,
     game_id: &str,
     user: &str,
@@ -141,7 +179,7 @@ async fn unseat_in(tx: &mut Tx<'_>, game_id: &str, user: &str) -> Result<(), Sto
 }
 
 /// Write a [`Trim`]: delete the cut pieces and insert what is left of them.
-async fn apply_trim_in(
+pub(super) async fn apply_trim_in(
     tx: &mut Tx<'_>,
     board_id: &str,
     user: &str,
@@ -220,9 +258,21 @@ pub(crate) async fn leave_in(
         return Ok(());
     }
     bump_version_in(tx, game_id).await?;
+    tell_player_left_in(tx, board_id, game_id, user, &rest, now).await
+}
+
+/// Tell the players left in a game that `leaver` went.
+async fn tell_player_left_in(
+    tx: &mut Tx<'_>,
+    board_id: &str,
+    game_id: &str,
+    leaver: &str,
+    rest: &[String],
+    now: i64,
+) -> Result<(), StoreError> {
     let game = game_row_in(tx, board_id, game_id).await?;
     let board = find_by_id_in(tx, board_id).await?;
-    let name = display_name_in(tx, user).await?;
+    let name = display_name_in(tx, leaver).await?;
     let notices: Vec<Notice> = rest
         .iter()
         .map(|other| {
@@ -239,6 +289,15 @@ pub(crate) async fn leave_in(
     Ok(())
 }
 
+/// The players seated in a game, in the state's order.
+fn players_in<'a>(state: &'a BoardState, game_id: &str) -> Option<&'a [String]> {
+    state
+        .games
+        .iter()
+        .find(|g| g.id == game_id)
+        .map(|g| g.players.as_slice())
+}
+
 impl Store {
     /// Leave a game. The leaver's free time over the game goes too, or the next settle would
     /// seat them straight back. The first in the line takes the place, unless the game starts
@@ -252,14 +311,9 @@ impl Store {
         now: i64,
     ) -> Result<BoardView, StoreError> {
         let mut tx = self.begin().await?;
-        let (board, game) = open_game_in(&mut tx, token, game_id, version, now).await?;
-        still_open(&game, now)?;
-        let state = load_state_in(&mut tx, &board.id).await?;
-        let seated = state
-            .games
-            .iter()
-            .any(|g| g.id == game_id && g.players.iter().any(|p| p == user));
-        if !seated {
+        let (board, game, state) =
+            open_unplayed_game_in(&mut tx, token, game_id, version, now).await?;
+        if !players_in(&state, game_id).is_some_and(|ps| ps.iter().any(|p| p == user)) {
             return Err(StoreError::Conflict("not_in_game"));
         }
         // Leave is never refused for the piece cap: the game's time comes out of a long piece
@@ -267,10 +321,7 @@ impl Store {
         let cut = trim(&mine(&state, user), game.start, game.end);
         apply_trim_in(&mut tx, &board.id, user, cut).await?;
         leave_in(&mut tx, &board.id, game_id, user, now).await?;
-        settle_in(&mut tx, &board.id, Some(user), now).await?;
-        let view = view_in(&mut tx, &board, Some(user), now).await?;
-        tx.commit().await?;
-        Ok(view)
+        settle_view_commit(tx, &board, user, now).await
     }
 
     /// Give the player's place away: to the next overlapping game, trading seats with its best
@@ -284,64 +335,31 @@ impl Store {
         now: i64,
     ) -> Result<BoardView, StoreError> {
         let mut tx = self.begin().await?;
-        let (board, game) = open_game_in(&mut tx, token, game_id, version, now).await?;
-        still_open(&game, now)?;
-        let state = load_state_in(&mut tx, &board.id).await?;
-        let give = formation::give_place(&state, game_id, user, now).map_err(|refusal| {
-            StoreError::Conflict(match refusal {
-                GiveRefusal::NotInGame => "not_in_game",
-                GiveRefusal::TooLate => "too_late",
-                GiveRefusal::NobodyCanTake => "nobody_can_take",
-            })
-        })?;
-        let name = display_name_in(&mut tx, user).await?;
+        let (board, game, state) =
+            open_unplayed_game_in(&mut tx, token, game_id, version, now).await?;
+        let give = formation::give_place(&state, game_id, user, now)
+            .map_err(|refusal| StoreError::Conflict(refusal_code(refusal)))?;
         match give {
             Give::Trade {
                 other_game,
                 other_user,
             } => {
-                let other = game_row_in(&mut tx, &board.id, &other_game).await?;
-                trade_seats_in(&mut tx, game_id, user, &other_game, &other_user, now).await?;
-                let mut notice = board.notice(
-                    &other_user,
-                    NoticeKind::PlaceGiven,
-                    board.board_url(),
-                    (other.start, other.end),
-                    Some(name),
-                );
-                notice.payload.new_start = Some(game.start);
-                notice.payload.new_end = Some(game.end);
-                queue_in(&mut tx, &[notice], now).await?;
+                give_by_trade_in(
+                    &mut tx,
+                    &board,
+                    &game,
+                    game_id,
+                    user,
+                    (&other_game, &other_user),
+                    now,
+                )
+                .await?;
             }
             Give::ToLine { replacement } => {
-                let seat = seat_of_in(&mut tx, game_id, user).await?;
-                unseat_in(&mut tx, game_id, user).await?;
-                seat_in(&mut tx, game_id, &replacement, seat, now).await?;
-                drop_line_head_in(&mut tx, game_id, &replacement).await?;
-                sqlx::query(
-                    "INSERT OR REPLACE INTO board_line_heads (game_id, user_id, at) \
-                     VALUES (?, ?, ?)",
-                )
-                .bind(game_id)
-                .bind(user)
-                .bind(now)
-                .execute(&mut *tx)
-                .await?;
-                bump_version_in(&mut tx, game_id).await?;
-                let notice = board.notice(
-                    &replacement,
-                    NoticeKind::MovedIn,
-                    board.board_url(),
-                    (game.start, game.end),
-                    None,
-                );
-                queue_in(&mut tx, &[notice], now).await?;
+                give_to_line_in(&mut tx, &board, &game, game_id, user, &replacement, now).await?;
             }
         }
-        settle_in(&mut tx, &board.id, Some(user), now).await?;
-        let view = view_in(&mut tx, &board, Some(user), now).await?;
-        tx.commit().await?;
-        Ok(view)
+        settle_view_commit(tx, &board, user, now).await
     }
 
     /// Take a short game's open place by hand, whatever the fill cutoff. It joins the board if
@@ -355,50 +373,243 @@ impl Store {
         now: i64,
     ) -> Result<BoardView, StoreError> {
         let mut tx = self.begin().await?;
-        let (board, game) = open_game_in(&mut tx, token, game_id, version, now).await?;
-        still_open(&game, now)?;
-        let state = load_state_in(&mut tx, &board.id).await?;
-        let seated: Vec<String> = state
-            .games
-            .iter()
-            .find(|g| g.id == game_id)
-            .map(|g| g.players.clone())
-            .ok_or(StoreError::NotFound)?;
-        if seated.iter().any(|p| p == user) {
-            return Err(StoreError::Conflict("already_in_game"));
-        }
-        if seated.len() >= PLACES {
-            return Err(StoreError::Conflict("game_full"));
-        }
-        if state.busy(user, game.start, game.end, None) {
-            return Err(StoreError::Conflict("busy"));
-        }
-        join_in(&mut tx, &board.id, user, now).await?;
-        let existing = mine(&state, user);
-        let parts = uncovered_parts(&existing, game.start, game.end);
-        if existing.len() + parts.len() > MAX_PIECES_PER_MEMBER {
-            return Err(StoreError::Conflict("too_many_ranges"));
-        }
-        for (start, end) in parts {
-            insert_piece_in(&mut tx, &board.id, user, start, end, now).await?;
-        }
-        drop_line_head_in(&mut tx, game_id, user).await?;
-        let taken: Vec<i64> =
-            sqlx::query_scalar("SELECT seat FROM board_game_players WHERE game_id = ?")
-                .bind(game_id)
-                .fetch_all(&mut *tx)
-                .await?;
-        let seat = (0_i64..)
-            .take(PLACES)
-            .find(|s| !taken.contains(s))
-            .ok_or(StoreError::Conflict("game_full"))?;
-        seat_in(&mut tx, game_id, user, seat, now).await?;
-        bump_version_in(&mut tx, game_id).await?;
-        settle_in(&mut tx, &board.id, Some(user), now).await?;
-        let view = view_in(&mut tx, &board, Some(user), now).await?;
-        tx.commit().await?;
-        Ok(view)
+        let (board, game, state) =
+            open_unplayed_game_in(&mut tx, token, game_id, version, now).await?;
+        check_can_take(&state, &game, game_id, user)?;
+        take_seat_in(&mut tx, &board.id, &state, (game_id, &game), user, now).await?;
+        settle_view_commit(tx, &board, user, now).await
     }
+}
+
+/// Whether `user` may take a place in the game: not in it, not full, not busy then.
+fn check_can_take(
+    state: &BoardState,
+    game: &GameRow,
+    game_id: &str,
+    user: &str,
+) -> Result<(), StoreError> {
+    let seated = players_in(state, game_id).ok_or(StoreError::NotFound)?;
+    if seated.iter().any(|p| p == user) {
+        return Err(StoreError::Conflict("already_in_game"));
+    }
+    if seated.len() >= PLACES {
+        return Err(StoreError::Conflict("game_full"));
+    }
+    if state.busy(user, game.start, game.end, None) {
+        return Err(StoreError::Conflict("busy"));
+    }
+    Ok(())
+}
+
+/// Put `user` in the game: they join the board, get free time over the game and take the lowest
+/// free seat.
+async fn take_seat_in(
+    tx: &mut Tx<'_>,
+    board_id: &str,
+    state: &BoardState,
+    (game_id, game): (&str, &GameRow),
+    user: &str,
+    now: i64,
+) -> Result<(), StoreError> {
+    join_in(tx, board_id, user, now).await?;
+    add_free_range_in(tx, board_id, state, user, (game.start, game.end), now).await?;
+    drop_line_head_in(tx, game_id, user).await?;
+    let seat = free_seat_in(tx, game_id)
+        .await?
+        .ok_or(StoreError::Conflict("game_full"))?;
+    seat_in(tx, game_id, user, seat, now).await?;
+    bump_version_in(tx, game_id).await
+}
+
+/// The lowest seat number nobody holds in the game, if any.
+pub(super) async fn free_seat_in(
+    tx: &mut Tx<'_>,
+    game_id: &str,
+) -> Result<Option<i64>, StoreError> {
+    let taken: Vec<i64> =
+        sqlx::query_scalar("SELECT seat FROM board_game_players WHERE game_id = ?")
+            .bind(game_id)
+            .fetch_all(&mut **tx)
+            .await?;
+    Ok((0_i64..).take(PLACES).find(|s| !taken.contains(s)))
+}
+
+/// A player's ask to trade places with a player of another game.
+struct SwapAsk<'a> {
+    board: &'a BoardRow,
+    game: &'a GameRow,
+    other: &'a GameRow,
+    game_id: &'a str,
+    user: &'a str,
+    version: i64,
+    other_game_id: &'a str,
+    other_user_id: &'a str,
+}
+
+/// Store a swap request and tell the asked player.
+async fn record_swap_ask_in(
+    tx: &mut Tx<'_>,
+    ask: &SwapAsk<'_>,
+    now: i64,
+) -> Result<(), StoreError> {
+    sqlx::query(
+        "INSERT INTO board_requests (id, board_id, kind, from_user_id, game_id, game_version, \
+         other_game_id, other_game_version, to_user_id, created_at) \
+         VALUES (?, ?, 'swap', ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(&ask.board.id)
+    .bind(ask.user)
+    .bind(ask.game_id)
+    .bind(ask.version)
+    .bind(ask.other_game_id)
+    .bind(ask.other.version)
+    .bind(ask.other_user_id)
+    .bind(now)
+    .execute(&mut **tx)
+    .await?;
+    let name = display_name_in(tx, ask.user).await?;
+    let notice = with_new(
+        ask.board.notice(
+            ask.other_user_id,
+            NoticeKind::SwapAsked,
+            ask.board.board_url(),
+            (ask.other.start, ask.other.end),
+            Some(name),
+        ),
+        (ask.game.start, ask.game.end),
+        None,
+    );
+    queue_in(tx, &[notice], now).await?;
+    Ok(())
+}
+
+/// A player's ask to move a game.
+struct TimeAsk<'a> {
+    board: &'a BoardRow,
+    game: &'a GameRow,
+    game_id: &'a str,
+    user: &'a str,
+    version: i64,
+    new: (i64, i64),
+}
+
+/// Record a time request and tell the other players of `players`.
+async fn ask_time_change_in(
+    tx: &mut Tx<'_>,
+    ask: &TimeAsk<'_>,
+    players: &[String],
+    now: i64,
+) -> Result<(), StoreError> {
+    let (board, user) = (ask.board, ask.user);
+    if has_pending_in(tx, "time", user, ask.game_id, ask.version).await? {
+        return Err(StoreError::Conflict("request_pending"));
+    }
+    sqlx::query(
+        "INSERT INTO board_requests (id, board_id, kind, from_user_id, game_id, \
+         game_version, new_starts_at, new_ends_at, created_at) \
+         VALUES (?, ?, 'time', ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(uuid::Uuid::new_v4().to_string())
+    .bind(&board.id)
+    .bind(user)
+    .bind(ask.game_id)
+    .bind(ask.version)
+    .bind(ask.new.0)
+    .bind(ask.new.1)
+    .bind(now)
+    .execute(&mut **tx)
+    .await?;
+    let name = display_name_in(tx, user).await?;
+    let notices: Vec<Notice> = players
+        .iter()
+        .filter(|p| p.as_str() != user)
+        .map(|p| {
+            with_new(
+                board.notice(
+                    p,
+                    NoticeKind::TimeAsked,
+                    board.board_url(),
+                    (ask.game.start, ask.game.end),
+                    Some(name.clone()),
+                ),
+                ask.new,
+                None,
+            )
+        })
+        .collect();
+    queue_in(tx, &notices, now).await?;
+    Ok(())
+}
+
+/// The `Conflict` code for a refused [`formation::give_place`].
+fn refusal_code(refusal: GiveRefusal) -> &'static str {
+    match refusal {
+        GiveRefusal::NotInGame => "not_in_game",
+        GiveRefusal::TooLate => "too_late",
+        GiveRefusal::NobodyCanTake => "nobody_can_take",
+    }
+}
+
+/// Trade seats with `other` (game, player) and tell that player.
+async fn give_by_trade_in(
+    tx: &mut Tx<'_>,
+    board: &BoardRow,
+    game: &GameRow,
+    game_id: &str,
+    user: &str,
+    other: (&str, &str),
+    now: i64,
+) -> Result<(), StoreError> {
+    let (other_game, other_user) = other;
+    let name = display_name_in(tx, user).await?;
+    let theirs = game_row_in(tx, &board.id, other_game).await?;
+    trade_seats_in(tx, game_id, user, other_game, other_user, now).await?;
+    let notice = with_new(
+        board.notice(
+            other_user,
+            NoticeKind::PlaceGiven,
+            board.board_url(),
+            (theirs.start, theirs.end),
+            Some(name),
+        ),
+        (game.start, game.end),
+        None,
+    );
+    queue_in(tx, &[notice], now).await?;
+    Ok(())
+}
+
+/// Hand the seat to the `replacement` from the line, and put the giver at the front of it.
+async fn give_to_line_in(
+    tx: &mut Tx<'_>,
+    board: &BoardRow,
+    game: &GameRow,
+    game_id: &str,
+    user: &str,
+    replacement: &str,
+    now: i64,
+) -> Result<(), StoreError> {
+    let seat = seat_of_in(tx, game_id, user).await?;
+    unseat_in(tx, game_id, user).await?;
+    seat_in(tx, game_id, replacement, seat, now).await?;
+    drop_line_head_in(tx, game_id, replacement).await?;
+    sqlx::query("INSERT OR REPLACE INTO board_line_heads (game_id, user_id, at) VALUES (?, ?, ?)")
+        .bind(game_id)
+        .bind(user)
+        .bind(now)
+        .execute(&mut **tx)
+        .await?;
+    bump_version_in(tx, game_id).await?;
+    let notice = board.notice(
+        replacement,
+        NoticeKind::MovedIn,
+        board.board_url(),
+        (game.start, game.end),
+        None,
+    );
+    queue_in(tx, &[notice], now).await?;
+    Ok(())
 }
 
 /// One `board_requests` row.
@@ -506,6 +717,31 @@ impl RequestRow {
             _ => Vec::new(),
         }
     }
+}
+
+/// The pending request, its board and the board's state, for a request on the board with
+/// `token` (when given) that `user` must answer; `NotFound` otherwise.
+async fn addressed_request_in(
+    tx: &mut Tx<'_>,
+    token: Option<&str>,
+    request_id: &str,
+    user: &str,
+) -> Result<(BoardRow, RequestRow, BoardState), StoreError> {
+    let row: Option<RequestTuple> =
+        sqlx::query_as(select_request!("WHERE id = ? AND status = 'pending'"))
+            .bind(request_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    let request = RequestRow::from_tuple(row.ok_or(StoreError::NotFound)?);
+    let board = find_by_id_in(tx, &request.board_id).await?;
+    if token.is_some_and(|t| t != board.token) {
+        return Err(StoreError::NotFound);
+    }
+    let state = load_state_in(tx, &board.id).await?;
+    if !request.addressees(&state).iter().any(|u| u == user) {
+        return Err(StoreError::NotFound);
+    }
+    Ok((board, request, state))
 }
 
 /// The viewer's pending requests on a board: those they asked, and those they must answer,
@@ -715,48 +951,27 @@ impl Store {
         now: i64,
     ) -> Result<BoardView, StoreError> {
         let mut tx = self.begin().await?;
-        let (board, game) = open_game_in(&mut tx, token, game_id, version, now).await?;
-        still_open(&game, now)?;
+        let (board, game, state) =
+            open_unplayed_game_in(&mut tx, token, game_id, version, now).await?;
         let other = game_row_in(&mut tx, &board.id, other_game_id).await?;
-        let state = load_state_in(&mut tx, &board.id).await?;
         if !can_swap(&state, game_id, user, other_game_id, other_user_id, now) {
             return Err(StoreError::Conflict("cannot_swap"));
         }
         if has_pending_in(&mut tx, "swap", user, game_id, version).await? {
             return Err(StoreError::Conflict("request_pending"));
         }
-        sqlx::query(
-            "INSERT INTO board_requests (id, board_id, kind, from_user_id, game_id, game_version, \
-             other_game_id, other_game_version, to_user_id, created_at) \
-             VALUES (?, ?, 'swap', ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(uuid::Uuid::new_v4().to_string())
-        .bind(&board.id)
-        .bind(user)
-        .bind(game_id)
-        .bind(version)
-        .bind(other_game_id)
-        .bind(other.version)
-        .bind(other_user_id)
-        .bind(now)
-        .execute(&mut *tx)
-        .await?;
-        let name = display_name_in(&mut tx, user).await?;
-        let notice = with_new(
-            board.notice(
-                other_user_id,
-                NoticeKind::SwapAsked,
-                board.board_url(),
-                (other.start, other.end),
-                Some(name),
-            ),
-            (game.start, game.end),
-            None,
-        );
-        queue_in(&mut tx, &[notice], now).await?;
-        let view = view_in(&mut tx, &board, Some(user), now).await?;
-        tx.commit().await?;
-        Ok(view)
+        let ask = SwapAsk {
+            board: &board,
+            game: &game,
+            other: &other,
+            game_id,
+            user,
+            version,
+            other_game_id,
+            other_user_id,
+        };
+        record_swap_ask_in(&mut tx, &ask, now).await?;
+        view_commit(tx, &board, user, now).await
     }
 
     /// Move a game to `[start, end)`. With `agreed` (the players settled it in the chat), or when
@@ -775,15 +990,9 @@ impl Store {
         now: i64,
     ) -> Result<BoardView, StoreError> {
         let mut tx = self.begin().await?;
-        let (board, game) = open_game_in(&mut tx, token, game_id, version, now).await?;
-        still_open(&game, now)?;
-        let state = load_state_in(&mut tx, &board.id).await?;
-        let players = state
-            .games
-            .iter()
-            .find(|g| g.id == game_id)
-            .map(|g| g.players.clone())
-            .unwrap_or_default();
+        let (board, game, state) =
+            open_unplayed_game_in(&mut tx, token, game_id, version, now).await?;
+        let players = players_in(&state, game_id).unwrap_or_default();
         if !players.iter().any(|p| p == user) {
             return Err(StoreError::Conflict("not_in_game"));
         }
@@ -792,47 +1001,17 @@ impl Store {
             apply_time_in(&mut tx, &board, game_id, user, (start, end), &[user], now).await?;
             settle_in(&mut tx, &board.id, Some(user), now).await?;
         } else {
-            if has_pending_in(&mut tx, "time", user, game_id, version).await? {
-                return Err(StoreError::Conflict("request_pending"));
-            }
-            sqlx::query(
-                "INSERT INTO board_requests (id, board_id, kind, from_user_id, game_id, \
-                 game_version, new_starts_at, new_ends_at, created_at) \
-                 VALUES (?, ?, 'time', ?, ?, ?, ?, ?, ?)",
-            )
-            .bind(uuid::Uuid::new_v4().to_string())
-            .bind(&board.id)
-            .bind(user)
-            .bind(game_id)
-            .bind(version)
-            .bind(start)
-            .bind(end)
-            .bind(now)
-            .execute(&mut *tx)
-            .await?;
-            let name = display_name_in(&mut tx, user).await?;
-            let notices: Vec<Notice> = players
-                .iter()
-                .filter(|p| p.as_str() != user)
-                .map(|p| {
-                    with_new(
-                        board.notice(
-                            p,
-                            NoticeKind::TimeAsked,
-                            board.board_url(),
-                            (game.start, game.end),
-                            Some(name.clone()),
-                        ),
-                        (start, end),
-                        None,
-                    )
-                })
-                .collect();
-            queue_in(&mut tx, &notices, now).await?;
+            let times = TimeAsk {
+                board: &board,
+                game: &game,
+                game_id,
+                user,
+                version,
+                new: (start, end),
+            };
+            ask_time_change_in(&mut tx, &times, players, now).await?;
         }
-        let view = view_in(&mut tx, &board, Some(user), now).await?;
-        tx.commit().await?;
-        Ok(view)
+        view_commit(tx, &board, user, now).await
     }
 
     /// Answer a request addressed to `user`. A request that went stale (a game changed or
@@ -872,29 +1051,14 @@ impl Store {
         now: i64,
     ) -> Result<BoardView, StoreError> {
         let mut tx = self.begin().await?;
-        let row: Option<RequestTuple> =
-            sqlx::query_as(select_request!("WHERE id = ? AND status = 'pending'"))
-                .bind(request_id)
-                .fetch_optional(&mut *tx)
-                .await?;
-        let request = RequestRow::from_tuple(row.ok_or(StoreError::NotFound)?);
-        let board = find_by_id_in(&mut tx, &request.board_id).await?;
-        if token.is_some_and(|t| t != board.token) {
-            return Err(StoreError::NotFound);
-        }
-        let state = load_state_in(&mut tx, &board.id).await?;
-        if !request.addressees(&state).iter().any(|u| u == user) {
-            return Err(StoreError::NotFound);
-        }
+        let (board, request, state) =
+            addressed_request_in(&mut tx, token, request_id, user).await?;
         let verdict = decide_in(&mut tx, &board, &request, &state, user, accept, now).await?;
         if let Verdict::Expired(error) = verdict {
             tx.commit().await?;
             return Err(error);
         }
-        settle_in(&mut tx, &board.id, Some(user), now).await?;
-        let view = view_in(&mut tx, &board, Some(user), now).await?;
-        tx.commit().await?;
-        Ok(view)
+        settle_view_commit(tx, &board, user, now).await
     }
 
     /// Set `expired` on every pending request whose game, or other game, changed since it was
@@ -919,6 +1083,27 @@ impl Store {
     }
 }
 
+/// What one answer to a request needs, beside the transaction.
+struct Answer<'a> {
+    board: &'a BoardRow,
+    request: &'a RequestRow,
+    state: &'a BoardState,
+    user: &'a str,
+    accept: bool,
+    now: i64,
+}
+
+/// Set a request `expired` and make `error` its answer.
+async fn expire_in(
+    tx: &mut Tx<'_>,
+    request_id: &str,
+    error: StoreError,
+    now: i64,
+) -> Result<Verdict, StoreError> {
+    close_request_in(tx, request_id, "expired", now).await?;
+    Ok(Verdict::Expired(error))
+}
+
 /// The body of [`Store::answer_request`], once the request and the answerer are known to fit.
 async fn decide_in(
     tx: &mut Tx<'_>,
@@ -934,138 +1119,188 @@ async fn decide_in(
         Some(id) => Some(game_row_in(tx, &board.id, id).await?),
         None => None,
     };
-    let expire = |error: StoreError| Verdict::Expired(error);
     if request.stale(&game, other.as_ref(), now) {
-        close_request_in(tx, &request.id, "expired", now).await?;
-        return Ok(expire(StoreError::Conflict("request_expired")));
+        return expire_in(
+            tx,
+            &request.id,
+            StoreError::Conflict("request_expired"),
+            now,
+        )
+        .await;
     }
     let answerer = display_name_in(tx, user).await?;
     let current = (game.start, game.end);
+    let answer = Answer {
+        board,
+        request,
+        state,
+        user,
+        accept,
+        now,
+    };
     match request.kind()? {
-        RequestKind::Swap => {
-            let (Some(other_id), Some(other)) = (&request.other_game_id, &other) else {
-                return Err(StoreError::Corrupt(format!(
-                    "swap {} has no other game",
-                    request.id
-                )));
-            };
-            let theirs = (other.start, other.end);
-            if accept {
-                if !can_swap(
-                    state,
-                    &request.game_id,
-                    &request.from_user,
-                    other_id,
-                    user,
-                    now,
-                ) {
-                    close_request_in(tx, &request.id, "expired", now).await?;
-                    return Ok(expire(StoreError::Conflict("cannot_swap")));
-                }
-                trade_seats_in(
-                    tx,
-                    &request.game_id,
-                    &request.from_user,
-                    other_id,
-                    user,
-                    now,
-                )
-                .await?;
-            }
-            close_request_in(
-                tx,
-                &request.id,
-                if accept { "accepted" } else { "declined" },
-                now,
-            )
-            .await?;
-            let notice = with_new(
-                board.notice(
-                    &request.from_user,
-                    NoticeKind::SwapAnswered,
-                    board.board_url(),
-                    current,
-                    Some(answerer),
-                ),
-                theirs,
-                Some(accept),
-            );
-            queue_in(tx, &[notice], now).await?;
-        }
-        RequestKind::Time => {
-            let new = request.new_time()?;
-            let answers: Vec<(String, String)> = sqlx::query_as(
-                "SELECT user_id, answer FROM board_request_answers WHERE request_id = ?",
-            )
-            .bind(&request.id)
-            .fetch_all(&mut **tx)
-            .await?;
-            if answers.iter().any(|(u, _)| u == user) {
-                return Err(StoreError::Conflict("already_answered"));
-            }
-            sqlx::query(
-                "INSERT INTO board_request_answers (request_id, user_id, answer, at) \
-                 VALUES (?, ?, ?, ?)",
-            )
-            .bind(&request.id)
-            .bind(user)
-            .bind(if accept { "accept" } else { "decline" })
-            .bind(now)
-            .execute(&mut **tx)
-            .await?;
-            if !accept {
-                close_request_in(tx, &request.id, "declined", now).await?;
-                let notice = with_new(
-                    board.notice(
-                        &request.from_user,
-                        NoticeKind::TimeAnswered,
-                        board.board_url(),
-                        current,
-                        Some(answerer),
-                    ),
-                    new,
-                    Some(false),
-                );
-                queue_in(tx, &[notice], now).await?;
-                return Ok(Verdict::Done);
-            }
-            let everyone = request.addressees(state).iter().all(|a| {
-                a == user
-                    || answers
-                        .iter()
-                        .any(|(u, answer)| u == a && answer == "accept")
-            });
-            if everyone {
-                if let Err(code) = check_new_time(state, &request.game_id, new.0, new.1, now) {
-                    close_request_in(tx, &request.id, "expired", now).await?;
-                    return Ok(expire(new_time_error(code)));
-                }
-                close_request_in(tx, &request.id, "accepted", now).await?;
-                let skip = [request.from_user.as_str(), user];
-                apply_time_in(
-                    tx,
-                    board,
-                    &request.game_id,
-                    &request.from_user,
-                    new,
-                    &skip,
-                    now,
-                )
-                .await?;
-                let notice = with_new(
-                    board.notice(
-                        &request.from_user,
-                        NoticeKind::TimeAnswered,
-                        board.board_url(),
-                        current,
-                        None,
-                    ),
-                    new,
-                    Some(true),
-                );
-                queue_in(tx, &[notice], now).await?;
-            }
-        }
+        RequestKind::Swap => answer.swap(tx, other.as_ref(), current, answerer).await,
+        RequestKind::Time => answer.time(tx, current, answerer).await,
     }
-    Ok(Verdict::Done)
+}
+
+impl Answer<'_> {
+    /// Tell the asker how their request was answered.
+    async fn tell_asker(
+        &self,
+        tx: &mut Tx<'_>,
+        kind: NoticeKind,
+        current: (i64, i64),
+        new: (i64, i64),
+        answerer: Option<String>,
+        accepted: bool,
+    ) -> Result<(), StoreError> {
+        let notice = with_new(
+            self.board.notice(
+                &self.request.from_user,
+                kind,
+                self.board.board_url(),
+                current,
+                answerer,
+            ),
+            new,
+            Some(accepted),
+        );
+        queue_in(tx, &[notice], self.now).await?;
+        Ok(())
+    }
+
+    /// A swap acts on the one answer: accepted, the seats trade, if the trade still works.
+    async fn swap(
+        &self,
+        tx: &mut Tx<'_>,
+        other: Option<&GameRow>,
+        current: (i64, i64),
+        answerer: String,
+    ) -> Result<Verdict, StoreError> {
+        let request = self.request;
+        let (Some(other_id), Some(other)) = (&request.other_game_id, other) else {
+            return Err(StoreError::Corrupt(format!(
+                "swap {} has no other game",
+                request.id
+            )));
+        };
+        if self.accept {
+            let (game_id, from) = (&request.game_id, &request.from_user);
+            if !can_swap(self.state, game_id, from, other_id, self.user, self.now) {
+                return expire_in(
+                    tx,
+                    &request.id,
+                    StoreError::Conflict("cannot_swap"),
+                    self.now,
+                )
+                .await;
+            }
+            trade_seats_in(tx, game_id, from, other_id, self.user, self.now).await?;
+        }
+        let status = if self.accept { "accepted" } else { "declined" };
+        close_request_in(tx, &request.id, status, self.now).await?;
+        let theirs = (other.start, other.end);
+        self.tell_asker(
+            tx,
+            NoticeKind::SwapAnswered,
+            current,
+            theirs,
+            Some(answerer),
+            self.accept,
+        )
+        .await?;
+        Ok(Verdict::Done)
+    }
+
+    /// A time change acts once every other player has accepted; one decline drops it.
+    async fn time(
+        &self,
+        tx: &mut Tx<'_>,
+        current: (i64, i64),
+        answerer: String,
+    ) -> Result<Verdict, StoreError> {
+        let request = self.request;
+        let new = request.new_time()?;
+        let answers = self.record_time_answer(tx).await?;
+        if !self.accept {
+            close_request_in(tx, &request.id, "declined", self.now).await?;
+            self.tell_asker(
+                tx,
+                NoticeKind::TimeAnswered,
+                current,
+                new,
+                Some(answerer),
+                false,
+            )
+            .await?;
+            return Ok(Verdict::Done);
+        }
+        let everyone = request.addressees(self.state).iter().all(|a| {
+            a == self.user
+                || answers
+                    .iter()
+                    .any(|(u, answer)| u == a && answer == "accept")
+        });
+        if everyone {
+            return self.apply_agreed_time(tx, current, new).await;
+        }
+        Ok(Verdict::Done)
+    }
+
+    /// Store this answer to a time request and return the earlier ones. The same player cannot
+    /// answer twice.
+    async fn record_time_answer(
+        &self,
+        tx: &mut Tx<'_>,
+    ) -> Result<Vec<(String, String)>, StoreError> {
+        let answers: Vec<(String, String)> = sqlx::query_as(
+            "SELECT user_id, answer FROM board_request_answers WHERE request_id = ?",
+        )
+        .bind(&self.request.id)
+        .fetch_all(&mut **tx)
+        .await?;
+        if answers.iter().any(|(u, _)| u == self.user) {
+            return Err(StoreError::Conflict("already_answered"));
+        }
+        sqlx::query(
+            "INSERT INTO board_request_answers (request_id, user_id, answer, at) \
+             VALUES (?, ?, ?, ?)",
+        )
+        .bind(&self.request.id)
+        .bind(self.user)
+        .bind(if self.accept { "accept" } else { "decline" })
+        .bind(self.now)
+        .execute(&mut **tx)
+        .await?;
+        Ok(answers)
+    }
+
+    /// Every other player accepted: move the game, unless the new time no longer fits.
+    async fn apply_agreed_time(
+        &self,
+        tx: &mut Tx<'_>,
+        current: (i64, i64),
+        new: (i64, i64),
+    ) -> Result<Verdict, StoreError> {
+        let request = self.request;
+        if let Err(code) = check_new_time(self.state, &request.game_id, new.0, new.1, self.now) {
+            return expire_in(tx, &request.id, new_time_error(code), self.now).await;
+        }
+        close_request_in(tx, &request.id, "accepted", self.now).await?;
+        let skip = [request.from_user.as_str(), self.user];
+        apply_time_in(
+            tx,
+            self.board,
+            &request.game_id,
+            &request.from_user,
+            new,
+            &skip,
+            self.now,
+        )
+        .await?;
+        self.tell_asker(tx, NoticeKind::TimeAnswered, current, new, None, true)
+            .await?;
+        Ok(Verdict::Done)
+    }
 }
