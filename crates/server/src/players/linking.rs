@@ -118,12 +118,41 @@ pub async fn link_in(
                 .bind(player_id)
                 .execute(&mut **tx)
                 .await?;
-            settle_own_claim(tx, player_id, user_id, now).await?;
-            return Ok(());
+            settle_own_claim(tx, player_id, user_id, now).await
         }
-        Some(_) => return Err(StoreError::Conflict("player_linked")),
-        None => {}
+        Some(_) => Err(StoreError::Conflict("player_linked")),
+        None => link_free_entry_in(tx, player_id, user_id, now).await,
     }
+}
+
+/// [`link_in`] for an entry nobody is linked to: refused when it overlaps another entry of
+/// `user_id`.
+async fn link_free_entry_in(
+    tx: &mut Tx<'_>,
+    player_id: &str,
+    user_id: &str,
+    now: i64,
+) -> Result<(), StoreError> {
+    let overlaps = link_overlaps_in(tx, player_id, user_id).await?;
+    if overlaps {
+        return Err(StoreError::Conflict("link_overlaps"));
+    }
+    sqlx::query("UPDATE players SET linked_user_id = ?, linked_at = ?, link_auto = 0 WHERE id = ?")
+        .bind(user_id)
+        .bind(now)
+        .bind(player_id)
+        .execute(&mut **tx)
+        .await?;
+    settle_own_claim(tx, player_id, user_id, now).await?;
+    Ok(())
+}
+
+/// Whether the entry shares a match or an event with another entry already linked to `user_id`.
+async fn link_overlaps_in(
+    tx: &mut Tx<'_>,
+    player_id: &str,
+    user_id: &str,
+) -> Result<bool, StoreError> {
     let overlaps: bool = sqlx::query_scalar(
         "SELECT EXISTS ( \
            SELECT 1 FROM match_players mine \
@@ -148,17 +177,7 @@ pub async fn link_in(
     .bind(user_id)
     .fetch_one(&mut **tx)
     .await?;
-    if overlaps {
-        return Err(StoreError::Conflict("link_overlaps"));
-    }
-    sqlx::query("UPDATE players SET linked_user_id = ?, linked_at = ?, link_auto = 0 WHERE id = ?")
-        .bind(user_id)
-        .bind(now)
-        .bind(player_id)
-        .execute(&mut **tx)
-        .await?;
-    settle_own_claim(tx, player_id, user_id, now).await?;
-    Ok(())
+    Ok(overlaps)
 }
 
 /// The linker's own pending claim on the entry is settled by the link. Other claimants' rows
@@ -200,22 +219,7 @@ pub async fn auto_entry_in(
     user_id: &str,
     now: i64,
 ) -> Result<String, StoreError> {
-    let existing = sqlx::query(
-        "SELECT id, archived_at FROM players WHERE owner_user_id = ? AND linked_user_id = ? \
-         ORDER BY archived_at IS NOT NULL, created_at DESC, id LIMIT 1",
-    )
-    .bind(owner)
-    .bind(user_id)
-    .fetch_optional(&mut **tx)
-    .await?;
-    if let Some(row) = existing {
-        let id: String = row.try_get("id")?;
-        if row.try_get::<Option<i64>, _>("archived_at")?.is_some() {
-            sqlx::query("UPDATE players SET archived_at = NULL WHERE id = ?")
-                .bind(&id)
-                .execute(&mut **tx)
-                .await?;
-        }
+    if let Some(id) = reuse_linked_entry_in(tx, owner, user_id).await? {
         return Ok(id);
     }
     let display_name: String = sqlx::query_scalar("SELECT display_name FROM users WHERE id = ?")
@@ -225,14 +229,7 @@ pub async fn auto_entry_in(
         .ok_or(StoreError::NotFound)?;
     let base = normalize_name(&display_name)?;
     for n in 1..=MAX_AUTO_NUMBER {
-        let name = if n == 1 {
-            base.clone()
-        } else {
-            let suffix = format!(" {n}");
-            let room = MAX_NAME_CHARS.saturating_sub(suffix.chars().count());
-            let cut: String = base.chars().take(room).collect();
-            format!("{}{suffix}", cut.trim_end())
-        };
+        let name = numbered_name(&base, n);
         let key = name_key(&name);
         let clash: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM players WHERE owner_user_id = ? AND name_key = ?)",
@@ -241,28 +238,80 @@ pub async fn auto_entry_in(
         .bind(&key)
         .fetch_one(&mut **tx)
         .await?;
-        if clash {
-            continue;
+        if !clash {
+            return insert_auto_entry_in(tx, owner, user_id, &name, &key, now).await;
         }
-        let id = uuid::Uuid::new_v4().to_string();
-        sqlx::query(
-            "INSERT INTO players (id, owner_user_id, name, name_key, archived_at, created_at, \
-                                  linked_user_id, linked_at, link_auto) \
-             VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)",
-        )
-        .bind(&id)
-        .bind(owner)
-        .bind(&name)
-        .bind(&key)
-        .bind(now)
-        .bind(user_id)
-        .bind(now)
-        .bind(i64::from(owner != user_id))
-        .execute(&mut **tx)
-        .await?;
-        return Ok(id);
     }
     Err(StoreError::Conflict("name_taken"))
+}
+
+/// `base` for the first try, then `base` with " 2" … " 99" after it, the base cut so the result
+/// fits the name limit.
+fn numbered_name(base: &str, n: u32) -> String {
+    if n == 1 {
+        return base.to_owned();
+    }
+    let suffix = format!(" {n}");
+    let room = MAX_NAME_CHARS.saturating_sub(suffix.chars().count());
+    let cut: String = base.chars().take(room).collect();
+    format!("{}{suffix}", cut.trim_end())
+}
+
+/// The id of `owner`'s existing entry linked to `user_id` (the unarchived one, else the newest
+/// archived one, which is un-archived), if any.
+async fn reuse_linked_entry_in(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    user_id: &str,
+) -> Result<Option<String>, StoreError> {
+    let existing = sqlx::query(
+        "SELECT id, archived_at FROM players WHERE owner_user_id = ? AND linked_user_id = ? \
+         ORDER BY archived_at IS NOT NULL, created_at DESC, id LIMIT 1",
+    )
+    .bind(owner)
+    .bind(user_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(row) = existing else {
+        return Ok(None);
+    };
+    let id: String = row.try_get("id")?;
+    if row.try_get::<Option<i64>, _>("archived_at")?.is_some() {
+        sqlx::query("UPDATE players SET archived_at = NULL WHERE id = ?")
+            .bind(&id)
+            .execute(&mut **tx)
+            .await?;
+    }
+    Ok(Some(id))
+}
+
+/// Insert `owner`'s new entry `name` (key `key`), linked to `user_id` at once. It is automatic
+/// unless the owner is the account itself.
+async fn insert_auto_entry_in(
+    tx: &mut Tx<'_>,
+    owner: &str,
+    user_id: &str,
+    name: &str,
+    key: &str,
+    now: i64,
+) -> Result<String, StoreError> {
+    let id = uuid::Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO players (id, owner_user_id, name, name_key, archived_at, created_at, \
+                              linked_user_id, linked_at, link_auto) \
+         VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(owner)
+    .bind(name)
+    .bind(key)
+    .bind(now)
+    .bind(user_id)
+    .bind(now)
+    .bind(i64::from(owner != user_id))
+    .execute(&mut **tx)
+    .await?;
+    Ok(id)
 }
 
 /// The organiser's plain (unlinked) entry for a person typed by name: an existing unlinked entry
@@ -277,14 +326,7 @@ pub(crate) async fn plain_entry_in(
 ) -> Result<String, StoreError> {
     let base = normalize_name(raw_name)?;
     for n in 1..=MAX_AUTO_NUMBER {
-        let name = if n == 1 {
-            base.clone()
-        } else {
-            let suffix = format!(" {n}");
-            let room = MAX_NAME_CHARS.saturating_sub(suffix.chars().count());
-            let cut: String = base.chars().take(room).collect();
-            format!("{}{suffix}", cut.trim_end())
-        };
+        let name = numbered_name(&base, n);
         let existing = sqlx::query(
             "SELECT linked_user_id FROM players WHERE owner_user_id = ? AND name_key = ?",
         )
