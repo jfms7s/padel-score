@@ -10,7 +10,8 @@ use sqlx::{FromRow, SqliteConnection};
 use super::bracket::{Bracket, Layout, Node, Plan, Pos, Side, Source, shuffle};
 use super::settings_of;
 use crate::competitions::courts::{
-    Court, advance_court_in, assign_in, courts_in, create_event_match_in, next_queued_in,
+    Court, advance_court_in, assign_in, courts_in, create_event_match_in, is_finished_in,
+    next_queued_in,
 };
 use crate::competitions::places::{Place, validate_places, write_placings_in};
 use crate::competitions::{
@@ -675,15 +676,10 @@ pub async fn fill_courts_in(tx: &mut Tx<'_>, ev: &Competition) -> Result<(), Sto
 
 /// A court is free when its current match is finished or absent and nothing is queued on it.
 async fn court_is_free_in(tx: &mut Tx<'_>, court: &Court) -> Result<bool, StoreError> {
-    if let Some(current) = &court.current_match_id {
-        let finished: Option<i64> =
-            sqlx::query_scalar("SELECT 1 FROM match_results WHERE match_id = ? LIMIT 1")
-                .bind(current)
-                .fetch_optional(&mut **tx)
-                .await?;
-        if finished.is_none() {
-            return Ok(false);
-        }
+    if let Some(current) = &court.current_match_id
+        && !is_finished_in(tx, current).await?
+    {
+        return Ok(false);
     }
     Ok(next_queued_in(tx, &court.id).await?.is_none())
 }

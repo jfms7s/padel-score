@@ -191,7 +191,10 @@ pub async fn event_of_match_in(
 }
 
 /// A match is finished when it has a `match_results` row.
-async fn is_finished_in(conn: &mut SqliteConnection, match_id: &str) -> Result<bool, StoreError> {
+pub(crate) async fn is_finished_in(
+    conn: &mut SqliteConnection,
+    match_id: &str,
+) -> Result<bool, StoreError> {
     let found: Option<i64> =
         sqlx::query_scalar("SELECT 1 FROM match_results WHERE match_id = ? LIMIT 1")
             .bind(match_id)
