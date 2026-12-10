@@ -5,9 +5,8 @@
 import { version } from '$app/env';
 import { assets, immutable } from '$app/manifest';
 import { self as sw } from '$app/service-worker';
-import { noticeText, safeNoticeUrl } from '#lib/notice.ts';
-import { navigate, swRoute } from '#lib/shell.ts';
-import type { NoticePayload } from '#lib/types.ts';
+import { noticeText, pushPayload, safeNoticeUrl } from '#lib/notice.ts';
+import { cacheFirst, navigate, swRoute } from '#lib/shell.ts';
 
 const CACHE = `shell-${version}`;
 // The app is an SPA (adapter-static `fallback: index.html`): every route is this one document.
@@ -50,7 +49,7 @@ sw.addEventListener('fetch', (event) => {
 			event.respondWith(navigate(request, fetch, () => caches.match(SHELL)));
 			return;
 		case 'precached':
-			event.respondWith(caches.match(request).then((hit) => hit ?? fetch(request)));
+			event.respondWith(cacheFirst(request, (r) => caches.match(r), fetch));
 			return;
 		case 'ignore':
 			return;
@@ -58,16 +57,9 @@ sw.addEventListener('fetch', (event) => {
 });
 
 // Web push. The server sends data and this makes the words, in the device's own time zone
-// (#lib/notice.ts). A payload that is not JSON still shows the generic notice: a push that
-// shows nothing can get the subscription revoked by the browser.
+// (#lib/notice.ts). A payload that is not JSON still shows the generic notice (`pushPayload`).
 sw.addEventListener('push', (event) => {
-	let payload: NoticePayload = { kind: 'unknown' };
-	try {
-		const data: unknown = event.data?.json();
-		if (data && typeof data === 'object') payload = { kind: 'unknown', ...data };
-	} catch {
-		// Not JSON: the fallback text.
-	}
+	const payload = pushPayload(() => event.data?.json());
 	const { title, body, tag, url } = noticeText(payload);
 	event.waitUntil(sw.registration.showNotification(title, { body, tag, data: { url }, icon: '/icons/icon-192.png' }));
 });

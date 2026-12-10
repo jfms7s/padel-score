@@ -29,6 +29,21 @@ export function safeNoticeUrl(url: unknown): string {
 	return url;
 }
 
+/**
+ * The payload of a push event. `read` is the event's `data.json()`. Data that is not JSON, or not
+ * an object, still gives the generic notice: a push that shows nothing can get the subscription
+ * revoked by the browser.
+ */
+export function pushPayload(read: () => unknown): NoticePayload {
+	try {
+		const data = read();
+		if (data && typeof data === 'object') return { kind: 'unknown', ...data };
+	} catch {
+		// Not JSON: the fallback text.
+	}
+	return { kind: 'unknown' };
+}
+
 interface NoticeOptions {
 	/** The device's zone; the phone's own when left out. */
 	timeZone?: string;
