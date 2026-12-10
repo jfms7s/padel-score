@@ -165,19 +165,34 @@ export interface ScheduleDraft {
 	deadlineTouched: boolean;
 }
 
+const NO_INPUTS = { date: '', time: '' };
+
+/** The draft of an event with no schedule yet. */
+const NEW_DRAFT: ScheduleDraft = {
+	...NO_INPUTS,
+	place: '',
+	signups: 'off',
+	min: 4,
+	max: null,
+	deadlineDate: '',
+	deadlineTime: '',
+	deadlineTouched: false
+};
+
 export function draftFromSchedule(s: Schedule | null, timeZone?: string): ScheduleDraft {
-	const inputsOf = (at: number | null | undefined) => (at == null ? null : toLocalInputs(at, timeZone));
-	const start = inputsOf(s?.starts_at);
-	const deadline = inputsOf(s?.deadline_at);
+	if (s === null) return { ...NEW_DRAFT };
+	const inputsOf = (at: number | null) => (at === null ? NO_INPUTS : toLocalInputs(at, timeZone));
+	const start = inputsOf(s.starts_at);
+	const deadline = inputsOf(s.deadline_at);
 	return {
-		date: start?.date ?? '',
-		time: start?.time ?? '',
-		place: s?.place ?? '',
-		signups: s?.signups ?? 'off',
-		min: s?.min_teams ?? 4,
-		max: s?.max_teams ?? null,
-		deadlineDate: deadline?.date ?? '',
-		deadlineTime: deadline?.time ?? '',
+		date: start.date,
+		time: start.time,
+		place: s.place ?? '',
+		signups: s.signups,
+		min: s.min_teams,
+		max: s.max_teams,
+		deadlineDate: deadline.date,
+		deadlineTime: deadline.time,
 		deadlineTouched: false
 	};
 }
@@ -235,6 +250,13 @@ function deadlineInput(
 	return { deadline_at: fromLocalInputs(d.deadlineDate, d.deadlineTime, timeZone) };
 }
 
+/** The place as asked for: trimmed, null when blank. */
+const draftPlace = (d: ScheduleDraft) => (d.place.trim() === '' ? null : d.place.trim());
+
+/** A new event with nothing filled in sends no schedule at all. */
+const isBlankNew = (d: ScheduleDraft, current: Schedule | null, startsAt: number | null, place: string | null) =>
+	current === null && startsAt === null && place === null && d.signups === 'off';
+
 /**
  * What the draft asks the server to change, or why it can't be asked yet. `current` is the
  * saved schedule (null for a new event). A new event with nothing filled in sends no schedule
@@ -247,8 +269,8 @@ export function scheduleInput(
 ): { ok: ScheduleInput | undefined } | { error: DraftError } {
 	if ((d.date === '') !== (d.time === '')) return { error: 'bothDateAndTime' };
 	const startsAt = startFromDraft(d, current, timeZone);
-	const place = d.place.trim() === '' ? null : d.place.trim();
-	if (current === null && startsAt === null && place === null && d.signups === 'off') return { ok: undefined };
+	const place = draftPlace(d);
+	if (isBlankNew(d, current, startsAt, place)) return { ok: undefined };
 	const error = signupsError(d, startsAt);
 	if (error !== null) return { error };
 	const input: ScheduleInput = {

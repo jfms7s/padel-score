@@ -206,20 +206,23 @@ function assignLanes(ordered: Span[]): Map<string, number> {
 	return lane;
 }
 
+/** Number every game linked to `seed` by overlap, directly or through others, with `id`. */
+function markCluster(ordered: Span[], seed: Span, id: number, cluster: Map<string, number>): void {
+	const stack = [seed];
+	while (stack.length > 0) {
+		const cur = stack.pop();
+		if (!cur || cluster.has(cur.id)) continue;
+		cluster.set(cur.id, id);
+		for (const o of ordered) if (!cluster.has(o.id) && overlaps(o, cur)) stack.push(o);
+	}
+}
+
 /** Each game's cluster number: games linked by overlap, directly or through others, share one. */
 function clusterGames(ordered: Span[]): Map<string, number> {
 	const cluster = new Map<string, number>();
 	let next = 0;
 	for (const g of ordered) {
-		if (cluster.has(g.id)) continue;
-		const id = next++;
-		const stack = [g];
-		while (stack.length > 0) {
-			const cur = stack.pop();
-			if (!cur || cluster.has(cur.id)) continue;
-			cluster.set(cur.id, id);
-			for (const o of ordered) if (!cluster.has(o.id) && overlaps(o, cur)) stack.push(o);
-		}
+		if (!cluster.has(g.id)) markCluster(ordered, g, next++, cluster);
 	}
 	return cluster;
 }

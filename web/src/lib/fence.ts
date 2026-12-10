@@ -46,13 +46,16 @@ function timedEndsLine(a: TeamModel, b: TeamModel): string {
 	return a.games > b.games ? c.lead(a.name, a.games, b.games) : c.lead(b.name, b.games, a.games);
 }
 
-/** Change ends after `set - 1` sets: who took the set just played, or the games in this one. */
+/** Change ends at the start of set `set`: who took the set just played. */
+function tookSetLine(a: TeamModel, b: TeamModel, set: number): string {
+	const ga = a.sets[set - 2] ?? 0;
+	const gb = b.sets[set - 2] ?? 0;
+	return ga > gb ? c.tookSet(a.name, set - 1, ga, gb) : c.tookSet(b.name, set - 1, gb, ga);
+}
+
+/** Change ends in set `set`: who took the set before when a new one has not begun, else the games in this one. */
 function setEndsLine(a: TeamModel, b: TeamModel, set: number): string {
-	if (a.games === 0 && b.games === 0 && set > 1) {
-		const ga = a.sets[set - 2] ?? 0;
-		const gb = b.sets[set - 2] ?? 0;
-		return ga > gb ? c.tookSet(a.name, set - 1, ga, gb) : c.tookSet(b.name, set - 1, gb, ga);
-	}
+	if (a.games === 0 && b.games === 0 && set > 1) return tookSetLine(a, b, set);
 	if (a.games === b.games) return c.levelInSet(a.games, b.games, set);
 	return a.games > b.games ? c.leadInSet(a.name, a.games, b.games, set) : c.leadInSet(b.name, b.games, a.games, set);
 }

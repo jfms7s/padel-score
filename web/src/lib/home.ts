@@ -184,25 +184,31 @@ function overlapClusters(blocks: { start: number; end: number }[], order: number
 	return clusters;
 }
 
+/** Give each block of a cluster the first lane free at its start; how many lanes the cluster needs. */
+function placeInLanes(blocks: { start: number; end: number }[], cluster: number[], out: { lane: number }[]): number {
+	const laneEnds: number[] = [];
+	for (const i of cluster) {
+		const b = blocks[i];
+		const o = out[i];
+		if (!b || !o) continue;
+		let lane = laneEnds.findIndex((end) => end <= b.start);
+		if (lane === -1) lane = laneEnds.length;
+		laneEnds[lane] = b.end;
+		o.lane = lane;
+	}
+	return laneEnds.length;
+}
+
 /** Side-by-side lanes for blocks that overlap in time, in the order given. */
 export function laneLayout(blocks: { start: number; end: number }[]): { lane: number; lanes: number }[] {
 	const out: { lane: number; lanes: number }[] = blocks.map(() => ({ lane: 0, lanes: 1 }));
 	const order = blocks.map((_, i) => i).sort((a, b) => (blocks[a]?.start ?? 0) - (blocks[b]?.start ?? 0));
 	// A cluster's lanes share the width.
 	for (const cluster of overlapClusters(blocks, order)) {
-		const laneEnds: number[] = [];
-		for (const i of cluster) {
-			const b = blocks[i];
-			const o = out[i];
-			if (!b || !o) continue;
-			let lane = laneEnds.findIndex((end) => end <= b.start);
-			if (lane === -1) lane = laneEnds.length;
-			laneEnds[lane] = b.end;
-			o.lane = lane;
-		}
+		const lanes = placeInLanes(blocks, cluster, out);
 		for (const i of cluster) {
 			const o = out[i];
-			if (o) o.lanes = laneEnds.length;
+			if (o) o.lanes = lanes;
 		}
 	}
 	return out;

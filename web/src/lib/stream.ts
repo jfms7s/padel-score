@@ -208,12 +208,9 @@ export function openSseStream<T>(
 		abort = null;
 	}
 
-	async function connect() {
-		if (closed) return;
-		const ctrl = new AbortController();
-		abort = ctrl;
-		armWatchdog(ctrl);
-		const parser = sseParser(
+	/** Any event or comment from the connection `ctrl` shows it is alive; frames of `kind` go to `onFrame`. */
+	function frameParser(ctrl: AbortController) {
+		return sseParser(
 			(type, data) => {
 				alive(ctrl);
 				if (type !== kind.type) return;
@@ -222,6 +219,14 @@ export function openSseStream<T>(
 			},
 			() => alive(ctrl)
 		);
+	}
+
+	async function connect() {
+		if (closed) return;
+		const ctrl = new AbortController();
+		abort = ctrl;
+		armWatchdog(ctrl);
+		const parser = frameParser(ctrl);
 		try {
 			const res = await deps.fetch(url, {
 				headers: { accept: 'text/event-stream' },
