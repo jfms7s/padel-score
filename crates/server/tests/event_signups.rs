@@ -19,21 +19,14 @@ use padel_score_server::competitions::schedule::{ScheduleInput, Signups};
 use padel_score_server::competitions::signups::{JoinAs, MyEntry, SignupList, SignupTeam};
 use padel_score_server::competitions::{CompetitionChange, Kind, NewCompetition, Status};
 use padel_score_server::store::StoreError;
-use padel_scoring::{DecidingSet, DeuceRule, Format, SetRules, SetsFormat};
+use padel_scoring::{DeuceRule, Format};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
+use support::seed::one_set;
 use support::{Res, app_from, as_session, fast_user, req, send, state};
 
 const T0: i64 = 1_800_000_000;
 const DAY: i64 = 86_400;
-
-fn one_set() -> Format {
-    Format::Sets(SetRules {
-        deuce: DeuceRule::Advantage,
-        sets: SetsFormat::One,
-        deciding: DecidingSet::FullSet,
-    })
-}
 
 struct World {
     state: AppState,

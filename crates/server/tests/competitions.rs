@@ -5,6 +5,8 @@
     clippy::panic
 )]
 
+mod support;
+
 use padel_score_server::commands::{
     Authority, Command, CommandOutcome, CommandRequest, FinalRequest, apply_command, record_final,
 };
@@ -13,20 +15,15 @@ use padel_score_server::competitions::places::{Place, places, validate_places};
 use padel_score_server::competitions::{
     Competition, Kind, MAX_TEAMS, NewCompetition, Status, TeamChange,
 };
-use padel_score_server::db;
 use padel_score_server::players::PlayerChange;
 use padel_score_server::store::{Store, StoreError};
 use padel_scoring::{DeuceRule, FinalScore, Format, SetRules, Team};
 use serde_json::json;
 use sqlx::SqlitePool;
+use support::seed::{match_of, memory_store, one_set};
 
 const A: &str = "user-a";
 const B: &str = "user-b";
-
-async fn setup() -> (Store, SqlitePool) {
-    let pool = db::connect("sqlite::memory:").await.unwrap();
-    (Store::new(pool.clone()), pool)
-}
 
 fn sets() -> Format {
     Format::Sets(SetRules {
@@ -72,7 +69,7 @@ async fn start(pool: &SqlitePool, id: &str, status: &str) {
 
 #[tokio::test]
 async fn create_and_list_newest_first() {
-    let (s, _) = setup().await;
+    let (s, _) = memory_store().await;
     let first = s.create_competition(A, new_event("One"), 10).await.unwrap();
     let second = s.create_competition(A, new_event("Two"), 20).await.unwrap();
     assert_eq!(first.status, Status::Setup);
@@ -88,7 +85,7 @@ async fn create_and_list_newest_first() {
 
 #[tokio::test]
 async fn kind_format_mismatch_is_refused() {
-    let (s, _) = setup().await;
+    let (s, _) = memory_store().await;
     let mut tournament = new_event("T");
     tournament.format = timed();
     let err = s.create_competition(A, tournament, 1).await.unwrap_err();
@@ -116,7 +113,7 @@ async fn kind_format_mismatch_is_refused() {
 
 #[tokio::test]
 async fn tournament_settings_are_normalized() {
-    let (s, _) = setup().await;
+    let (s, _) = memory_store().await;
     let mut new = new_event("T");
     new.settings = Some(json!({"x": 1}));
     let err = s.create_competition(A, new, 1).await.unwrap_err();
@@ -134,7 +131,7 @@ async fn tournament_settings_are_normalized() {
 
 #[tokio::test]
 async fn blank_or_long_event_name_is_refused() {
-    let (s, _) = setup().await;
+    let (s, _) = memory_store().await;
     for name in ["", "   ", &"x".repeat(41)] {
         let err = s
             .create_competition(A, new_event(name), 1)
@@ -151,7 +148,7 @@ async fn blank_or_long_event_name_is_refused() {
 
 #[tokio::test]
 async fn owners_do_not_share_events() {
-    let (s, _) = setup().await;
+    let (s, _) = memory_store().await;
     let ev = event(&s).await;
     let ana = player(&s, A, "Ana").await;
     let marta = player(&s, A, "Marta").await;
@@ -175,7 +172,7 @@ async fn owners_do_not_share_events() {
 
 #[tokio::test]
 async fn team_name_defaults_to_players() {
-    let (s, _) = setup().await;
+    let (s, _) = memory_store().await;
     let ev = event(&s).await;
     let ana = player(&s, A, "Ana").await;
     let marta = player(&s, A, "Marta").await;
@@ -254,7 +251,7 @@ async fn team_name_defaults_to_players() {
 
 #[tokio::test]
 async fn team_with_unknown_archived_or_foreign_player_is_refused() {
-    let (s, _) = setup().await;
+    let (s, _) = memory_store().await;
     let ev = event(&s).await;
     let ana = player(&s, A, "Ana").await;
     let old = player(&s, A, "Old").await;
@@ -291,7 +288,7 @@ async fn team_with_unknown_archived_or_foreign_player_is_refused() {
 
 #[tokio::test]
 async fn player_in_two_teams_is_refused() {
-    let (s, _) = setup().await;
+    let (s, _) = memory_store().await;
     let ev = event(&s).await;
     let ana = player(&s, A, "Ana").await;
     let marta = player(&s, A, "Marta").await;
@@ -336,7 +333,7 @@ async fn player_in_two_teams_is_refused() {
 
 #[tokio::test]
 async fn teams_frozen_after_start() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let ev = event(&s).await;
     let ana = player(&s, A, "Ana").await;
     let marta = player(&s, A, "Marta").await;
@@ -415,7 +412,7 @@ async fn teams_frozen_after_start() {
 
 #[tokio::test]
 async fn team_cap() {
-    let (s, _) = setup().await;
+    let (s, _) = memory_store().await;
     let ev = event(&s).await;
     for i in 0..MAX_TEAMS {
         let p1 = player(&s, A, &format!("P{i}a")).await;
@@ -434,7 +431,7 @@ async fn team_cap() {
 
 #[tokio::test]
 async fn delete_only_in_setup() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let ev = event(&s).await;
     let ana = player(&s, A, "Ana").await;
     let marta = player(&s, A, "Marta").await;
@@ -455,7 +452,7 @@ async fn delete_only_in_setup() {
 
 #[tokio::test]
 async fn update_changes_name_and_format_only_in_setup() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let ev = event(&s).await;
     let mut format = sets();
     if let Format::Sets(rules) = &mut format {
@@ -490,7 +487,7 @@ async fn update_changes_name_and_format_only_in_setup() {
 
 #[tokio::test]
 async fn existing_matches_load_with_lock_column() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let format = serde_json::to_string(&sets()).unwrap();
     let start = serde_json::to_string(&padel_scoring::Start {
         first_server: padel_scoring::Player {
@@ -799,14 +796,6 @@ fn sorted(mut v: Vec<Place>) -> Vec<Place> {
     v
 }
 
-fn one_set() -> Format {
-    Format::Sets(SetRules {
-        deuce: DeuceRule::Advantage,
-        sets: padel_scoring::SetsFormat::One,
-        deciding: padel_scoring::DecidingSet::FullSet,
-    })
-}
-
 async fn one_set_event(s: &Store, pool: &SqlitePool) -> (Competition, Vec<String>) {
     let (ev, teams) = running_event(s, pool).await;
     sqlx::query("UPDATE competitions SET format = ? WHERE id = ?")
@@ -820,7 +809,7 @@ async fn one_set_event(s: &Store, pool: &SqlitePool) -> (Competition, Vec<String
 
 #[tokio::test]
 async fn start_needs_teams_and_courts() {
-    let (s, _) = setup().await;
+    let (s, _) = memory_store().await;
     let (ev, _) = event_of(&s, A, &[["Ana", "Marta"]]).await;
     let err = s.start_competition(A, &ev.id, 20).await.unwrap_err();
     assert!(
@@ -840,7 +829,7 @@ async fn start_needs_teams_and_courts() {
 
 #[tokio::test]
 async fn start_only_from_setup() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, _) = running_event(&s, &pool).await;
     let err = s.start_competition(A, &ev.id, 30).await.unwrap_err();
     assert!(
@@ -862,7 +851,7 @@ fn four_places(spec: [(u32, u32); 4], teams: &[String]) -> Vec<Place> {
 /// Ana and Marta win both their matches, Eva and Ines beat Rui and Joao on games won.
 #[tokio::test]
 async fn finish_writes_two_placings_per_team() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, teams) = non_stop_event(&s).await;
     let t = |i: usize| teams[i].as_str();
     result(&s, &pool, &ev, (t(0), 6), (t(1), 1)).await;
@@ -895,7 +884,7 @@ async fn finish_writes_two_placings_per_team() {
 /// not played, so they share 3rd to 4th.
 #[tokio::test]
 async fn finish_shared_place() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, teams) = non_stop_event(&s).await;
     result(&s, &pool, &ev, (&teams[0], 6), (&teams[1], 1)).await;
     s.finish_competition(A, &ev.id, None, 90).await.unwrap();
@@ -923,7 +912,7 @@ async fn finish_shared_place() {
 /// running event and its owner.
 #[tokio::test]
 async fn finish_computes_places_and_ignores_given_ones() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, teams) = non_stop_event(&s).await;
     result(&s, &pool, &ev, (&teams[3], 6), (&teams[0], 2)).await;
     let err = s.finish_competition(B, &ev.id, None, 90).await.unwrap_err();
@@ -971,7 +960,7 @@ async fn win_for_a(s: &Store, match_id: &str) {
 
 #[tokio::test]
 async fn finish_rotates_match_tokens_and_clears_courts() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, _) = non_stop_event(&s).await;
     let mut conn = pool.acquire().await.unwrap();
     let court = padel_score_server::competitions::courts::courts_in(&mut conn, &ev.id)
@@ -1015,7 +1004,7 @@ async fn finish_rotates_match_tokens_and_clears_courts() {
 
 #[tokio::test]
 async fn event_match_in_history_has_event_context() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, teams) = one_set_event(&s, &pool).await;
     let m = s
         .create_event_match(A, &ev.id, &teams[0], &teams[1], None, None, 30)
@@ -1025,20 +1014,8 @@ async fn event_match_in_history_has_event_context() {
     let quick = s
         .create_match(
             padel_score_server::store::NewMatch {
-                format: one_set(),
-                start: padel_scoring::Start {
-                    first_server: padel_scoring::Player {
-                        team: Team::A,
-                        index: 0,
-                    },
-                    other_first_server: 0,
-                },
-                teams: padel_score_server::store::Teams {
-                    a: ["Ana".into(), "Rui".into()],
-                    b: ["Eva".into(), "Tiago".into()],
-                },
                 owner_user_id: Some(A.to_owned()),
-                players: Default::default(),
+                ..match_of(one_set(), ["Ana", "Rui"], ["Eva", "Tiago"])
             },
             40,
         )
@@ -1075,7 +1052,7 @@ async fn event_match_in_history_has_event_context() {
 
 #[tokio::test]
 async fn placings_are_owner_filtered() {
-    let (s, _) = setup().await;
+    let (s, _) = memory_store().await;
     let (ev, _) = non_stop_event(&s).await;
     s.finish_competition(A, &ev.id, None, 90).await.unwrap();
     let ana = s.list_players(A).await.unwrap();

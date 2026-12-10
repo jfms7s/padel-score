@@ -5,24 +5,23 @@
     clippy::panic
 )]
 
+mod support;
+
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
 use axum::http::{HeaderMap, HeaderValue, Request, StatusCode, header};
 use axum::middleware::map_request;
-use http_body_util::BodyExt;
-use padel_score_server::accounts_store::{NewUser, PollOutcome};
+use padel_score_server::accounts_store::NewUser;
 use padel_score_server::api::now;
 use padel_score_server::commands::{Authority, FinalRequest, record_final};
 use padel_score_server::{AppState, Config, Store, db, router};
-use padel_scoring::{DecidingSet, DeuceRule, Format, Player, SetRules, SetsFormat, Start, Team};
+use padel_scoring::{Player, Start, Team};
 use serde_json::{Value, json};
-use tower::ServiceExt;
-
-const TIMEOUT: Duration = Duration::from_secs(2);
+use support::seed::one_set;
+use support::{Sse, device_token};
 
 /// The router with every request signed in by a watch's device token (unless it brings its own
 /// `Authorization`): starting a match needs an account, and the token routes ignore it.
@@ -52,24 +51,9 @@ async fn setup() -> (Router, AppState) {
     (router(state.clone()).layer(signed_in), state)
 }
 
-async fn device_token(s: &Store, user_id: &str) -> String {
-    let started = s.start_device("Watch", now()).await.unwrap();
-    s.approve_device(&started.user_code, user_id, now())
-        .await
-        .unwrap();
-    match s.poll_device(&started.device_code, now()).await.unwrap() {
-        PollOutcome::Issued { raw_token } => raw_token,
-        _ => panic!("expected a token"),
-    }
-}
-
 fn new_match_body() -> Value {
     json!({
-        "format": Format::Sets(SetRules {
-            deuce: DeuceRule::Advantage,
-            sets: SetsFormat::One,
-            deciding: DecidingSet::FullSet,
-        }),
+        "format": one_set(),
         "start": Start {
             first_server: Player { team: Team::A, index: 0 },
             other_first_server: 0,
@@ -79,17 +63,8 @@ fn new_match_body() -> Value {
 }
 
 async fn send(app: &Router, req: Request<Body>) -> (StatusCode, HeaderMap, Value) {
-    let res = app.clone().oneshot(req).await.unwrap();
-    let status = res.status();
-    let headers = res.headers().clone();
-    let bytes = res.into_body().collect().await.unwrap().to_bytes();
-    let body = if bytes.is_empty() {
-        Value::Null
-    } else {
-        serde_json::from_slice(&bytes)
-            .unwrap_or_else(|_| panic!("not JSON: {}", String::from_utf8_lossy(&bytes)))
-    };
-    (status, headers, body)
+    let res = support::send(app, req).await;
+    (res.status, res.headers, res.body)
 }
 
 async fn get(app: &Router, path: &str) -> (StatusCode, HeaderMap, Value) {
@@ -137,66 +112,21 @@ async fn command(app: &Router, scorer: &str, body: &Value) -> (StatusCode, Value
 }
 
 /// An open SSE response body, read one `state` event at a time.
-struct Stream {
-    body: Body,
-    buf: String,
-}
+struct Stream(Sse);
 
 impl Stream {
     async fn open(app: &Router, path: &str) -> Stream {
-        let res = app
-            .clone()
-            .oneshot(Request::get(path).body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        assert_eq!(res.status(), StatusCode::OK);
-        assert!(
-            res.headers()[header::CONTENT_TYPE]
-                .to_str()
-                .unwrap()
-                .starts_with("text/event-stream")
-        );
-        Stream {
-            body: res.into_body(),
-            buf: String::new(),
-        }
+        Stream(Sse::open(app, Request::get(path).body(Body::empty()).unwrap()).await)
     }
 
     /// The next frame's bytes, or `None` once the body has ended.
     async fn frame(&mut self) -> Option<String> {
-        loop {
-            let frame = tokio::time::timeout(TIMEOUT, self.body.frame())
-                .await
-                .expect("timed out waiting for a frame")?
-                .unwrap();
-            if let Ok(data) = frame.into_data() {
-                return Some(String::from_utf8(data.to_vec()).unwrap());
-            }
-        }
+        self.0.chunk().await
     }
 
     /// The next `state` event's data, skipping keep-alives.
     async fn state(&mut self) -> Value {
-        loop {
-            if let Some(end) = self.buf.find("\n\n") {
-                let event: String = self.buf.drain(..end + 2).collect();
-                let mut name = None;
-                let mut data = String::new();
-                for line in event.lines() {
-                    if let Some(v) = line.strip_prefix("event:") {
-                        name = Some(v.trim().to_owned());
-                    } else if let Some(v) = line.strip_prefix("data:") {
-                        data.push_str(v.trim_start());
-                    }
-                }
-                if name.as_deref() == Some("state") {
-                    return serde_json::from_str(&data).unwrap();
-                }
-                continue;
-            }
-            let chunk = self.frame().await.expect("stream ended");
-            self.buf.push_str(&chunk);
-        }
+        self.0.next("state").await
     }
 }
 

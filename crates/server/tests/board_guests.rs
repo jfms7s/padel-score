@@ -5,16 +5,16 @@
     clippy::panic
 )]
 
-use padel_score_server::accounts_store::NewUser;
+mod support;
+
 use padel_score_server::boards::{
     BoardChange, BoardView, MAX_BOARD_MEMBERS, MAX_PIECES_PER_MEMBER, NewBoard, WEEK_SECS,
 };
 use padel_score_server::db;
-use padel_score_server::players::PlayerSlots;
 use padel_score_server::starting::{StartedFrom, create_match_from};
-use padel_score_server::store::{NewMatch, Store, StoreError, Teams};
-use padel_scoring::{DecidingSet, DeuceRule, Format, Player, SetRules, SetsFormat, Start, Team};
+use padel_score_server::store::{NewMatch, Store, StoreError};
 use sqlx::SqlitePool;
+use support::seed::{match_of, one_set, user};
 
 const T0: i64 = 1_800_000_000;
 const DAY: i64 = 86_400;
@@ -26,20 +26,6 @@ const NOW: i64 = T0 + 10;
 async fn setup() -> (Store, SqlitePool) {
     let pool = db::connect("sqlite::memory:").await.unwrap();
     (Store::new(pool.clone()), pool)
-}
-
-async fn user(s: &Store, name: &str) -> String {
-    s.create_user(
-        NewUser {
-            email: format!("{}@x.test", name.to_lowercase()),
-            display_name: name.to_owned(),
-            password_hash: "x".to_owned(),
-        },
-        1,
-    )
-    .await
-    .unwrap()
-    .id
 }
 
 fn new_board(starts_at: i64, allow_guests: bool) -> NewBoard {
@@ -325,24 +311,8 @@ async fn removing_works_with_guests_off() {
 
 fn new_match(owner: &str) -> NewMatch {
     NewMatch {
-        format: Format::Sets(SetRules {
-            deuce: DeuceRule::Advantage,
-            sets: SetsFormat::One,
-            deciding: DecidingSet::FullSet,
-        }),
-        start: Start {
-            first_server: Player {
-                team: Team::A,
-                index: 0,
-            },
-            other_first_server: 0,
-        },
-        teams: Teams {
-            a: ["x".into(), "y".into()],
-            b: ["z".into(), "w".into()],
-        },
         owner_user_id: Some(owner.to_owned()),
-        players: PlayerSlots::default(),
+        ..match_of(one_set(), ["x", "y"], ["z", "w"])
     }
 }
 

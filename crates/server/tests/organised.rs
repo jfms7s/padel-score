@@ -10,16 +10,15 @@
 mod support;
 
 use axum::http::{Method, StatusCode, header};
-use padel_score_server::accounts_store::NewUser;
-use padel_score_server::boards::{NewBoard, WEEK_SECS};
+use padel_score_server::boards::WEEK_SECS;
 use padel_score_server::competitions::schedule::{ScheduleInput, Signups};
 use padel_score_server::competitions::signups::JoinAs;
 use padel_score_server::competitions::{Kind, NewCompetition};
 use padel_score_server::db;
 use padel_score_server::scheduled::{Listing, NewScheduled};
 use padel_score_server::store::Store;
-use padel_scoring::{DecidingSet, DeuceRule, Format, SetRules, SetsFormat};
 use serde_json::{Value, json};
+use support::seed::{board_at, one_set, user};
 use support::{app_from, as_session, fast_user, send, state};
 
 const T0: i64 = 1_800_000_000;
@@ -27,50 +26,8 @@ const DAY: i64 = 86_400;
 const HOUR: i64 = 3600;
 const START: i64 = T0 + DAY;
 
-fn one_set() -> Format {
-    Format::Sets(SetRules {
-        deuce: DeuceRule::Advantage,
-        sets: SetsFormat::One,
-        deciding: DecidingSet::FullSet,
-    })
-}
-
 async fn store() -> Store {
     Store::new(db::connect("sqlite::memory:").await.unwrap())
-}
-
-async fn user(s: &Store, name: &str) -> String {
-    s.create_user(
-        NewUser {
-            email: format!("{}@x.test", name.to_lowercase()),
-            display_name: name.to_owned(),
-            password_hash: "x".to_owned(),
-        },
-        1,
-    )
-    .await
-    .unwrap()
-    .id
-}
-
-/// A board starting at `start`, made at `made_at`.
-async fn board(s: &Store, creator: &str, start: i64, made_at: i64) -> String {
-    s.create_board(
-        creator,
-        NewBoard {
-            allow_guests: false,
-            title: "Thursday padel".to_owned(),
-            place: None,
-            time_zone: "Europe/Lisbon".to_owned(),
-            starts_at: start,
-            ends_at: start + WEEK_SECS,
-        },
-        made_at,
-    )
-    .await
-    .unwrap()
-    .board
-    .token
 }
 
 /// A tournament of at most four teams: (event id, join token).
@@ -143,8 +100,8 @@ async fn lists_only_my_things_with_no_store() {
     event(s, &rui, "Rui cup").await;
     let (_, ana_match) = scheduled(s, &ana, START).await;
     scheduled(s, &rui, START).await;
-    let ana_board = board(s, &ana, START, T0).await;
-    board(s, &rui, START, T0).await;
+    let ana_board = board_at(s, &ana, START, T0, false).await;
+    board_at(s, &rui, START, T0, false).await;
 
     let app = app_from(&state, 1);
     let res = send(
@@ -240,7 +197,7 @@ async fn boards_include_over_and_left() {
     let rui = user(&s, "Rui").await;
     let marta = user(&s, "Marta").await;
     let joana = user(&s, "Joana").await;
-    let live = board(&s, &ana, START, T0).await;
+    let live = board_at(&s, &ana, START, T0, false).await;
     for who in [&rui, &marta, &joana] {
         s.join_board(&live, who, T0 + 1).await.unwrap();
     }
@@ -249,8 +206,8 @@ async fn boards_include_over_and_left() {
             .await
             .unwrap();
     }
-    let old = board(&s, &ana, T0 - 2 * WEEK_SECS, T0 - 2 * WEEK_SECS).await;
-    let left = board(&s, &ana, START + DAY, T0).await;
+    let old = board_at(&s, &ana, T0 - 2 * WEEK_SECS, T0 - 2 * WEEK_SECS, false).await;
+    let left = board_at(&s, &ana, START + DAY, T0, false).await;
     s.leave_board(&left, &ana, T0 + 5).await.unwrap();
 
     let o = organised(&s, &ana, T0 + 20).await;

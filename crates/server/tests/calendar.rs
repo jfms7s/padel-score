@@ -12,18 +12,16 @@
 mod support;
 
 use axum::http::{Method, StatusCode, header};
-use padel_score_server::accounts_store::NewUser;
 use padel_score_server::api::now;
 use padel_score_server::boards::{NewBoard, WEEK_SECS};
 use padel_score_server::competitions::schedule::{ScheduleInput, Signups};
 use padel_score_server::competitions::signups::JoinAs;
 use padel_score_server::competitions::{Kind, NewCompetition};
-use padel_score_server::db;
 use padel_score_server::scheduled::{Listing, NewScheduled};
 use padel_score_server::store::Store;
-use padel_scoring::{DecidingSet, DeuceRule, Format, SetRules, SetsFormat};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
+use support::seed::{board_at, memory_store, one_set, user};
 use support::{app_from, as_session, fast_user, send, state};
 
 const T0: i64 = 1_800_000_000;
@@ -31,60 +29,14 @@ const DAY: i64 = 86_400;
 const HOUR: i64 = 3600;
 const START: i64 = T0 + DAY;
 
-fn one_set() -> Format {
-    Format::Sets(SetRules {
-        deuce: DeuceRule::Advantage,
-        sets: SetsFormat::One,
-        deciding: DecidingSet::FullSet,
-    })
-}
-
-async fn setup() -> (Store, SqlitePool) {
-    let pool = db::connect("sqlite::memory:").await.unwrap();
-    (Store::new(pool.clone()), pool)
-}
-
-async fn user(s: &Store, name: &str) -> String {
-    s.create_user(
-        NewUser {
-            email: format!("{}@x.test", name.to_lowercase()),
-            display_name: name.to_owned(),
-            password_hash: "x".to_owned(),
-        },
-        1,
-    )
-    .await
-    .unwrap()
-    .id
-}
-
-async fn board(s: &Store, creator: &str) -> String {
-    s.create_board(
-        creator,
-        NewBoard {
-            allow_guests: false,
-            title: "Thursday padel".to_owned(),
-            place: None,
-            time_zone: "Europe/Lisbon".to_owned(),
-            starts_at: START,
-            ends_at: START + WEEK_SECS,
-        },
-        T0,
-    )
-    .await
-    .unwrap()
-    .board
-    .token
-}
-
 /// Four users who all added `[start, start + 1h)`: a game formed. (store, token, [a, b, c, d])
 async fn formed(start: i64) -> (Store, SqlitePool, String, [String; 4]) {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let a = user(&s, "Ana").await;
     let b = user(&s, "Rui").await;
     let c = user(&s, "Marta").await;
     let d = user(&s, "Joana").await;
-    let token = board(&s, &a).await;
+    let token = board_at(&s, &a, START, T0, false).await;
     for (i, who) in [&a, &b, &c, &d].into_iter().enumerate() {
         let now = T0 + i64::try_from(i).unwrap();
         s.add_free(&token, who, start, start + HOUR, now)
@@ -96,7 +48,7 @@ async fn formed(start: i64) -> (Store, SqlitePool, String, [String; 4]) {
 
 /// Two overlapping full games: the first starts at `START`, the second half an hour later.
 async fn two_games() -> (Store, SqlitePool, String, [String; 4], [String; 4]) {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let mut first = Vec::new();
     let mut second = Vec::new();
     for i in 0..4 {
@@ -105,7 +57,7 @@ async fn two_games() -> (Store, SqlitePool, String, [String; 4], [String; 4]) {
     for i in 0..4 {
         second.push(user(&s, &format!("Bb{i}")).await);
     }
-    let token = board(&s, &first[0]).await;
+    let token = board_at(&s, &first[0], START, T0, false).await;
     for (i, who) in first.iter().enumerate() {
         let now = T0 + i64::try_from(i).unwrap();
         s.add_free(&token, who, START, START + HOUR, now)
@@ -264,7 +216,7 @@ async fn calendar_lists_my_games_events_and_matches_by_start() {
 
 #[tokio::test]
 async fn game_item_has_board_place_and_me_for_each_player() {
-    let (s, _pool) = setup().await;
+    let (s, _pool) = memory_store().await;
     let names = ["Ana", "Rui", "Marta", "Joana"];
     let mut ids = Vec::new();
     for n in names {
@@ -302,7 +254,7 @@ async fn game_item_has_board_place_and_me_for_each_player() {
 
 #[tokio::test]
 async fn event_item_counts_teams() {
-    let (s, _pool) = setup().await;
+    let (s, _pool) = memory_store().await;
     let ana = user(&s, "Ana").await;
     let rui = user(&s, "Rui").await;
     let marta = user(&s, "Marta").await;
@@ -451,7 +403,7 @@ async fn waiting_holds_swap_and_time_requests_and_my_partner_invite() {
 
 #[tokio::test]
 async fn nobody_sees_another_users_partner_token() {
-    let (s, _pool) = setup().await;
+    let (s, _pool) = memory_store().await;
     let ana = user(&s, "Ana").await;
     let rui = user(&s, "Rui").await;
     let marta = user(&s, "Marta").await;
@@ -535,7 +487,7 @@ async fn waiting_leaves_out_stale_requests() {
 
 #[tokio::test]
 async fn open_to_join_lists_public_only_and_not_mine() {
-    let (s, _pool) = setup().await;
+    let (s, _pool) = memory_store().await;
     let owner = user(&s, "Owner").await;
     let me = user(&s, "Ana").await;
     let other = user(&s, "Rui").await;
@@ -582,7 +534,7 @@ async fn open_to_join_lists_public_only_and_not_mine() {
 
 #[tokio::test]
 async fn private_event_is_not_open_to_join() {
-    let (s, _pool) = setup().await;
+    let (s, _pool) = memory_store().await;
     let owner = user(&s, "Owner").await;
     let me = user(&s, "Ana").await;
     event(&s, &owner, "Link cup", START + 3 * HOUR, Signups::Private).await;
@@ -593,7 +545,7 @@ async fn private_event_is_not_open_to_join() {
 
 #[tokio::test]
 async fn cancelled_event_shows_cancelled() {
-    let (s, _pool) = setup().await;
+    let (s, _pool) = memory_store().await;
     let owner = user(&s, "Owner").await;
     let me = user(&s, "Ana").await;
     let (id, token) = event(&s, &owner, "Friday cup", START + 3 * HOUR, Signups::Public).await;

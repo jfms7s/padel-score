@@ -5,6 +5,8 @@
     clippy::panic
 )]
 
+mod support;
+
 #[path = "support/temp_db.rs"]
 mod temp_db;
 
@@ -13,12 +15,13 @@ use padel_score_server::commands::{
     ReplaceRequest, apply_command, call_time_up, record_final, replace_from, set_start, view_of,
 };
 use padel_score_server::db;
-use padel_score_server::store::{EventState, NewMatch, Store, StoredEvent, StoredMatch, Teams};
+use padel_score_server::store::{EventState, NewMatch, Store, StoredEvent, StoredMatch};
 use padel_scoring::{
-    Current, DecidingSet, DeuceRule, ErrorKind, Event, FinalScore, Format, Player, PointCall,
-    SetRules, SetScore, SetsFormat, Start, Status, Team,
+    Current, DeuceRule, ErrorKind, Event, FinalScore, Format, Player, PointCall, SetScore, Start,
+    Status, Team,
 };
 use sqlx::SqlitePool;
+use support::seed::{match_of, one_set};
 use temp_db::TempDb;
 
 const NOW: i64 = 1_000;
@@ -27,36 +30,10 @@ async fn store() -> Store {
     Store::new(db::connect("sqlite::memory:").await.unwrap())
 }
 
-fn one_set() -> Format {
-    Format::Sets(SetRules {
-        deuce: DeuceRule::Advantage,
-        sets: SetsFormat::One,
-        deciding: DecidingSet::FullSet,
-    })
-}
-
 async fn new_match(s: &Store) -> StoredMatch {
-    s.create_match(
-        NewMatch {
-            format: one_set(),
-            start: Start {
-                first_server: Player {
-                    team: Team::A,
-                    index: 0,
-                },
-                other_first_server: 0,
-            },
-            teams: Teams {
-                a: ["Ana".into(), "Bea".into()],
-                b: ["Cris".into(), "Dani".into()],
-            },
-            owner_user_id: None,
-            players: Default::default(),
-        },
-        NOW,
-    )
-    .await
-    .unwrap()
+    s.create_match(match_of(one_set(), ["Ana", "Bea"], ["Cris", "Dani"]), NOW)
+        .await
+        .unwrap()
 }
 
 fn point(team: Team) -> Command {

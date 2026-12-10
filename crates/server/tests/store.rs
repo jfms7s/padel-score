@@ -1,4 +1,11 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic
+)]
+
+mod support;
 
 use std::collections::HashSet;
 
@@ -7,30 +14,11 @@ use padel_score_server::store::{
     EventState, NewMatch, Store, StoreError, Teams, append, mark, save_result, touch,
 };
 use padel_score_server::tokens::new_token;
-use padel_scoring::{
-    DecidingSet, DeuceRule, Event, Format, Player, SetRules, SetsFormat, Start, Team,
-};
+use padel_scoring::{DecidingSet, DeuceRule, Event, Format, SetRules, SetsFormat, Team};
+use support::seed::{best_of_3, match_of};
 
 async fn store() -> Store {
     Store::new(db::connect("sqlite::memory:").await.unwrap())
-}
-
-fn sets_format() -> Format {
-    Format::Sets(SetRules {
-        deuce: DeuceRule::Advantage,
-        sets: SetsFormat::BestOf3,
-        deciding: DecidingSet::FullSet,
-    })
-}
-
-fn start() -> Start {
-    Start {
-        first_server: Player {
-            team: Team::A,
-            index: 0,
-        },
-        other_first_server: 0,
-    }
 }
 
 fn teams() -> Teams {
@@ -41,13 +29,7 @@ fn teams() -> Teams {
 }
 
 fn new_match() -> NewMatch {
-    NewMatch {
-        format: sets_format(),
-        start: start(),
-        teams: teams(),
-        owner_user_id: None,
-        players: Default::default(),
-    }
+    match_of(best_of_3(), ["Ana", "Bea"], ["Cris", "Dani"])
 }
 
 #[tokio::test]

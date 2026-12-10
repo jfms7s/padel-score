@@ -11,17 +11,17 @@
 mod support;
 
 use axum::http::{Method, StatusCode};
-use padel_score_server::accounts_store::NewUser;
 use padel_score_server::api::now;
 use padel_score_server::db;
 use padel_score_server::scheduled::{
     Listing, NewScheduled, ScheduledChange, ScheduledState, ScheduledView,
 };
 use padel_score_server::starting::{StartedFrom, create_match_from};
-use padel_score_server::store::{NewMatch, Store, StoreError, Teams};
-use padel_scoring::{DecidingSet, DeuceRule, Format, Player, SetRules, SetsFormat, Start, Team};
+use padel_score_server::store::{NewMatch, Store, StoreError};
+use padel_scoring::{Player, Start, Team};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
+use support::seed::{match_of, one_set, user};
 use support::{app_from, as_session, fast_user, req, send, state};
 
 const T0: i64 = 1_800_000_000;
@@ -29,31 +29,9 @@ const DAY: i64 = 86_400;
 const HOUR: i64 = 3600;
 const START: i64 = T0 + DAY;
 
-fn one_set() -> Format {
-    Format::Sets(SetRules {
-        deuce: DeuceRule::Advantage,
-        sets: SetsFormat::One,
-        deciding: DecidingSet::FullSet,
-    })
-}
-
 async fn setup() -> (Store, SqlitePool) {
     let pool = db::connect("sqlite::memory:").await.unwrap();
     (Store::new(pool.clone()), pool)
-}
-
-async fn user(s: &Store, name: &str) -> String {
-    s.create_user(
-        NewUser {
-            email: format!("{}@x.test", name.to_lowercase()),
-            display_name: name.to_owned(),
-            password_hash: "x".to_owned(),
-        },
-        1,
-    )
-    .await
-    .unwrap()
-    .id
 }
 
 fn new_at(starts_at: i64) -> NewScheduled {
@@ -492,23 +470,12 @@ async fn start_needs_four_and_the_window() {
 fn new_match(owner: &str, players: &padel_score_server::starting::StartPlayers) -> NewMatch {
     let id = |i: usize| Some(players.players[i].player_id.clone());
     NewMatch {
-        format: one_set(),
-        start: Start {
-            first_server: Player {
-                team: Team::A,
-                index: 0,
-            },
-            other_first_server: 0,
-        },
-        teams: Teams {
-            a: ["x".into(), "y".into()],
-            b: ["z".into(), "w".into()],
-        },
         owner_user_id: Some(owner.to_owned()),
         players: padel_score_server::players::PlayerSlots {
             a: [id(0), id(1)],
             b: [id(2), id(3)],
         },
+        ..match_of(one_set(), ["x", "y"], ["z", "w"])
     }
 }
 

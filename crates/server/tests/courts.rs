@@ -5,32 +5,21 @@
     clippy::panic
 )]
 
+mod support;
+
 use padel_score_server::commands::{
     Authority, Command, CommandOutcome, CommandRequest, apply_command,
 };
 use padel_score_server::competitions::courts::{EventMatchRow, MAX_COURTS, courts_in};
 use padel_score_server::competitions::{Competition, Kind, NewCompetition};
-use padel_score_server::db;
 use padel_score_server::store::{NewMatch, Store, StoreError, Teams};
-use padel_scoring::{DecidingSet, DeuceRule, Format, Player, SetRules, SetsFormat, Start, Team};
+use padel_scoring::{Player, Start, Team};
 use sqlx::{Row, SqlitePool};
+use support::seed::{match_of, memory_store, one_set};
 
 const A: &str = "user-a";
 const B: &str = "user-b";
 const NOW: i64 = 1_000;
-
-async fn setup() -> (Store, SqlitePool) {
-    let pool = db::connect("sqlite::memory:").await.unwrap();
-    (Store::new(pool.clone()), pool)
-}
-
-fn one_set() -> Format {
-    Format::Sets(SetRules {
-        deuce: DeuceRule::Advantage,
-        sets: SetsFormat::One,
-        deciding: DecidingSet::FullSet,
-    })
-}
 
 async fn player(s: &Store, name: &str) -> String {
     s.create_or_get_player(A, name, 1).await.unwrap().0.id
@@ -136,7 +125,7 @@ async fn finish_as(s: &Store, match_id: &str, authority: Authority) {
 
 #[tokio::test]
 async fn courts_get_default_names_and_unique_tokens() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, _) = running(&s, &pool).await;
     let one = s.add_court(A, &ev.id, None).await.unwrap();
     let two = s.add_court(A, &ev.id, None).await.unwrap();
@@ -184,7 +173,7 @@ async fn courts_get_default_names_and_unique_tokens() {
 
 #[tokio::test]
 async fn event_match_records_players_and_names() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, teams) = running(&s, &pool).await;
     let row = new_match(&s, &ev, &teams, 0, 1, None).await;
     assert_eq!(row.label, "Match 1");
@@ -265,7 +254,7 @@ async fn event_match_records_players_and_names() {
 
 #[tokio::test]
 async fn event_match_allows_archived_players() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, teams) = running(&s, &pool).await;
     let ana = player(&s, "Ana").await;
     s.update_player(
@@ -283,7 +272,7 @@ async fn event_match_allows_archived_players() {
 
 #[tokio::test]
 async fn event_match_needs_running_event() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, teams) = event_with(&s, &[["Ana", "Marta"], ["Rui", "João"]]).await;
     for status in ["setup", "finished"] {
         set_status(&pool, &ev.id, status).await;
@@ -306,7 +295,7 @@ async fn event_match_needs_running_event() {
 
 #[tokio::test]
 async fn event_match_teams_must_be_distinct_and_in_event() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, teams) = running(&s, &pool).await;
     let (other, other_teams) = event_with(&s, &[["Zé", "Rita"], ["Bia", "Leo"]]).await;
     set_status(&pool, &other.id, "running").await;
@@ -345,7 +334,7 @@ async fn event_match_teams_must_be_distinct_and_in_event() {
 
 #[tokio::test]
 async fn assign_to_idle_court_becomes_current() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, teams) = running(&s, &pool).await;
     let court = s.add_court(A, &ev.id, None).await.unwrap();
     let row = new_match(&s, &ev, &teams, 0, 1, Some(&court.id)).await;
@@ -368,7 +357,7 @@ async fn assign_to_idle_court_becomes_current() {
 
 #[tokio::test]
 async fn assign_to_busy_court_queues() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, teams) = running(&s, &pool).await;
     let court = s.add_court(A, &ev.id, None).await.unwrap();
     let first = new_match(&s, &ev, &teams, 0, 1, Some(&court.id)).await;
@@ -405,7 +394,7 @@ async fn assign_to_busy_court_queues() {
 
 #[tokio::test]
 async fn advance_refuses_unfinished_current() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, teams) = running(&s, &pool).await;
     let court = s.add_court(A, &ev.id, None).await.unwrap();
     let first = new_match(&s, &ev, &teams, 0, 1, Some(&court.id)).await;
@@ -426,7 +415,7 @@ async fn advance_refuses_unfinished_current() {
 
 #[tokio::test]
 async fn advance_rotates_old_scorer_token() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, teams) = running(&s, &pool).await;
     let court = s.add_court(A, &ev.id, None).await.unwrap();
     let first = new_match(&s, &ev, &teams, 0, 1, Some(&court.id)).await;
@@ -471,7 +460,7 @@ async fn advance_rotates_old_scorer_token() {
 /// still show where it was played. `tournament_e2e.rs` relies on this.
 #[tokio::test]
 async fn advanced_past_finished_match_keeps_its_court() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, teams) = running(&s, &pool).await;
     let court = s.add_court(A, &ev.id, None).await.unwrap();
     let first = new_match(&s, &ev, &teams, 0, 1, Some(&court.id)).await;
@@ -491,7 +480,7 @@ async fn advanced_past_finished_match_keeps_its_court() {
 
 #[tokio::test]
 async fn moving_current_match_rotates_and_promotes_next() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, teams) = running(&s, &pool).await;
     let one = s.add_court(A, &ev.id, None).await.unwrap();
     let two = s.add_court(A, &ev.id, None).await.unwrap();
@@ -542,7 +531,7 @@ async fn moving_current_match_rotates_and_promotes_next() {
 
 #[tokio::test]
 async fn moving_current_match_to_idle_court_makes_it_current_there() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, teams) = running(&s, &pool).await;
     let one = s.add_court(A, &ev.id, None).await.unwrap();
     let two = s.add_court(A, &ev.id, None).await.unwrap();
@@ -571,7 +560,7 @@ async fn moving_current_match_to_idle_court_makes_it_current_there() {
 
 #[tokio::test]
 async fn promotion_skips_finished_queued_match() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, teams) = running(&s, &pool).await;
     let court = s.add_court(A, &ev.id, None).await.unwrap();
     let first = new_match(&s, &ev, &teams, 0, 1, Some(&court.id)).await;
@@ -599,7 +588,7 @@ async fn promotion_skips_finished_queued_match() {
 
 #[tokio::test]
 async fn rotate_court_rotates_court_and_current_match_tokens() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, teams) = running(&s, &pool).await;
     let court = s.add_court(A, &ev.id, None).await.unwrap();
     let m = new_match(&s, &ev, &teams, 0, 1, Some(&court.id)).await;
@@ -618,7 +607,7 @@ async fn rotate_court_rotates_court_and_current_match_tokens() {
 
 #[tokio::test]
 async fn court_cap() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, _) = running(&s, &pool).await;
     for _ in 0..MAX_COURTS {
         s.add_court(A, &ev.id, None).await.unwrap();
@@ -632,7 +621,7 @@ async fn court_cap() {
 
 #[tokio::test]
 async fn delete_court_in_use_is_conflict() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, teams) = running(&s, &pool).await;
     let used = s.add_court(A, &ev.id, None).await.unwrap();
     let free = s.add_court(A, &ev.id, None).await.unwrap();
@@ -654,27 +643,9 @@ async fn delete_court_in_use_is_conflict() {
 
 #[tokio::test]
 async fn quick_match_create_unchanged() {
-    let (s, _) = setup().await;
+    let (s, _) = memory_store().await;
     let m = s
-        .create_match(
-            NewMatch {
-                format: one_set(),
-                start: Start {
-                    first_server: Player {
-                        team: Team::A,
-                        index: 0,
-                    },
-                    other_first_server: 0,
-                },
-                teams: Teams {
-                    a: [" Ana ".into(), "".into()],
-                    b: ["Rui".into(), "João".into()],
-                },
-                owner_user_id: None,
-                players: Default::default(),
-            },
-            NOW,
-        )
+        .create_match(match_of(one_set(), [" Ana ", ""], ["Rui", "João"]), NOW)
         .await
         .unwrap();
     assert_eq!(m.teams.a, ["Ana".to_owned(), "Player 2".to_owned()]);
@@ -683,7 +654,7 @@ async fn quick_match_create_unchanged() {
 
 #[tokio::test]
 async fn live_list_hides_queued_event_matches() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, teams) = running(&s, &pool).await;
     let court = s.add_court(A, &ev.id, None).await.unwrap();
     let on_court = new_match(&s, &ev, &teams, 0, 1, Some(&court.id)).await;
@@ -692,20 +663,8 @@ async fn live_list_hides_queued_event_matches() {
     let quick = s
         .create_match(
             NewMatch {
-                format: one_set(),
-                start: Start {
-                    first_server: Player {
-                        team: Team::A,
-                        index: 0,
-                    },
-                    other_first_server: 0,
-                },
-                teams: Teams {
-                    a: ["Ana".into(), "Rui".into()],
-                    b: ["Marta".into(), "João".into()],
-                },
                 owner_user_id: Some(A.into()),
-                players: Default::default(),
+                ..match_of(one_set(), ["Ana", "Rui"], ["Marta", "João"])
             },
             NOW,
         )

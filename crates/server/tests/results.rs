@@ -5,51 +5,26 @@
     clippy::panic
 )]
 
+mod support;
+
 use padel_score_server::commands::{
     Authority, Command, CommandOutcome, CommandRequest, MatchView, ReplaceRequest, apply_command,
     replace_from,
 };
-use padel_score_server::db;
 use padel_score_server::results::{self, FinalScore};
-use padel_score_server::store::{NewMatch, Store, StoredMatch, Teams};
-use padel_scoring::{
-    DecidingSet, DeuceRule, ErrorKind, Format, Player, SetRules, SetScore, SetsFormat, Start, Team,
-};
+use padel_score_server::store::{NewMatch, Store, StoredMatch};
+use padel_scoring::{DeuceRule, ErrorKind, Format, SetScore, Team};
 use sqlx::{Row, SqlitePool};
+use support::seed::{match_of, memory_store, one_set};
 
 const NOW: i64 = 1_000;
 const OWNER: &str = "user-ana";
 
-async fn setup() -> (Store, SqlitePool) {
-    let pool = db::connect("sqlite::memory:").await.unwrap();
-    (Store::new(pool.clone()), pool)
-}
-
-fn one_set() -> Format {
-    Format::Sets(SetRules {
-        deuce: DeuceRule::Advantage,
-        sets: SetsFormat::One,
-        deciding: DecidingSet::FullSet,
-    })
-}
-
 async fn new_match(s: &Store, format: Format, owner: Option<&str>) -> StoredMatch {
     s.create_match(
         NewMatch {
-            format,
-            start: Start {
-                first_server: Player {
-                    team: Team::A,
-                    index: 0,
-                },
-                other_first_server: 0,
-            },
-            teams: Teams {
-                a: ["Ana".into(), "Rui".into()],
-                b: ["Marta".into(), "João".into()],
-            },
             owner_user_id: owner.map(str::to_owned),
-            players: Default::default(),
+            ..match_of(format, ["Ana", "Rui"], ["Marta", "João"])
         },
         NOW,
     )
@@ -134,7 +109,7 @@ fn six_love() -> Vec<SetScore> {
 
 #[tokio::test]
 async fn finished_owned_match_writes_result() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let m = new_match(&s, one_set(), Some(OWNER)).await;
     finish(&s, &m, Team::A, NOW + 5).await;
     let rows = result_rows(&pool, &m.id).await;
@@ -151,7 +126,7 @@ async fn finished_owned_match_writes_result() {
 
 #[tokio::test]
 async fn anonymous_match_writes_nothing() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let m = new_match(&s, one_set(), None).await;
     finish(&s, &m, Team::A, NOW + 5).await;
     assert_eq!(count_rows(&pool).await, 0);
@@ -159,7 +134,7 @@ async fn anonymous_match_writes_nothing() {
 
 #[tokio::test]
 async fn in_progress_match_has_no_result() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let m = new_match(&s, one_set(), Some(OWNER)).await;
     applied(
         apply_command(
@@ -177,7 +152,7 @@ async fn in_progress_match_has_no_result() {
 
 #[tokio::test]
 async fn undo_after_finish_retracts_result() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let m = new_match(&s, one_set(), Some(OWNER)).await;
     let v = finish(&s, &m, Team::A, NOW + 5).await;
     assert_eq!(count_rows(&pool).await, 1);
@@ -202,7 +177,7 @@ async fn undo_after_finish_retracts_result() {
 
 #[tokio::test]
 async fn refinish_counts_once() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let m = new_match(&s, one_set(), Some(OWNER)).await;
     let v = finish(&s, &m, Team::A, NOW + 5).await;
     applied(
@@ -240,7 +215,7 @@ async fn refinish_counts_once() {
 
 #[tokio::test]
 async fn batch_and_replace_sync_too() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let m = new_match(&s, one_set(), Some(OWNER)).await;
     let v = applied(
         apply_command(
@@ -285,7 +260,7 @@ async fn batch_and_replace_sync_too() {
 
 #[tokio::test]
 async fn timed_draw_has_null_winner() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let m = new_match(
         &s,
         Format::Timed {
@@ -315,7 +290,7 @@ async fn timed_draw_has_null_winner() {
 
 #[tokio::test]
 async fn rejected_command_leaves_result() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let m = new_match(&s, one_set(), Some(OWNER)).await;
     finish(&s, &m, Team::A, NOW + 5).await;
     let outcome = apply_command(
@@ -343,7 +318,7 @@ async fn rejected_command_leaves_result() {
 
 #[tokio::test]
 async fn backfill_fills_old_finished_matches() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let done = new_match(&s, one_set(), Some(OWNER)).await;
     finish(&s, &done, Team::B, NOW + 5).await;
     // Not finished, and anonymous: neither gets a row.
@@ -390,7 +365,7 @@ async fn forget_results(pool: &SqlitePool) {
 
 #[tokio::test]
 async fn backfill_revisits_only_matches_that_moved() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let done = new_match(&s, one_set(), Some(OWNER)).await;
     finish(&s, &done, Team::B, NOW + 5).await;
     forget_results(&pool).await;
@@ -404,7 +379,7 @@ async fn backfill_revisits_only_matches_that_moved() {
 
 #[tokio::test]
 async fn backfill_picks_up_a_match_that_finishes_after_a_run() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let m = new_match(&s, one_set(), Some(OWNER)).await;
     applied(
         apply_command(
@@ -438,7 +413,7 @@ async fn backfill_picks_up_a_match_that_finishes_after_a_run() {
 
 #[tokio::test]
 async fn backfill_follows_a_retracted_result() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let m = new_match(&s, one_set(), Some(OWNER)).await;
     let v = finish(&s, &m, Team::A, NOW + 5).await;
     forget_results(&pool).await;
@@ -503,20 +478,9 @@ async fn player(s: &Store, owner: &str, name: &str) -> String {
 async fn match_with(s: &Store, format: Format, owner: &str, slots: PlayerSlots) -> StoredMatch {
     s.create_match(
         NewMatch {
-            format,
-            start: Start {
-                first_server: Player {
-                    team: Team::A,
-                    index: 0,
-                },
-                other_first_server: 0,
-            },
-            teams: Teams {
-                a: ["Ana".into(), "Marta".into()],
-                b: ["Rui".into(), "João".into()],
-            },
             owner_user_id: Some(owner.to_owned()),
             players: slots,
+            ..match_of(format, ["Ana", "Marta"], ["Rui", "João"])
         },
         NOW,
     )
@@ -571,7 +535,7 @@ fn rec(wins: u32, losses: u32, draws: u32) -> Record {
 
 #[tokio::test]
 async fn history_lists_finished_owned_matches_newest_first() {
-    let (s, _pool) = setup().await;
+    let (s, _pool) = memory_store().await;
     let older = new_match(&s, one_set(), Some(OWNER)).await;
     finish(&s, &older, Team::A, NOW + 5).await;
     let newer = new_match(&s, one_set(), Some(OWNER)).await;
@@ -616,7 +580,7 @@ async fn history_lists_finished_owned_matches_newest_first() {
 
 #[tokio::test]
 async fn pagination_ties_on_finished_at() {
-    let (s, _pool) = setup().await;
+    let (s, _pool) = memory_store().await;
     let mut all = Vec::new();
     for _ in 0..5 {
         let m = new_match(&s, one_set(), Some(OWNER)).await;
@@ -681,7 +645,7 @@ fn cursor_parse_rejects_garbage() {
 
 #[tokio::test]
 async fn record_counts_both_players_of_a_team() {
-    let (s, _pool) = setup().await;
+    let (s, _pool) = memory_store().await;
     let p = four(&s).await;
     let m = match_with(&s, one_set(), OWNER, all_four(&p)).await;
     finish(&s, &m, Team::A, NOW + 5).await;
@@ -717,7 +681,7 @@ async fn record_counts_both_players_of_a_team() {
 
 #[tokio::test]
 async fn draw_counts_as_draw() {
-    let (s, _pool) = setup().await;
+    let (s, _pool) = memory_store().await;
     let p = four(&s).await;
     let m = match_with(&s, timed(), OWNER, all_four(&p)).await;
     draw(&s, &m, NOW + 5).await;
@@ -736,7 +700,7 @@ async fn draw_counts_as_draw() {
 
 #[tokio::test]
 async fn rename_keeps_record_and_match_names() {
-    let (s, _pool) = setup().await;
+    let (s, _pool) = memory_store().await;
     let p = four(&s).await;
     let m = match_with(&s, one_set(), OWNER, all_four(&p)).await;
     finish(&s, &m, Team::A, NOW + 5).await;
@@ -770,7 +734,7 @@ async fn rename_keeps_record_and_match_names() {
 
 #[tokio::test]
 async fn player_history_marks_side_and_outcome() {
-    let (s, _pool) = setup().await;
+    let (s, _pool) = memory_store().await;
     let p = four(&s).await;
     // Ana on A with a free-text partner, Rui on B with a free-text partner.
     let slots = PlayerSlots {
@@ -855,7 +819,7 @@ async fn player_history_marks_side_and_outcome() {
 
 #[tokio::test]
 async fn placings_are_returned() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let ana = player(&s, OWNER, "Ana").await;
     assert!(s.placings(OWNER, &ana).await.unwrap().is_empty());
     for (event, kind, place, place_to, field, at) in [
@@ -903,7 +867,7 @@ async fn placings_are_returned() {
 
 #[tokio::test]
 async fn placings_exclude_other_coordinators_events() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let ana = player(&s, OWNER, "Ana").await;
     for (event, owner, at) in [("ev-mine", OWNER, NOW), ("ev-theirs", "user-rui", NOW + 50)] {
         sqlx::query(
