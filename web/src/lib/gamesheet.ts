@@ -94,6 +94,32 @@ export function timeOptions(view: BoardView, gameId: string, now: number, length
 
 const none: ActionState = { shown: false, enabled: false };
 
+const actionState = (shown: boolean, enabled = true, reason?: string): ActionState =>
+	shown ? (enabled || reason === undefined ? { shown, enabled } : { shown, enabled, reason }) : none;
+
+/** Does the sheet offer anything on this game: the board is open and the game is neither played nor over? */
+const offersActions = (view: BoardView, game: GameOut, now: number) =>
+	!view.board.over && game.state !== 'played' && game.state !== 'past' && now < game.end;
+
+/** Give away: shown to a player of an upcoming game; works with a taker and enough lead time. */
+function giveAction(view: BoardView, game: GameOut, me: string, now: number): ActionState {
+	const reasons = strings.gameSheet.reasons;
+	const lateGive = game.start < now + LEAD_SECS;
+	const shown = isIn(game, me) && game.start > now;
+	return actionState(shown, !lateGive && canGive(view, game, me, now), lateGive ? reasons.giveLate : reasons.give);
+}
+
+/** Take a place: shown for an upcoming game with a free place that I am not in; works if I am free then. */
+function takeAction(view: BoardView, game: GameOut, me: string, now: number): ActionState {
+	const shown = !isIn(game, me) && game.start > now && game.players.length < PLACES;
+	return actionState(shown, !busy(view, me, game.start, game.end), strings.gameSheet.reasons.take);
+}
+
+/** Start match: shown to a player in the window before the start; a guest has no account to keep a match under. */
+function startAction(view: BoardView, game: GameOut, me: string, now: number): ActionState {
+	return actionState(isIn(game, me) && view.me?.guest !== true && now >= game.start - START_WINDOW_SECS);
+}
+
 /** Which actions the game sheet shows `me` for a game, and which of them work right now. */
 export function gameActions(
 	view: BoardView,
@@ -101,31 +127,21 @@ export function gameActions(
 	me: string | null,
 	now: number
 ): Record<GameAction, ActionState> {
-	const hidden = { leave: none, give: none, swap: none, time: none, take: none, start: none };
 	const game = view.games.find((g) => g.id === gameId);
-	if (!game || me === null || view.board.over || game.state === 'played' || game.state === 'past') return hidden;
-	if (now >= game.end) return hidden;
+	if (!game || me === null || !offersActions(view, game, now)) {
+		return { leave: none, give: none, swap: none, time: none, take: none, start: none };
+	}
 	const reasons = strings.gameSheet.reasons;
-	const inGame = isIn(game, me);
-	const upcoming = game.start > now;
-	const state = (shown: boolean, enabled = true, reason?: string): ActionState =>
-		shown ? (enabled || reason === undefined ? { shown, enabled } : { shown, enabled, reason }) : none;
-	const lateGive = game.start < now + LEAD_SECS;
-	const giveOk = canGive(view, game, me, now);
+	const mineUpcoming = isIn(game, me) && game.start > now;
 	const swapOk = swapTargets(view, gameId, me, now).length > 0;
 	const timeOk = [3600, 5400].some((len) => timeOptions(view, gameId, now, len).length > 0);
 	return {
-		leave: state(inGame && upcoming),
-		give: state(inGame && upcoming, !lateGive && giveOk, lateGive ? reasons.giveLate : reasons.give),
-		swap: state(inGame && upcoming, swapOk, reasons.swap),
-		time: state(inGame && upcoming, timeOk, reasons.time),
-		take: state(
-			!inGame && upcoming && game.players.length < PLACES,
-			!busy(view, me, game.start, game.end),
-			reasons.take
-		),
-		// A guest has no account to keep a match under, so they cannot start one.
-		start: state(inGame && view.me?.guest !== true && now >= game.start - START_WINDOW_SECS)
+		leave: actionState(mineUpcoming),
+		give: giveAction(view, game, me, now),
+		swap: actionState(mineUpcoming, swapOk, reasons.swap),
+		time: actionState(mineUpcoming, timeOk, reasons.time),
+		take: takeAction(view, game, me, now),
+		start: startAction(view, game, me, now)
 	};
 }
 
@@ -138,37 +154,42 @@ interface RequestCardData {
 	proposed: [number, number];
 }
 
+type PendingRequest = BoardView['requests'][number];
+
+/** A swap card: the asker's game is `game_id`; mine is the other one. */
+function swapCard(view: BoardView, r: PendingRequest): RequestCardData | null {
+	const mineGame = view.games.find((g) => g.id === r.other_game_id);
+	const theirs = view.games.find((g) => g.id === r.game_id);
+	if (!mineGame || !theirs) return null;
+	return {
+		id: r.id,
+		kind: 'swap',
+		from: r.from.name,
+		current: [mineGame.start, mineGame.end],
+		proposed: [theirs.start, theirs.end]
+	};
+}
+
+/** A time card: the game as it is and the start and end proposed for it. */
+function timeCard(view: BoardView, r: PendingRequest): RequestCardData | null {
+	const g = view.games.find((o) => o.id === r.game_id);
+	if (!g || r.new_start === null || r.new_end === null) return null;
+	return {
+		id: r.id,
+		kind: 'time',
+		from: r.from.name,
+		current: [g.start, g.end],
+		proposed: [r.new_start, r.new_end]
+	};
+}
+
 /** The pending requests the viewer must answer, with game times from the view. */
 export function requestCards(view: BoardView): RequestCardData[] {
-	const game = (id: string | null) => view.games.find((g) => g.id === id);
 	const out: RequestCardData[] = [];
 	for (const r of view.requests) {
 		if (!r.needs_my_answer) continue;
-		if (r.kind === 'swap') {
-			// The asker's game is `game_id`; mine is the other one.
-			const mineGame = game(r.other_game_id);
-			const theirs = game(r.game_id);
-			if (mineGame && theirs) {
-				out.push({
-					id: r.id,
-					kind: 'swap',
-					from: r.from.name,
-					current: [mineGame.start, mineGame.end],
-					proposed: [theirs.start, theirs.end]
-				});
-			}
-		} else {
-			const g = game(r.game_id);
-			if (g && r.new_start !== null && r.new_end !== null) {
-				out.push({
-					id: r.id,
-					kind: 'time',
-					from: r.from.name,
-					current: [g.start, g.end],
-					proposed: [r.new_start, r.new_end]
-				});
-			}
-		}
+		const card = r.kind === 'swap' ? swapCard(view, r) : timeCard(view, r);
+		if (card) out.push(card);
 	}
 	return out;
 }
