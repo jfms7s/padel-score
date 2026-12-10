@@ -14,7 +14,7 @@ use axum::http::{Method, StatusCode, header};
 use padel_score_server::api::now;
 use padel_score_server::boards::{NewBoard, WEEK_SECS};
 use serde_json::{Value, json};
-use support::{as_device, as_session, device_token, fast_user, req, send, state};
+use support::{as_device, as_session, call, device_token, fast_user, req, send, state};
 
 const HOUR: i64 = 3600;
 
@@ -79,15 +79,13 @@ async fn create_gives_201_and_the_view() {
     let (state, _) = state().await;
     let app = support::app_from(&state, 1);
     let (_, raw) = fast_user(&state, "a@x.test", "Ana").await;
-    let res = send(
+    let res = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::POST,
-            "/api/boards",
-            Some(new_board_json()),
-        ),
+        &raw,
+        Method::POST,
+        "/api/boards",
+        Some(new_board_json()),
     )
     .await;
     assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
@@ -147,15 +145,13 @@ async fn board_responses_carry_no_store_and_no_referrer() {
     let app = support::app_from(&state, 1);
     let (id, raw) = fast_user(&state, "a@x.test", "Ana").await;
     let token = seed_board(&state, &id).await;
-    let created = send(
+    let created = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::POST,
-            "/api/boards",
-            Some(new_board_json()),
-        ),
+        &raw,
+        Method::POST,
+        "/api/boards",
+        Some(new_board_json()),
     )
     .await;
     let read = send(
@@ -163,11 +159,7 @@ async fn board_responses_carry_no_store_and_no_referrer() {
         req(Method::GET, &format!("/api/boards/{token}"), None, &[]),
     )
     .await;
-    let mine = send(
-        &app,
-        as_session(&state, &raw, Method::GET, "/api/me/boards", None),
-    )
-    .await;
+    let mine = call(&state, &app, &raw, Method::GET, "/api/me/boards", None).await;
     let missing = send(&app, req(Method::GET, "/api/boards/nope", None, &[])).await;
     for res in [&created, &read, &mine, &missing] {
         assert_eq!(res.header(header::CACHE_CONTROL), Some("no-store"));
@@ -184,25 +176,19 @@ async fn range_round_trip() {
     let start = week_start() + 7200;
     let body = json!({ "start": start, "end": start + HOUR });
     let path = format!("/api/boards/{token}/ranges");
-    let added = send(
-        &app,
-        as_session(&state, &raw, Method::POST, &path, Some(body.clone())),
-    )
-    .await;
+    let added = call(&state, &app, &raw, Method::POST, &path, Some(body.clone())).await;
     assert_eq!(added.status, StatusCode::OK, "{}", added.body);
     let pieces = added.body["pieces"].as_array().unwrap();
     assert_eq!(pieces.len(), 1);
     assert_eq!(pieces[0]["start"], start);
     assert_eq!(pieces[0]["end"], start + HOUR);
-    let removed = send(
+    let removed = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::POST,
-            &format!("{path}/remove"),
-            Some(body),
-        ),
+        &raw,
+        Method::POST,
+        &format!("{path}/remove"),
+        Some(body),
     )
     .await;
     assert_eq!(removed.status, StatusCode::OK, "{}", removed.body);
@@ -216,27 +202,23 @@ async fn bad_range_is_422_and_a_non_creator_patch_is_409() {
     let (id, raw) = fast_user(&state, "a@x.test", "Ana").await;
     let (_, other) = fast_user(&state, "b@x.test", "Bia").await;
     let token = seed_board(&state, &id).await;
-    let bad = send(
+    let bad = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::POST,
-            &format!("/api/boards/{token}/ranges"),
-            Some(json!({ "start": 1, "end": 2 })),
-        ),
+        &raw,
+        Method::POST,
+        &format!("/api/boards/{token}/ranges"),
+        Some(json!({ "start": 1, "end": 2 })),
     )
     .await;
     assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
-    let patch = send(
+    let patch = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &other,
-            Method::PATCH,
-            &format!("/api/boards/{token}"),
-            Some(json!({ "title": "Mine now" })),
-        ),
+        &other,
+        Method::PATCH,
+        &format!("/api/boards/{token}"),
+        Some(json!({ "title": "Mine now" })),
     )
     .await;
     assert_eq!(patch.status, StatusCode::CONFLICT);
@@ -251,33 +233,39 @@ async fn patch_join_leave_and_delete() {
     let (_, other) = fast_user(&state, "b@x.test", "Bia").await;
     let token = seed_board(&state, &id).await;
     let path = format!("/api/boards/{token}");
-    let patched = send(
+    let patched = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::PATCH,
-            &path,
-            Some(json!({ "title": "Renamed", "place": null })),
-        ),
+        &raw,
+        Method::PATCH,
+        &path,
+        Some(json!({ "title": "Renamed", "place": null })),
     )
     .await;
     assert_eq!(patched.status, StatusCode::OK, "{}", patched.body);
     assert_eq!(patched.body["board"]["title"], "Renamed");
-    let joined = send(
+    let joined = call(
+        &state,
         &app,
-        as_session(&state, &other, Method::POST, &format!("{path}/join"), None),
+        &other,
+        Method::POST,
+        &format!("{path}/join"),
+        None,
     )
     .await;
     assert_eq!(joined.status, StatusCode::OK);
     assert_eq!(joined.body["members"].as_array().unwrap().len(), 2);
-    let left = send(
+    let left = call(
+        &state,
         &app,
-        as_session(&state, &other, Method::POST, &format!("{path}/leave"), None),
+        &other,
+        Method::POST,
+        &format!("{path}/leave"),
+        None,
     )
     .await;
     assert_eq!(left.status, StatusCode::NO_CONTENT);
-    let deleted = send(&app, as_session(&state, &raw, Method::DELETE, &path, None)).await;
+    let deleted = call(&state, &app, &raw, Method::DELETE, &path, None).await;
     assert_eq!(deleted.status, StatusCode::NO_CONTENT);
     let gone = send(&app, req(Method::GET, &path, None, &[])).await;
     assert_eq!(gone.status, StatusCode::NOT_FOUND);
@@ -299,11 +287,7 @@ async fn four_users_form_a_game_through_the_api() {
         sessions.push(raw);
     }
     for raw in &sessions {
-        let res = send(
-            &app,
-            as_session(&state, raw, Method::POST, &path, Some(body.clone())),
-        )
-        .await;
+        let res = call(&state, &app, raw, Method::POST, &path, Some(body.clone())).await;
         assert_eq!(res.status, StatusCode::OK, "{}", res.body);
         last = res.body;
     }
@@ -335,15 +319,13 @@ async fn unknown_token_is_404() {
             Some(json!({ "start": 0, "end": 1800 })),
         ),
     ] {
-        let res = send(
+        let res = call(
+            &state,
             &app,
-            as_session(
-                &state,
-                &raw,
-                method.clone(),
-                &format!("/api/boards/nope{suffix}"),
-                body,
-            ),
+            &raw,
+            method.clone(),
+            &format!("/api/boards/nope{suffix}"),
+            body,
         )
         .await;
         assert_eq!(res.status, StatusCode::NOT_FOUND, "{method} {suffix}");
@@ -358,11 +340,7 @@ async fn my_boards_lists_joined_boards_only() {
     let (b, _) = fast_user(&state, "b@x.test", "Bia").await;
     let mine = seed_board(&state, &a).await;
     seed_board(&state, &b).await;
-    let res = send(
-        &app,
-        as_session(&state, &a_raw, Method::GET, "/api/me/boards", None),
-    )
-    .await;
+    let res = call(&state, &app, &a_raw, Method::GET, "/api/me/boards", None).await;
     assert_eq!(res.status, StatusCode::OK);
     let items = res.body["items"].as_array().unwrap();
     assert_eq!(items.len(), 1);
@@ -410,43 +388,37 @@ async fn game_actions_need_a_session_and_a_fresh_version() {
     .await;
     assert_eq!(anon.status, StatusCode::UNAUTHORIZED);
 
-    let stale = send(
+    let stale = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &users[1].1,
-            Method::POST,
-            &path("give"),
-            Some(json!({ "version": game.version + 1 })),
-        ),
+        &users[1].1,
+        Method::POST,
+        &path("give"),
+        Some(json!({ "version": game.version + 1 })),
     )
     .await;
     assert_eq!(stale.status, StatusCode::CONFLICT);
     assert_eq!(stale.body["error"], "game_changed");
 
-    let nobody = send(
+    let nobody = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &users[1].1,
-            Method::POST,
-            &path("give"),
-            Some(json!({ "version": game.version })),
-        ),
+        &users[1].1,
+        Method::POST,
+        &path("give"),
+        Some(json!({ "version": game.version })),
     )
     .await;
     assert_eq!(nobody.status, StatusCode::CONFLICT);
     assert_eq!(nobody.body["error"], "nobody_can_take");
 
-    let left = send(
+    let left = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &users[1].1,
-            Method::POST,
-            &path("leave"),
-            Some(json!({ "version": game.version })),
-        ),
+        &users[1].1,
+        Method::POST,
+        &path("leave"),
+        Some(json!({ "version": game.version })),
     )
     .await;
     assert_eq!(left.status, StatusCode::OK, "{}", left.body);
@@ -458,29 +430,25 @@ async fn game_actions_need_a_session_and_a_fresh_version() {
     assert_eq!(left.header(header::CACHE_CONTROL), Some("no-store"));
     let version = left.body["games"][0]["version"].as_i64().unwrap();
 
-    let taken = send(
+    let taken = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &users[1].1,
-            Method::POST,
-            &path("take"),
-            Some(json!({ "version": version })),
-        ),
+        &users[1].1,
+        Method::POST,
+        &path("take"),
+        Some(json!({ "version": version })),
     )
     .await;
     assert_eq!(taken.status, StatusCode::OK, "{}", taken.body);
     assert_eq!(taken.body["games"][0]["state"], "full");
 
-    let missing = send(
+    let missing = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &users[1].1,
-            Method::POST,
-            &format!("/api/boards/{token}/games/nope/take"),
-            Some(json!({ "version": 0 })),
-        ),
+        &users[1].1,
+        Method::POST,
+        &format!("/api/boards/{token}/games/nope/take"),
+        Some(json!({ "version": 0 })),
     )
     .await;
     assert_eq!(missing.status, StatusCode::NOT_FOUND);
@@ -517,25 +485,19 @@ async fn time_change_requests_through_the_routes() {
     });
     let anon = send(&app, req(Method::POST, &path, Some(body.clone()), &[])).await;
     assert_eq!(anon.status, StatusCode::UNAUTHORIZED);
-    let bad = send(
+    let bad = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &users[0].1,
-            Method::POST,
-            &path,
-            Some(json!({ "version": game.version, "start": start + 2 * HOUR,
+        &users[0].1,
+        Method::POST,
+        &path,
+        Some(json!({ "version": game.version, "start": start + 2 * HOUR,
                          "end": start + 2 * HOUR + 1800 })),
-        ),
     )
     .await;
     assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(bad.body["field"], "range");
-    let asked = send(
-        &app,
-        as_session(&state, &users[0].1, Method::POST, &path, Some(body)),
-    )
-    .await;
+    let asked = call(&state, &app, &users[0].1, Method::POST, &path, Some(body)).await;
     assert_eq!(asked.status, StatusCode::OK, "{}", asked.body);
     assert_eq!(asked.body["requests"][0]["kind"], "time");
     assert_eq!(asked.body["requests"][0]["needs_my_answer"], false);
@@ -578,16 +540,14 @@ async fn time_change_requests_through_the_routes() {
     let again = send(&app, answer(3, "decline")).await;
     assert_eq!(again.status, StatusCode::NOT_FOUND);
     // A stale version is the same 409 as for the other game actions.
-    let stale = send(
+    let stale = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &users[0].1,
-            Method::POST,
-            &path,
-            Some(json!({ "version": game.version, "start": start + 4 * HOUR,
+        &users[0].1,
+        Method::POST,
+        &path,
+        Some(json!({ "version": game.version, "start": start + 4 * HOUR,
                          "end": start + 5 * HOUR, "agreed": true })),
-        ),
     )
     .await;
     assert_eq!(stale.status, StatusCode::CONFLICT);

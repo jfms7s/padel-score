@@ -22,7 +22,7 @@ use padel_scoring::{Player, Start, Team};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 use support::seed::{match_of, one_set, user};
-use support::{app_from, as_session, fast_user, req, send, state};
+use support::{app_from, call, fast_user, req, send, state};
 
 const T0: i64 = 1_800_000_000;
 const DAY: i64 = 86_400;
@@ -583,15 +583,13 @@ async fn public_and_private_both_open_by_link() {
     let (_p, player) = fast_user(&state, "p@x.test", "Pat").await;
     let soon = now() + DAY;
     for listing in ["public", "private"] {
-        let res = send(
+        let res = call(
+            &state,
             &app,
-            as_session(
-                &state,
-                &owner,
-                Method::POST,
-                "/api/scheduled",
-                Some(body_for(soon, listing)),
-            ),
+            &owner,
+            Method::POST,
+            "/api/scheduled",
+            Some(body_for(soon, listing)),
         )
         .await;
         assert_eq!(res.status, StatusCode::CREATED);
@@ -610,54 +608,46 @@ async fn public_and_private_both_open_by_link() {
         assert_eq!(anon.body["view"]["state"], "open");
         assert!(anon.body["view"]["me"].is_null());
         // Partner sign-ups make no sense for a match.
-        let partner = send(
+        let partner = call(
+            &state,
             &app,
-            as_session(
-                &state,
-                &player,
-                Method::POST,
-                &format!("/api/join/{token}"),
-                Some(json!({"as": "partner"})),
-            ),
+            &player,
+            Method::POST,
+            &format!("/api/join/{token}"),
+            Some(json!({"as": "partner"})),
         )
         .await;
         assert_eq!(partner.status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(partner.body["field"], "as");
-        let join = send(
+        let join = call(
+            &state,
             &app,
-            as_session(
-                &state,
-                &player,
-                Method::POST,
-                &format!("/api/join/{token}"),
-                Some(json!({"as": "solo"})),
-            ),
+            &player,
+            Method::POST,
+            &format!("/api/join/{token}"),
+            Some(json!({"as": "solo"})),
         )
         .await;
         assert_eq!(join.status, StatusCode::OK);
         assert_eq!(join.body["me"]["slot"], 0);
-        let again = send(
+        let again = call(
+            &state,
             &app,
-            as_session(
-                &state,
-                &player,
-                Method::POST,
-                &format!("/api/join/{token}"),
-                Some(json!({"as": "solo"})),
-            ),
+            &player,
+            Method::POST,
+            &format!("/api/join/{token}"),
+            Some(json!({"as": "solo"})),
         )
         .await;
         assert_eq!(again.status, StatusCode::CONFLICT);
         assert_eq!(again.body["error"], "already_in");
-        let leave = send(
+        let leave = call(
+            &state,
             &app,
-            as_session(
-                &state,
-                &player,
-                Method::DELETE,
-                &format!("/api/join/{token}"),
-                None,
-            ),
+            &player,
+            Method::DELETE,
+            &format!("/api/join/{token}"),
+            None,
         )
         .await;
         assert_eq!(leave.status, StatusCode::NO_CONTENT);
@@ -672,15 +662,13 @@ async fn other_users_owner_routes_are_404() {
     let app = app_from(&state, 2);
     let (_o, owner) = fast_user(&state, "o@x.test", "Owner").await;
     let (_p, other) = fast_user(&state, "p@x.test", "Pat").await;
-    let created = send(
+    let created = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &owner,
-            Method::POST,
-            "/api/scheduled",
-            Some(body_for(now() + DAY, "private")),
-        ),
+        &owner,
+        Method::POST,
+        "/api/scheduled",
+        Some(body_for(now() + DAY, "private")),
     )
     .await;
     let id = created.body["id"].as_str().unwrap().to_owned();
@@ -706,44 +694,38 @@ async fn other_users_owner_routes_are_404() {
             json!({"slot": 0}),
         ),
     ] {
-        let res = send(&app, as_session(&state, &other, method, &path, Some(body))).await;
+        let res = call(&state, &app, &other, method, &path, Some(body)).await;
         assert_eq!(res.status, StatusCode::NOT_FOUND, "{path}");
     }
-    let edit = send(
+    let edit = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &owner,
-            Method::PATCH,
-            &format!("/api/scheduled/{id}"),
-            Some(json!({"place": null})),
-        ),
+        &owner,
+        Method::PATCH,
+        &format!("/api/scheduled/{id}"),
+        Some(json!({"place": null})),
     )
     .await;
     assert_eq!(edit.status, StatusCode::OK);
     assert!(edit.body["place"].is_null());
-    let early = send(
+    let early = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &owner,
-            Method::POST,
-            &format!("/api/scheduled/{id}/start"),
-            Some(json!({})),
-        ),
+        &owner,
+        Method::POST,
+        &format!("/api/scheduled/{id}/start"),
+        Some(json!({})),
     )
     .await;
     assert_eq!(early.status, StatusCode::CONFLICT);
     assert_eq!(early.body["error"], "not_yet");
-    let cancel = send(
+    let cancel = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &owner,
-            Method::POST,
-            &format!("/api/scheduled/{id}/cancel"),
-            Some(json!({})),
-        ),
+        &owner,
+        Method::POST,
+        &format!("/api/scheduled/{id}/cancel"),
+        Some(json!({})),
     )
     .await;
     assert_eq!(cancel.status, StatusCode::OK);
@@ -893,9 +875,13 @@ async fn starting_a_short_match_over_http_is_refused() {
         "teams": { "a": ["A", "B"], "b": ["C", "D"] },
         "from": { "kind": "scheduled", "id": created.id },
     });
-    let res = send(
+    let res = call(
+        &state,
         &app,
-        as_session(&state, &owner, Method::POST, "/api/matches", Some(body)),
+        &owner,
+        Method::POST,
+        "/api/matches",
+        Some(body),
     )
     .await;
     assert_eq!(res.status, StatusCode::CONFLICT);

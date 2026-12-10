@@ -52,19 +52,29 @@ fn applied(o: CommandOutcome) -> MatchView {
     }
 }
 
+/// One live request of `commands` by the scorer: the view it leaves.
+async fn scored(
+    s: &Store,
+    m: &StoredMatch,
+    client_id: &str,
+    commands: Vec<Command>,
+    now: i64,
+) -> MatchView {
+    applied(
+        apply_command(s, m, live(client_id, commands), Authority::Scorer, now)
+            .await
+            .unwrap(),
+    )
+}
+
+/// Undoes the point at `target_seq`.
+async fn undo(s: &Store, m: &StoredMatch, target_seq: i64, now: i64) -> MatchView {
+    scored(s, m, "undo", vec![Command::Undo { target_seq }], now).await
+}
+
 /// One live request with 24 points for `team`: a 6-0 one-set match.
 async fn finish(s: &Store, m: &StoredMatch, team: Team, now: i64) -> MatchView {
-    applied(
-        apply_command(
-            s,
-            m,
-            live("finish", points(team, 24)),
-            Authority::Scorer,
-            now,
-        )
-        .await
-        .unwrap(),
-    )
+    scored(s, m, "finish", points(team, 24), now).await
 }
 
 struct ResultRow {
@@ -136,17 +146,7 @@ async fn anonymous_match_writes_nothing() {
 async fn in_progress_match_has_no_result() {
     let (s, pool) = memory_store().await;
     let m = new_match(&s, one_set(), Some(OWNER)).await;
-    applied(
-        apply_command(
-            &s,
-            &m,
-            live("c1", points(Team::A, 23)),
-            Authority::Scorer,
-            NOW + 1,
-        )
-        .await
-        .unwrap(),
-    );
+    scored(&s, &m, "c1", points(Team::A, 23), NOW + 1).await;
     assert_eq!(count_rows(&pool).await, 0);
 }
 
@@ -156,22 +156,7 @@ async fn undo_after_finish_retracts_result() {
     let m = new_match(&s, one_set(), Some(OWNER)).await;
     let v = finish(&s, &m, Team::A, NOW + 5).await;
     assert_eq!(count_rows(&pool).await, 1);
-    applied(
-        apply_command(
-            &s,
-            &m,
-            live(
-                "undo",
-                vec![Command::Undo {
-                    target_seq: v.head_seq,
-                }],
-            ),
-            Authority::Scorer,
-            NOW + 6,
-        )
-        .await
-        .unwrap(),
-    );
+    undo(&s, &m, v.head_seq, NOW + 6).await;
     assert_eq!(count_rows(&pool).await, 0);
 }
 
@@ -180,33 +165,8 @@ async fn refinish_counts_once() {
     let (s, pool) = memory_store().await;
     let m = new_match(&s, one_set(), Some(OWNER)).await;
     let v = finish(&s, &m, Team::A, NOW + 5).await;
-    applied(
-        apply_command(
-            &s,
-            &m,
-            live(
-                "undo",
-                vec![Command::Undo {
-                    target_seq: v.head_seq,
-                }],
-            ),
-            Authority::Scorer,
-            NOW + 6,
-        )
-        .await
-        .unwrap(),
-    );
-    applied(
-        apply_command(
-            &s,
-            &m,
-            live("again", points(Team::A, 1)),
-            Authority::Scorer,
-            NOW + 7,
-        )
-        .await
-        .unwrap(),
-    );
+    undo(&s, &m, v.head_seq, NOW + 6).await;
+    scored(&s, &m, "again", points(Team::A, 1), NOW + 7).await;
     let rows = result_rows(&pool, &m.id).await;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].finished_at, NOW + 7);
@@ -275,11 +235,7 @@ async fn timed_draw_has_null_winner() {
         commands.extend(points(team, 4));
     }
     commands.push(Command::TimeUp);
-    applied(
-        apply_command(&s, &m, live("timed", commands), Authority::Scorer, NOW + 2)
-            .await
-            .unwrap(),
-    );
+    scored(&s, &m, "timed", commands, NOW + 2).await;
     let rows = result_rows(&pool, &m.id).await;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].winner, None);
@@ -323,17 +279,7 @@ async fn backfill_fills_old_finished_matches() {
     finish(&s, &done, Team::B, NOW + 5).await;
     // Not finished, and anonymous: neither gets a row.
     let open = new_match(&s, one_set(), Some(OWNER)).await;
-    applied(
-        apply_command(
-            &s,
-            &open,
-            live("c1", points(Team::A, 3)),
-            Authority::Scorer,
-            NOW + 6,
-        )
-        .await
-        .unwrap(),
-    );
+    scored(&s, &open, "c1", points(Team::A, 3), NOW + 6).await;
     let anon = new_match(&s, one_set(), None).await;
     finish(&s, &anon, Team::A, NOW + 7).await;
 
@@ -381,31 +327,11 @@ async fn backfill_revisits_only_matches_that_moved() {
 async fn backfill_picks_up_a_match_that_finishes_after_a_run() {
     let (s, pool) = memory_store().await;
     let m = new_match(&s, one_set(), Some(OWNER)).await;
-    applied(
-        apply_command(
-            &s,
-            &m,
-            live("c1", points(Team::A, 3)),
-            Authority::Scorer,
-            NOW + 1,
-        )
-        .await
-        .unwrap(),
-    );
+    scored(&s, &m, "c1", points(Team::A, 3), NOW + 1).await;
     // Unfinished: checked, no row.
     assert_eq!(results::backfill(&s).await.unwrap(), 0);
 
-    applied(
-        apply_command(
-            &s,
-            &m,
-            live("c2", points(Team::A, 21)),
-            Authority::Scorer,
-            NOW + 5,
-        )
-        .await
-        .unwrap(),
-    );
+    scored(&s, &m, "c2", points(Team::A, 21), NOW + 5).await;
     forget_results(&pool).await;
     assert_eq!(results::backfill(&s).await.unwrap(), 1);
     assert_eq!(result_rows(&pool, &m.id).await[0].finished_at, NOW + 5);
@@ -420,38 +346,13 @@ async fn backfill_follows_a_retracted_result() {
     assert_eq!(results::backfill(&s).await.unwrap(), 1);
 
     // Undo retracts the row and moves the revision; backfill looks again and adds nothing back.
-    applied(
-        apply_command(
-            &s,
-            &m,
-            live(
-                "undo",
-                vec![Command::Undo {
-                    target_seq: v.head_seq,
-                }],
-            ),
-            Authority::Scorer,
-            NOW + 6,
-        )
-        .await
-        .unwrap(),
-    );
+    undo(&s, &m, v.head_seq, NOW + 6).await;
     assert_eq!(count_rows(&pool).await, 0);
     assert_eq!(results::backfill(&s).await.unwrap(), 0);
     assert_eq!(count_rows(&pool).await, 0);
 
     // Finished again, the row is rebuilt by the command; a backfill leaves it alone.
-    applied(
-        apply_command(
-            &s,
-            &m,
-            live("again", points(Team::A, 1)),
-            Authority::Scorer,
-            NOW + 7,
-        )
-        .await
-        .unwrap(),
-    );
+    scored(&s, &m, "again", points(Team::A, 1), NOW + 7).await;
     assert_eq!(count_rows(&pool).await, 1);
     assert_eq!(results::backfill(&s).await.unwrap(), 0);
     assert_eq!(count_rows(&pool).await, 1);
@@ -495,11 +396,7 @@ async fn draw(s: &Store, m: &StoredMatch, now: i64) {
         commands.extend(points(team, 4));
     }
     commands.push(Command::TimeUp);
-    applied(
-        apply_command(s, m, live("timed", commands), Authority::Scorer, now)
-            .await
-            .unwrap(),
-    );
+    scored(s, m, "timed", commands, now).await;
 }
 
 struct Four {
@@ -541,17 +438,7 @@ async fn history_lists_finished_owned_matches_newest_first() {
     let newer = new_match(&s, one_set(), Some(OWNER)).await;
     finish(&s, &newer, Team::B, NOW + 8).await;
     let open = new_match(&s, one_set(), Some(OWNER)).await;
-    applied(
-        apply_command(
-            &s,
-            &open,
-            live("c1", points(Team::A, 3)),
-            Authority::Scorer,
-            NOW + 9,
-        )
-        .await
-        .unwrap(),
-    );
+    scored(&s, &open, "c1", points(Team::A, 3), NOW + 9).await;
     let anon = new_match(&s, one_set(), None).await;
     finish(&s, &anon, Team::A, NOW + 10).await;
     let theirs = new_match(&s, one_set(), Some("user-rui")).await;
@@ -665,17 +552,7 @@ async fn record_counts_both_players_of_a_team() {
     );
     // An unfinished match counts for nobody.
     let open = match_with(&s, one_set(), OWNER, all_four(&p)).await;
-    applied(
-        apply_command(
-            &s,
-            &open,
-            live("c1", points(Team::B, 3)),
-            Authority::Scorer,
-            NOW + 6,
-        )
-        .await
-        .unwrap(),
-    );
+    scored(&s, &open, "c1", points(Team::B, 3), NOW + 6).await;
     assert_eq!(s.record(OWNER, &p.rui).await.unwrap(), rec(0, 1, 0));
 }
 

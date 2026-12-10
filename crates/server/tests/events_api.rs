@@ -935,19 +935,17 @@ async fn live_list_has_court_context() {
         .unwrap();
     assert_eq!(item["context"], json!("Court 1 · Sunday cup"));
     // A quick match has no context key.
-    let created = send(
+    let created = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::POST,
-            "/api/matches",
-            Some(json!({
-                "format": one_set_json(),
-                "start": { "first_server": { "team": "a", "index": 0 }, "other_first_server": 0 },
-                "teams": { "a": ["Ana", "Rui"], "b": ["Eva", "Inês"] },
-            })),
-        ),
+        &raw,
+        Method::POST,
+        "/api/matches",
+        Some(json!({
+            "format": one_set_json(),
+            "start": { "first_server": { "team": "a", "index": 0 }, "other_first_server": 0 },
+            "teams": { "a": ["Ana", "Rui"], "b": ["Eva", "Inês"] },
+        })),
     )
     .await;
     assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);

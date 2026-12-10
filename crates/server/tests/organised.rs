@@ -19,7 +19,7 @@ use padel_score_server::scheduled::{Listing, NewScheduled};
 use padel_score_server::store::Store;
 use serde_json::{Value, json};
 use support::seed::{board_at, one_set, user};
-use support::{app_from, as_session, fast_user, send, state};
+use support::{app_from, call, fast_user, send, state};
 
 const T0: i64 = 1_800_000_000;
 const DAY: i64 = 86_400;
@@ -104,11 +104,7 @@ async fn lists_only_my_things_with_no_store() {
     board_at(s, &rui, START, T0, false).await;
 
     let app = app_from(&state, 1);
-    let res = send(
-        &app,
-        as_session(&state, &raw, Method::GET, "/api/me/organised", None),
-    )
-    .await;
+    let res = call(&state, &app, &raw, Method::GET, "/api/me/organised", None).await;
     assert_eq!(res.status, StatusCode::OK);
     assert_eq!(res.headers.get(header::CACHE_CONTROL).unwrap(), "no-store");
     assert_eq!(res.body["events"].as_array().unwrap().len(), 1);

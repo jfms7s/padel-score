@@ -183,6 +183,17 @@ async fn over_board_refuses() {
 }
 
 /// Everyone adds `[start, start + 1h)`, a second apart in the order given.
+/// A board of `creator` that allows guests, `others` joined at `NOW`, and the guest "Zé": its
+/// token and the guest's id.
+async fn board_with_guest(s: &Store, creator: &str, others: &[&String]) -> (String, String) {
+    let token = board(s, creator, true).await;
+    for u in others {
+        s.join_board(&token, u, NOW).await.unwrap();
+    }
+    let (g, _) = guest(s, &token, "Zé").await;
+    (token, g)
+}
+
 async fn add_free_for(s: &Store, token: &str, who: &[&str], start: i64) {
     for (i, id) in who.iter().enumerate() {
         let now = NOW + i64::try_from(i).unwrap();
@@ -236,11 +247,7 @@ async fn creator_removes_a_guest_and_the_line_fills() {
     let b = user(&s, "Rui").await;
     let c = user(&s, "Marta").await;
     let e = user(&s, "Joana").await;
-    let token = board(&s, &a, true).await;
-    for u in [&b, &c, &e] {
-        s.join_board(&token, u, NOW).await.unwrap();
-    }
-    let (g, _) = guest(&s, &token, "Zé").await;
+    let (token, g) = board_with_guest(&s, &a, &[&b, &c, &e]).await;
     add_free_for(&s, &token, &[&a, &b, &c, &g, &e], START).await;
     let before = view(&s, &token, &a, NOW + 10).await;
     assert_eq!(before.games.len(), 1);
@@ -322,11 +329,7 @@ async fn removing_a_guest_keeps_their_history_seats() {
     let a = user(&s, "Ana").await;
     let b = user(&s, "Rui").await;
     let c = user(&s, "Marta").await;
-    let token = board(&s, &a, true).await;
-    for u in [&b, &c] {
-        s.join_board(&token, u, NOW).await.unwrap();
-    }
-    let (g, _) = guest(&s, &token, "Zé").await;
+    let (token, g) = board_with_guest(&s, &a, &[&b, &c]).await;
     let people = [a.as_str(), b.as_str(), c.as_str(), g.as_str()];
     // One game that will have ended, and one that is being played.
     let played_start = START + 2 * HOUR;
@@ -394,11 +397,7 @@ async fn start_game_gives_guests_plain_entries() {
     let a = user(&s, "Ana").await;
     let b = user(&s, "Rui").await;
     let c = user(&s, "Marta").await;
-    let token = board(&s, &a, true).await;
-    for u in [&b, &c] {
-        s.join_board(&token, u, NOW).await.unwrap();
-    }
-    let (g, _) = guest(&s, &token, "Zé").await;
+    let (token, g) = board_with_guest(&s, &a, &[&b, &c]).await;
     let people = [a.as_str(), b.as_str(), c.as_str(), g.as_str()];
     let second_start = START + 2 * HOUR;
     add_free_for(&s, &token, &people, START).await;
@@ -463,11 +462,7 @@ async fn game_with_guest() -> (Store, SqlitePool, String, [String; 3], String) {
     let a = user(&s, "Ana").await;
     let b = user(&s, "Rui").await;
     let c = user(&s, "Marta").await;
-    let token = board(&s, &a, true).await;
-    for u in [&b, &c] {
-        s.join_board(&token, u, NOW).await.unwrap();
-    }
-    let (g, _) = guest(&s, &token, "Zé").await;
+    let (token, g) = board_with_guest(&s, &a, &[&b, &c]).await;
     let people = [a.as_str(), b.as_str(), c.as_str(), g.as_str()];
     add_free_for(&s, &token, &people, START).await;
     let v = view(&s, &token, &a, NOW + 10).await;
@@ -568,11 +563,7 @@ async fn claim_into_a_game_the_claimer_is_in() {
     let b = user(&s, "Rui").await;
     let c = user(&s, "Marta").await;
     let e = user(&s, "Joana").await;
-    let token = board(&s, &a, true).await;
-    for u in [&b, &c, &e] {
-        s.join_board(&token, u, NOW).await.unwrap();
-    }
-    let (g, _) = guest(&s, &token, "Zé").await;
+    let (token, g) = board_with_guest(&s, &a, &[&b, &c, &e]).await;
     add_free_for(&s, &token, &[&a, &b, &c, &g, &e], START).await;
     let before = view(&s, &token, &a, NOW + 10).await;
     assert_eq!(before.games[0].line, vec![e.clone()]);
@@ -614,11 +605,7 @@ async fn claim_frees_the_guest_seat_when_the_claimer_is_busy() {
     let e = user(&s, "Tomás").await;
     let f = user(&s, "Inês").await;
     let h = user(&s, "Luís").await;
-    let token = board(&s, &a, true).await;
-    for u in [&b, &c, &d, &e, &f, &h] {
-        s.join_board(&token, u, NOW).await.unwrap();
-    }
-    let (g, _) = guest(&s, &token, "Zé").await;
+    let (token, g) = board_with_guest(&s, &a, &[&b, &c, &d, &e, &f, &h]).await;
     // Game A for a, b, c, d; game B half an hour later for e, f, h and the guest.
     add_free_for(&s, &token, &[&a, &b, &c, &d], START).await;
     add_free_for(&s, &token, &[&e, &f, &h, &g], START + HOUR / 2).await;
@@ -666,11 +653,7 @@ async fn claim_leaves_played_seats_with_the_guest() {
     let a = user(&s, "Ana").await;
     let b = user(&s, "Rui").await;
     let c = user(&s, "Marta").await;
-    let token = board(&s, &a, true).await;
-    for u in [&b, &c] {
-        s.join_board(&token, u, NOW).await.unwrap();
-    }
-    let (g, _) = guest(&s, &token, "Zé").await;
+    let (token, g) = board_with_guest(&s, &a, &[&b, &c]).await;
     let people = [a.as_str(), b.as_str(), c.as_str(), g.as_str()];
     add_free_for(&s, &token, &people, START).await;
     let v = view(&s, &token, &a, NOW + 10).await;

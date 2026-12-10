@@ -22,7 +22,7 @@ use padel_score_server::AppState;
 use padel_scoring::{DecidingSet, DeuceRule, Format, SetRules, SetsFormat};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
-use support::{Res, as_session, ps, qf, req, send, sf, with_admin};
+use support::{Res, as_session, call, ps, qf, req, send, sf, with_admin};
 
 fn one_set() -> Value {
     serde_json::to_value(Format::Sets(SetRules {
@@ -436,11 +436,7 @@ async fn new_event(name: &str, full_placement: Option<bool>) -> (Ctx, SqlitePool
     if let Some(on) = full_placement {
         body["settings"] = json!({ "full_placement": on });
     }
-    let res = send(
-        &app,
-        as_session(&state, &raw, Method::POST, "/api/events", Some(body)),
-    )
-    .await;
+    let res = call(&state, &app, &raw, Method::POST, "/api/events", Some(body)).await;
     assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
     let id = res.body["event"]["id"].as_str().unwrap().to_owned();
     let ctx = Ctx {
