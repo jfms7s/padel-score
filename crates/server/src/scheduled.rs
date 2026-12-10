@@ -14,7 +14,7 @@ pub mod api;
 use padel_scoring::Format;
 use serde::{Deserialize, Serialize};
 use sqlx::sqlite::SqliteRow;
-use sqlx::{Row, SqliteConnection};
+use sqlx::{FromRow, Row, SqliteConnection};
 
 use crate::boards::formation::FILL_CUTOFF_SECS;
 use crate::matches::store::{Store, StoreError, Tx, decode, encode, normalize_place, present};
@@ -178,8 +178,8 @@ macro_rules! select_scheduled {
     ($rest:literal) => {
         concat!(
             "SELECT s.id, s.owner_user_id, u.display_name, s.join_token, s.starts_at, s.place, \
-             s.listing, s.format, s.cancelled_at IS NOT NULL, s.match_id IS NOT NULL, \
-             m.spectator_token \
+             s.listing, s.format, s.cancelled_at IS NOT NULL AS cancelled, \
+             s.match_id IS NOT NULL AS started, m.spectator_token \
              FROM scheduled_matches s JOIN users u ON u.id = s.owner_user_id \
              LEFT JOIN matches m ON m.id = s.match_id ",
             $rest
@@ -206,22 +206,43 @@ async fn row_in(
     Ok(Some(sched_from_row(&r)?))
 }
 
+/// The columns of `select_scheduled!`, before `listing` and `format` are parsed.
+#[derive(FromRow)]
+struct SchedRow {
+    id: String,
+    owner_user_id: String,
+    #[sqlx(rename = "display_name")]
+    owner_name: String,
+    join_token: String,
+    starts_at: i64,
+    place: Option<String>,
+    listing: String,
+    format: String,
+    cancelled: bool,
+    started: bool,
+    spectator_token: Option<String>,
+}
+
+impl SchedRow {
+    fn into_sched(self) -> Result<Sched, StoreError> {
+        Ok(Sched {
+            id: self.id,
+            owner_id: self.owner_user_id,
+            owner_name: self.owner_name,
+            join_token: self.join_token,
+            starts_at: self.starts_at,
+            place: self.place,
+            listing: Listing::parse(&self.listing)?,
+            format: decode(&self.format)?,
+            cancelled: self.cancelled,
+            started: self.started,
+            spectator_token: self.spectator_token,
+        })
+    }
+}
+
 fn sched_from_row(r: &SqliteRow) -> Result<Sched, StoreError> {
-    let format: String = r.try_get(7)?;
-    let listing: String = r.try_get(6)?;
-    Ok(Sched {
-        id: r.try_get(0)?,
-        owner_id: r.try_get(1)?,
-        owner_name: r.try_get(2)?,
-        join_token: r.try_get(3)?,
-        starts_at: r.try_get(4)?,
-        place: r.try_get(5)?,
-        listing: Listing::parse(&listing)?,
-        format: decode(&format)?,
-        cancelled: r.try_get(8)?,
-        started: r.try_get(9)?,
-        spectator_token: r.try_get(10)?,
-    })
+    SchedRow::from_row(r)?.into_sched()
 }
 
 async fn by_token_in(conn: &mut SqliteConnection, token: &str) -> Result<Sched, StoreError> {
