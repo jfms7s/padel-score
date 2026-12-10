@@ -21,7 +21,7 @@ use sqlx::{FromRow, Row, SqliteConnection};
 use super::schedule::{Schedule, Signups, take_count};
 use super::{
     Competition, Kind, MAX_TEAMS, Status, add_team_in, cancel_in, clean_name, competition_by_id_in,
-    competition_by_join_token_in, competition_in, not_cancelled,
+    competition_by_join_token_in, competition_in, not_cancelled, setup_competition_in,
 };
 use crate::matches::store::{Store, StoreError, Tx};
 use crate::players::linking::{auto_entry_in, plain_entry_in};
@@ -520,6 +520,29 @@ fn moves(ev: &Competition, before: &Layout, after: &Layout, actor: &str) -> Vec<
     out
 }
 
+/// Where `user` sits in the layout after `doing` something; they must be in it.
+fn placed_entry(layout: &Layout, user: &str, doing: &str) -> Result<MyEntry, StoreError> {
+    layout
+        .my_entry(user)
+        .ok_or_else(|| StoreError::Corrupt(format!("sign-up missing after {doing}")))
+}
+
+/// After a change to the sign-ups: read the new layout, add the moves across the maximum line
+/// (caused by `actor`) to `notices` and queue them. Returns the new layout.
+async fn settle_in(
+    tx: &mut Tx<'_>,
+    ev: &Competition,
+    before: &Layout,
+    mut notices: Vec<Notice>,
+    actor: &str,
+    now: i64,
+) -> Result<Layout, StoreError> {
+    let after = layout_in(tx, &ev.id, ev.schedule.max_teams).await?;
+    notices.extend(moves(ev, before, &after, actor));
+    queue_in(tx, &notices, now).await?;
+    Ok(after)
+}
+
 /// Queue the moves between two layouts of `ev`, caused by `actor`.
 pub(crate) async fn queue_moves_in(
     tx: &mut Tx<'_>,
@@ -552,22 +575,6 @@ async fn event_by_join_token_in(
         Some(ev) if ev.schedule.signups != Signups::Off => Ok(ev),
         _ => Err(StoreError::NotFound),
     }
-}
-
-/// The owner's event, still in setup, for an organiser change: not cancelled, not started.
-async fn organiser_event_in(
-    conn: &mut SqliteConnection,
-    owner: &str,
-    event_id: &str,
-) -> Result<Competition, StoreError> {
-    let ev = competition_in(conn, owner, event_id)
-        .await?
-        .ok_or(StoreError::NotFound)?;
-    not_cancelled(&ev)?;
-    if ev.status != Status::Setup {
-        return Err(StoreError::Conflict("event_started"));
-    }
-    Ok(ev)
 }
 
 async fn user_name_in(conn: &mut SqliteConnection, user: &str) -> Result<String, StoreError> {
@@ -1071,7 +1078,7 @@ impl Store {
         now: i64,
     ) -> Result<TakeReport, StoreError> {
         let mut tx = self.begin().await?;
-        let ev = organiser_event_in(&mut tx, owner, event_id).await?;
+        let ev = setup_competition_in(&mut tx, owner, event_id).await?;
         if ev.schedule.signups == Signups::Off {
             return Err(StoreError::Conflict("signups_off"));
         }
@@ -1117,13 +1124,9 @@ impl Store {
         let ev = joinable_event_in(&mut tx, join_token, user, now).await?;
         let before = layout_in(&mut tx, &ev.id, ev.schedule.max_teams).await?;
         insert_signup_in(&mut tx, &ev.id, user, &as_, partner_name.as_deref(), now).await?;
-        let mut notices = auto_pair_in(&mut tx, &ev, now).await?;
-        let after = layout_in(&mut tx, &ev.id, ev.schedule.max_teams).await?;
-        notices.extend(moves(&ev, &before, &after, user));
-        queue_in(&mut tx, &notices, now).await?;
-        let mine = after
-            .my_entry(user)
-            .ok_or_else(|| StoreError::Corrupt("sign-up missing after joining".to_owned()))?;
+        let notices = auto_pair_in(&mut tx, &ev, now).await?;
+        let after = settle_in(&mut tx, &ev, &before, notices, user, now).await?;
+        let mine = placed_entry(&after, user, "joining")?;
         tx.commit().await?;
         Ok(mine)
     }
@@ -1147,9 +1150,7 @@ impl Store {
         let before = layout_in(&mut tx, &ev.id, ev.schedule.max_teams).await?;
         let mut notices = remove_member_in(&mut tx, &ev, &entry, user).await?;
         notices.extend(auto_pair_in(&mut tx, &ev, now).await?);
-        let after = layout_in(&mut tx, &ev.id, ev.schedule.max_teams).await?;
-        notices.extend(moves(&ev, &before, &after, user));
-        queue_in(&mut tx, &notices, now).await?;
+        settle_in(&mut tx, &ev, &before, notices, user, now).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -1201,13 +1202,9 @@ impl Store {
         .bind(&entry.id)
         .execute(&mut *tx)
         .await?;
-        let after = layout_in(&mut tx, &ev.id, ev.schedule.max_teams).await?;
-        let mut notices = team_complete(&ev, (&entry.user1_id, &entry.user1_name), (user, &name));
-        notices.extend(moves(&ev, &before, &after, user));
-        queue_in(&mut tx, &notices, now).await?;
-        let mine = after
-            .my_entry(user)
-            .ok_or_else(|| StoreError::Corrupt("sign-up missing after accepting".to_owned()))?;
+        let notices = team_complete(&ev, (&entry.user1_id, &entry.user1_name), (user, &name));
+        let after = settle_in(&mut tx, &ev, &before, notices, user, now).await?;
+        let mine = placed_entry(&after, user, "accepting")?;
         tx.commit().await?;
         Ok(mine)
     }
@@ -1301,7 +1298,7 @@ impl Store {
         now: i64,
     ) -> Result<(), StoreError> {
         let mut tx = self.begin().await?;
-        let ev = organiser_event_in(&mut tx, owner, event_id).await?;
+        let ev = setup_competition_in(&mut tx, owner, event_id).await?;
         untaken_entry_in(&mut tx, event_id, entry_id).await?;
         let before = layout_in(&mut tx, event_id, ev.schedule.max_teams).await?;
         sqlx::query("DELETE FROM event_signups WHERE id = ?")
@@ -1324,7 +1321,7 @@ impl Store {
         now: i64,
     ) -> Result<(), StoreError> {
         let mut tx = self.begin().await?;
-        let ev = organiser_event_in(&mut tx, owner, event_id).await?;
+        let ev = setup_competition_in(&mut tx, owner, event_id).await?;
         let entry = untaken_entry_in(&mut tx, event_id, entry_id).await?;
         let (true, Some(user2), Some(user2_at)) =
             (entry.auto_paired, &entry.user2_id, entry.user2_at)
@@ -1369,18 +1366,16 @@ impl Store {
             return Err(StoreError::InvalidField("entries"));
         }
         let mut tx = self.begin().await?;
-        let ev = organiser_event_in(&mut tx, owner, event_id).await?;
+        let ev = setup_competition_in(&mut tx, owner, event_id).await?;
         let (keep, later) = solo_pair_in(&mut tx, event_id, a, b).await?;
         let before = layout_in(&mut tx, event_id, ev.schedule.max_teams).await?;
         merge_solos_in(&mut tx, &keep, &later, false, now).await?;
-        let after = layout_in(&mut tx, event_id, ev.schedule.max_teams).await?;
-        let mut notices = team_complete(
+        let notices = team_complete(
             &ev,
             (&keep.user1_id, &keep.user1_name),
             (&later.user1_id, &later.user1_name),
         );
-        notices.extend(moves(&ev, &before, &after, owner));
-        queue_in(&mut tx, &notices, now).await?;
+        settle_in(&mut tx, &ev, &before, notices, owner, now).await?;
         tx.commit().await?;
         Ok(())
     }

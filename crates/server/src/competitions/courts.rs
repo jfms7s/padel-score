@@ -17,7 +17,7 @@ use sqlx::{Row, SqliteConnection};
 
 use super::{
     Competition, EventTeam, Status, clean_name, competition_by_id_in, competition_in,
-    not_cancelled, team_in,
+    not_cancelled, open_competition_in, team_in,
 };
 use crate::matches::store::{
     NewMatch, Store, StoreError, Teams, Tx, create_match_in, rotate_scorer_token_in,
@@ -246,11 +246,7 @@ pub async fn create_event_match_in(
     court_id: Option<&str>,
     now: i64,
 ) -> Result<EventMatchRow, StoreError> {
-    not_cancelled(ev)?;
-    if ev.status != Status::Running {
-        return Err(StoreError::Conflict("event_not_running"));
-    }
-    let (a, b) = teams_of_event_in(tx, &ev.id, team_a, team_b).await?;
+    let (a, b) = new_match_teams_in(tx, ev, team_a, team_b).await?;
     let label = clean_label(label)?;
     let ordinal = next_ordinal_in(tx, &ev.id).await?;
     let label = label.unwrap_or_else(|| format!("Match {ordinal}"));
@@ -263,6 +259,21 @@ pub async fn create_event_match_in(
     event_match_in(tx, &ev.id, &id)
         .await?
         .ok_or(StoreError::NotFound)
+}
+
+/// The two teams of a new event match: the event must be running
+/// (`Conflict("event_not_running")`), the teams two different ones of it.
+async fn new_match_teams_in(
+    tx: &mut Tx<'_>,
+    ev: &Competition,
+    team_a: &str,
+    team_b: &str,
+) -> Result<(EventTeam, EventTeam), StoreError> {
+    not_cancelled(ev)?;
+    if ev.status != Status::Running {
+        return Err(StoreError::Conflict("event_not_running"));
+    }
+    teams_of_event_in(tx, &ev.id, team_a, team_b).await
 }
 
 /// The next 1-based creation order within the event.
@@ -397,7 +408,19 @@ pub async fn assign_in(
         .bind(match_id)
         .execute(&mut **tx)
         .await?;
-    if let Some(old) = &current_on {
+    promote_in(tx, current_on.as_deref(), target.as_ref(), match_id).await?;
+    Ok(current_on.map(|_| match_id.to_owned()))
+}
+
+/// After a match moved: the court it left gets its next queued match as current, and the court
+/// it joined takes it as current if that court had none.
+async fn promote_in(
+    tx: &mut Tx<'_>,
+    left: Option<&str>,
+    target: Option<&Court>,
+    match_id: &str,
+) -> Result<(), StoreError> {
+    if let Some(old) = left {
         let next = next_queued_in(tx, old).await?;
         set_current_in(tx, old, next.as_deref()).await?;
     }
@@ -406,7 +429,7 @@ pub async fn assign_in(
     {
         set_current_in(tx, &court.id, Some(match_id)).await?;
     }
-    Ok(current_on.map(|_| match_id.to_owned()))
+    Ok(())
 }
 
 /// The checks of [`assign_in`], in the order they decide the error: the event is open, the
@@ -588,7 +611,7 @@ async fn owned_live_court_in(
     event_id: &str,
     court_id: &str,
 ) -> Result<Court, StoreError> {
-    not_cancelled(&owned_event_in(tx, owner, event_id).await?)?;
+    open_competition_in(tx, owner, event_id).await?;
     court_in(tx, event_id, court_id)
         .await?
         .ok_or(StoreError::NotFound)
@@ -602,8 +625,7 @@ async fn owned_live_event_match_in(
     event_id: &str,
     match_id: &str,
 ) -> Result<Competition, StoreError> {
-    let ev = owned_event_in(tx, owner, event_id).await?;
-    not_cancelled(&ev)?;
+    let ev = open_competition_in(tx, owner, event_id).await?;
     event_match_in(tx, event_id, match_id)
         .await?
         .ok_or(StoreError::NotFound)?;
