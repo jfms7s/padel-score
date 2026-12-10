@@ -74,19 +74,7 @@ pub async fn create_match_from(
     let mut tx = store.begin().await?;
     let owner = new.owner_user_id.clone().ok_or(StoreError::NotFound)?;
     let stored = match from {
-        StartedFrom::Game { id } => {
-            let game = game_in(&mut tx, id).await?;
-            seated_in(&mut tx, &game.id, &owner).await?;
-            if game.played {
-                return Err(StoreError::Conflict("already_started"));
-            }
-            check_window(game.start, game.end, now)?;
-            // No `board_over` check, unlike `start_game`: a game never ends after its board does, so
-            // `check_window` already refuses (`game_over`) everything `board_over` would.
-            let stored = create_match_in(&mut tx, new, now).await?;
-            mark_played_in(&mut tx, &game.id, &stored.id, now).await?;
-            stored
-        }
+        StartedFrom::Game { id } => create_from_game_in(&mut tx, new, &owner, id, now).await?,
         StartedFrom::Scheduled { id } => {
             check_startable_in(&mut tx, id, &owner, now).await?;
             let stored = create_match_in(&mut tx, new, now).await?;
@@ -95,6 +83,27 @@ pub async fn create_match_from(
         }
     };
     tx.commit().await?;
+    Ok(stored)
+}
+
+/// The game side of [`create_match_from`]: the checks, the match and the played mark.
+async fn create_from_game_in(
+    tx: &mut Tx<'_>,
+    new: NewMatch,
+    owner: &str,
+    game_id: &str,
+    now: i64,
+) -> Result<StoredMatch, StoreError> {
+    let game = game_in(tx, game_id).await?;
+    seated_in(tx, &game.id, owner).await?;
+    if game.played {
+        return Err(StoreError::Conflict("already_started"));
+    }
+    check_window(game.start, game.end, now)?;
+    // No `board_over` check, unlike `start_game`: a game never ends after its board does, so
+    // `check_window` already refuses (`game_over`) everything `board_over` would.
+    let stored = create_match_in(tx, new, now).await?;
+    mark_played_in(tx, &game.id, &stored.id, now).await?;
     Ok(stored)
 }
 
@@ -139,33 +148,12 @@ impl Store {
             .ok_or(StoreError::NotFound)?;
         let game = game_in_board_in(&mut tx, token, game_id).await?;
         let seated = seated_in(&mut tx, &game.id, user).await?;
-        if board_end <= now {
-            return Err(StoreError::Conflict("board_over"));
-        }
-        if game.played {
-            return Err(StoreError::Conflict("already_started"));
-        }
-        check_window(game.start, game.end, now)?;
+        check_game_startable(&game, board_end, now)?;
         // A short game can be started too (spec: Short -> Played): the starter fills the open
         // seats on New match.
         let mut players = Vec::with_capacity(seated.len());
         for who in &seated {
-            let player_id = if is_guest_id(who) {
-                // A guest has no account: the starter gets an unlinked entry under the guest's name.
-                let guest_name: String =
-                    sqlx::query_scalar("SELECT name FROM board_people WHERE id = ?")
-                        .bind(who)
-                        .fetch_one(&mut *tx)
-                        .await?;
-                plain_entry_in(&mut tx, user, &guest_name, now).await?
-            } else {
-                auto_entry_in(&mut tx, user, who, now).await?
-            };
-            let name: String = sqlx::query_scalar("SELECT name FROM players WHERE id = ?")
-                .bind(&player_id)
-                .fetch_one(&mut *tx)
-                .await?;
-            players.push(StartPlayer { player_id, name });
+            players.push(start_player_in(&mut tx, user, who, now).await?);
         }
         tx.commit().await?;
         Ok(StartPlayers {
@@ -174,6 +162,42 @@ impl Store {
             from: StartedFrom::Game { id: game.id },
         })
     }
+}
+
+/// A board game can be started while its board is open, it is not played and `now` is in its
+/// window.
+fn check_game_startable(game: &StartGame, board_end: i64, now: i64) -> Result<(), StoreError> {
+    if board_end <= now {
+        return Err(StoreError::Conflict("board_over"));
+    }
+    if game.played {
+        return Err(StoreError::Conflict("already_started"));
+    }
+    check_window(game.start, game.end, now)
+}
+
+/// `user`'s own entry for the seated person `who`, with its name: for a guest (no account) a plain
+/// unlinked entry under the guest's name, for an account an automatic link.
+async fn start_player_in(
+    tx: &mut Tx<'_>,
+    user: &str,
+    who: &str,
+    now: i64,
+) -> Result<StartPlayer, StoreError> {
+    let player_id = if is_guest_id(who) {
+        let guest_name: String = sqlx::query_scalar("SELECT name FROM board_people WHERE id = ?")
+            .bind(who)
+            .fetch_one(&mut **tx)
+            .await?;
+        plain_entry_in(tx, user, &guest_name, now).await?
+    } else {
+        auto_entry_in(tx, user, who, now).await?
+    };
+    let name: String = sqlx::query_scalar("SELECT name FROM players WHERE id = ?")
+        .bind(&player_id)
+        .fetch_one(&mut **tx)
+        .await?;
+    Ok(StartPlayer { player_id, name })
 }
 
 /// [`game_in`] for a game that must be on the board with `token`.
