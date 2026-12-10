@@ -20,7 +20,8 @@ import type { PlaceOut, ScheduledMe, ScheduledState, ScheduledView } from './typ
 const START = 1_800_000_000;
 
 function places(filled: number): PlaceOut[] {
-	return [0, 1, 2, 3].map((slot) => ({ slot, name: slot < filled ? `P${slot}` : null, user_id: null }));
+	const place = (slot: number): PlaceOut => ({ slot, name: slot < filled ? `P${slot}` : null, user_id: null });
+	return [0, 1, 2, 3].map(place);
 }
 
 function view(over: Partial<ScheduledView> = {}): ScheduledView {
