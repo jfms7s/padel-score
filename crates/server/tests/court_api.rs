@@ -15,18 +15,11 @@ use std::time::Duration;
 use axum::Router;
 use axum::http::{Method, StatusCode, header};
 use padel_score_server::AppState;
-use padel_scoring::{DecidingSet, DeuceRule, Format, SetRules, SetsFormat};
+use padel_scoring::{DeuceRule, Format};
 use serde_json::{Value, json};
-use support::{Res, Sse, as_session, req, send, with_admin};
-
-fn one_set() -> Value {
-    serde_json::to_value(Format::Sets(SetRules {
-        deuce: DeuceRule::Advantage,
-        sets: SetsFormat::One,
-        deciding: DecidingSet::FullSet,
-    }))
-    .unwrap()
-}
+use support::events::{add_court, add_four_teams, clear_draw, detail, match_in};
+use support::seed::one_set_json;
+use support::{Res, Sse, anon, call, req, with_admin};
 
 /// A non-stop event (timed matches, places worked out from the standings at Finish).
 fn non_stop() -> Value {
@@ -35,22 +28,6 @@ fn non_stop() -> Value {
         "kind": "non_stop",
         "format": Format::Timed { deuce: DeuceRule::Advantage, draws_allowed: false },
     })
-}
-
-async fn call(
-    state: &AppState,
-    app: &Router,
-    raw: &str,
-    method: Method,
-    path: &str,
-    body: Option<Value>,
-) -> Res {
-    send(app, as_session(state, raw, method, path, body)).await
-}
-
-/// A request with no credential at all, as a court phone or spectator sends it.
-async fn anon(app: &Router, method: Method, path: &str, body: Option<Value>) -> Res {
-    send(app, req(method, path, body, &[])).await
 }
 
 async fn ok(res: Res) -> Value {
@@ -66,15 +43,6 @@ struct Event {
     first: String,
 }
 
-/// Starting a tournament draws its bracket and puts matches on the courts. These tests are about
-/// courts and hand-made event matches, so remove the drawn matches (their courts go free).
-async fn clear_draw(pool: &sqlx::SqlitePool) {
-    sqlx::query("DELETE FROM matches WHERE id IN (SELECT match_id FROM bracket_matches)")
-        .execute(pool)
-        .await
-        .unwrap();
-}
-
 /// A running "Sunday cup" with four teams, two courts and one match current on court 1.
 async fn running_event(
     state: &AppState,
@@ -82,7 +50,8 @@ async fn running_event(
     app: &Router,
     raw: &str,
 ) -> Event {
-    let tournament = json!({ "name": "Sunday cup", "kind": "tournament", "format": one_set() });
+    let tournament =
+        json!({ "name": "Sunday cup", "kind": "tournament", "format": one_set_json() });
     running_event_of(state, pool, app, raw, tournament).await
 }
 
@@ -97,52 +66,15 @@ async fn running_event_of(
     let res = call(state, app, raw, Method::POST, "/api/events", Some(new)).await;
     assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
     let id = res.body["event"]["id"].as_str().unwrap().to_owned();
-    let mut teams = Vec::new();
-    for [p1, p2] in [
-        ["Ana", "Marta"],
-        ["Rui", "João"],
-        ["Eva", "Inês"],
-        ["Tiago", "Luís"],
-    ] {
-        let mut players = Vec::new();
-        for name in [p1, p2] {
-            let res = call(
-                state,
-                app,
-                raw,
-                Method::POST,
-                "/api/players",
-                Some(json!({ "name": name })),
-            )
-            .await;
-            assert!(res.status.is_success(), "{}", res.body);
-            players.push(res.body["id"].as_str().unwrap().to_owned());
-        }
-        let res = call(
-            state,
-            app,
-            raw,
-            Method::POST,
-            &format!("/api/events/{id}/teams"),
-            Some(json!({ "players": players })),
-        )
-        .await;
-        assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
-        teams.push(res.body["id"].as_str().unwrap().to_owned());
-    }
+    let teams: Vec<String> = add_four_teams(state, app, raw, &id)
+        .await
+        .iter()
+        .map(|t| t["id"].as_str().unwrap().to_owned())
+        .collect();
     let mut courts = Vec::new();
     for _ in 0..2 {
-        let res = call(
-            state,
-            app,
-            raw,
-            Method::POST,
-            &format!("/api/events/{id}/courts"),
-            Some(json!({})),
-        )
-        .await;
-        assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
-        courts.push(res.body["id"].as_str().unwrap().to_owned());
+        let court = add_court(state, app, raw, &id).await;
+        courts.push(court["id"].as_str().unwrap().to_owned());
     }
     ok(call(
         state,
@@ -186,34 +118,12 @@ async fn create_match(
     res.body["id"].as_str().unwrap().to_owned()
 }
 
-async fn detail(state: &AppState, app: &Router, raw: &str, id: &str) -> Value {
-    ok(call(
-        state,
-        app,
-        raw,
-        Method::GET,
-        &format!("/api/events/{id}"),
-        None,
-    )
-    .await)
-    .await
-}
-
 fn court_in<'a>(detail: &'a Value, court_id: &str) -> &'a Value {
     detail["courts"]
         .as_array()
         .unwrap()
         .iter()
         .find(|c| c["id"] == json!(court_id))
-        .unwrap()
-}
-
-fn match_in<'a>(detail: &'a Value, match_id: &str) -> &'a Value {
-    detail["matches"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|m| m["id"] == json!(match_id))
         .unwrap()
 }
 

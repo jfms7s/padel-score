@@ -17,24 +17,16 @@ use padel_score_server::competitions::non_stop::clock::ClockAction;
 use padel_score_server::competitions::tournament::store::Choice;
 use padel_score_server::competitions::{Competition, CompetitionChange, NewCompetition, Status};
 use padel_score_server::store::StoreError;
-use padel_scoring::{DecidingSet, DeuceRule, Format, SetRules, SetsFormat};
+use padel_scoring::{DeuceRule, Format};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
+use support::seed::one_set_json;
 use support::{Res, app_from, as_session, fast_user, send, state};
 
 const DAY: i64 = 86_400;
 
-fn one_set() -> Value {
-    serde_json::to_value(Format::Sets(SetRules {
-        deuce: DeuceRule::Advantage,
-        sets: SetsFormat::One,
-        deciding: DecidingSet::FullSet,
-    }))
-    .unwrap()
-}
-
 fn new_event(name: &str) -> Value {
-    json!({ "name": name, "kind": "tournament", "format": one_set() })
+    json!({ "name": name, "kind": "tournament", "format": one_set_json() })
 }
 
 fn new_scheduled(name: &str, starts_at: i64) -> Value {

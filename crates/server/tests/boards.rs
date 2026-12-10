@@ -5,7 +5,8 @@
     clippy::panic
 )]
 
-use padel_score_server::accounts_store::NewUser;
+mod support;
+
 use padel_score_server::boards::{
     BoardChange, BoardView, GameState, MAX_BOARD_MEMBERS, MAX_PIECES_PER_MEMBER, NewBoard,
     WEEK_SECS,
@@ -14,6 +15,7 @@ use padel_score_server::db;
 use padel_score_server::store::{Store, StoreError};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
+use support::seed::user;
 
 const T0: i64 = 1_800_000_000;
 const DAY: i64 = 86_400;
@@ -24,20 +26,6 @@ const START: i64 = T0 + DAY;
 async fn setup() -> (Store, SqlitePool) {
     let pool = db::connect("sqlite::memory:").await.unwrap();
     (Store::new(pool.clone()), pool)
-}
-
-async fn user(s: &Store, name: &str) -> String {
-    s.create_user(
-        NewUser {
-            email: format!("{}@x.test", name.to_lowercase()),
-            display_name: name.to_owned(),
-            password_hash: "x".to_owned(),
-        },
-        1,
-    )
-    .await
-    .unwrap()
-    .id
 }
 
 fn new_board(starts_at: i64) -> NewBoard {

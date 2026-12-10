@@ -424,15 +424,13 @@ async fn owner_command_route_scores_and_publishes() {
     assert_eq!(list.next("matches").await[0]["view"], res.body);
 
     // The session works too, and the same shapes come back as on the scorer route.
-    let res = send(
+    let res = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &admin,
-            Method::POST,
-            &path,
-            Some(point("s1", "b", 1)),
-        ),
+        &admin,
+        Method::POST,
+        &path,
+        Some(point("s1", "b", 1)),
     )
     .await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
@@ -554,7 +552,7 @@ async fn disabled_users_device_gets_401() {
     let (bea_id, bea, bea_token) = user_and_device(&state, &app, &admin).await;
     let m = create_as(&state, &app, &bea, default_body()).await;
     let path = format!("/api/admin/users/{bea_id}/disable");
-    let res = send(&app, as_session(&state, &admin, Method::POST, &path, None)).await;
+    let res = call(&state, &app, &admin, Method::POST, &path, None).await;
     assert_eq!(res.status, StatusCode::NO_CONTENT);
     let stream = format!("/api/me/matches/{}/stream", m.id);
     let res = send(&app, as_device(&bea_token, Method::GET, &stream, None)).await;
@@ -781,11 +779,7 @@ async fn sixth_list_stream_evicts_oldest() {
 #[tokio::test]
 async fn owned_routes_are_no_store() {
     let (state, _, app, _, admin) = with_admin().await;
-    let res = send(
-        &app,
-        as_session(&state, &admin, Method::GET, "/api/me/matches", None),
-    )
-    .await;
+    let res = call(&state, &app, &admin, Method::GET, "/api/me/matches", None).await;
     assert_eq!(res.status, StatusCode::OK);
     assert_eq!(res.header(header::CACHE_CONTROL), Some("no-store"));
     assert_eq!(res.header(header::REFERRER_POLICY), Some("no-referrer"));
@@ -831,11 +825,7 @@ async fn owner_commands_ignore_lock() {
     let undo = json!({ "client_id": "w1", "batch": false, "base_revision": 0,
         "commands": [{ "kind": "undo", "target_seq": view["head_seq"] }] });
     let path = owner_commands_path(&m.id);
-    let res = send(
-        &app,
-        as_session(&state, &admin, Method::POST, &path, Some(undo)),
-    )
-    .await;
+    let res = call(&state, &app, &admin, Method::POST, &path, Some(undo)).await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
     assert_eq!(res.body["score"]["status"], json!("in_progress"));
     assert_eq!(res.body["locked"], json!(true));

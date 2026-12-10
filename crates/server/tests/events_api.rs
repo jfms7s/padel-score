@@ -17,48 +17,16 @@ use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use padel_score_server::AppState;
 use padel_score_server::hub::{CourtPhones, Hub};
-use padel_scoring::{DecidingSet, DeuceRule, Format, SetRules, SetsFormat};
+use padel_scoring::{DeuceRule, Format};
 use serde_json::{Value, json};
+use support::events::{add_court, add_four_teams, clear_draw, match_in, player};
+use support::seed::one_set_json;
 use support::{
-    Res, Sse, as_device, as_session, cookie, device_token, invited_user, req, send, with_admin,
+    Sse, as_device, as_session, call, cookie, device_token, invited_user, req, send, with_admin,
 };
 
-fn one_set() -> Value {
-    serde_json::to_value(Format::Sets(SetRules {
-        deuce: DeuceRule::Advantage,
-        sets: SetsFormat::One,
-        deciding: DecidingSet::FullSet,
-    }))
-    .unwrap()
-}
-
 fn new_event(name: &str) -> Value {
-    json!({ "name": name, "kind": "tournament", "format": one_set() })
-}
-
-async fn call(
-    state: &AppState,
-    app: &Router,
-    raw: &str,
-    method: Method,
-    path: &str,
-    body: Option<Value>,
-) -> Res {
-    send(app, as_session(state, raw, method, path, body)).await
-}
-
-async fn player(state: &AppState, app: &Router, raw: &str, name: &str) -> String {
-    let res = call(
-        state,
-        app,
-        raw,
-        Method::POST,
-        "/api/players",
-        Some(json!({ "name": name })),
-    )
-    .await;
-    assert!(res.status.is_success(), "{}", res.body);
-    res.body["id"].as_str().unwrap().to_owned()
+    json!({ "name": name, "kind": "tournament", "format": one_set_json() })
 }
 
 async fn create_event(state: &AppState, app: &Router, raw: &str, name: &str) -> String {
@@ -71,15 +39,6 @@ async fn create_event_of(state: &AppState, app: &Router, raw: &str, new: Value) 
     assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
     assert_eq!(res.body["event"]["status"], json!("setup"));
     res.body["event"]["id"].as_str().unwrap().to_owned()
-}
-
-/// Starting a tournament draws its bracket and puts matches on the courts. These tests are about
-/// courts and hand-made event matches, so remove the drawn matches (their courts go free).
-async fn clear_draw(pool: &sqlx::SqlitePool) {
-    sqlx::query("DELETE FROM matches WHERE id IN (SELECT match_id FROM bracket_matches)")
-        .execute(pool)
-        .await
-        .unwrap();
 }
 
 /// A non-stop event (timed matches, places worked out from the standings at Finish).
@@ -111,45 +70,17 @@ async fn running_event_of(
     new: Value,
 ) -> (String, Vec<String>, Vec<String>, String) {
     let id = create_event_of(state, app, raw, new).await;
-    let mut teams = Vec::new();
-    for [p1, p2] in [
-        ["Ana", "Marta"],
-        ["Rui", "João"],
-        ["Eva", "Inês"],
-        ["Tiago", "Luís"],
-    ] {
-        let players = [
-            player(state, app, raw, p1).await,
-            player(state, app, raw, p2).await,
-        ];
-        let res = call(
-            state,
-            app,
-            raw,
-            Method::POST,
-            &format!("/api/events/{id}/teams"),
-            Some(json!({ "players": players })),
-        )
-        .await;
-        assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
-        assert_eq!(res.body["name"], json!(format!("{p1} / {p2}")));
-        teams.push(res.body["id"].as_str().unwrap().to_owned());
-    }
+    let teams: Vec<String> = add_four_teams(state, app, raw, &id)
+        .await
+        .iter()
+        .map(|t| t["id"].as_str().unwrap().to_owned())
+        .collect();
     let mut courts = Vec::new();
     for _ in 0..2 {
-        let res = call(
-            state,
-            app,
-            raw,
-            Method::POST,
-            &format!("/api/events/{id}/courts"),
-            Some(json!({})),
-        )
-        .await;
-        assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
-        assert_eq!(res.body["phones"], json!(0));
-        assert!(res.body["scorer_token"].is_string());
-        courts.push(res.body["id"].as_str().unwrap().to_owned());
+        let court = add_court(state, app, raw, &id).await;
+        assert_eq!(court["phones"], json!(0));
+        assert!(court["scorer_token"].is_string());
+        courts.push(court["id"].as_str().unwrap().to_owned());
     }
     let res = call(
         state,
@@ -191,15 +122,6 @@ async fn detail(state: &AppState, app: &Router, raw: &str, id: &str) -> Value {
     assert_eq!(res.header(header::CACHE_CONTROL), Some("no-store"));
     assert_eq!(res.header(header::REFERRER_POLICY), Some("no-referrer"));
     res.body
-}
-
-fn match_in<'a>(detail: &'a Value, match_id: &str) -> &'a Value {
-    detail["matches"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|m| m["id"] == json!(match_id))
-        .unwrap()
 }
 
 fn court_in<'a>(detail: &'a Value, court_id: &str) -> &'a Value {
@@ -982,7 +904,7 @@ async fn delete_started_event_is_409() {
         &raw,
         Method::PATCH,
         &format!("/api/events/{id}"),
-        Some(json!({ "format": one_set() })),
+        Some(json!({ "format": one_set_json() })),
     )
     .await;
     assert_eq!(res.status, StatusCode::CONFLICT);
@@ -1004,19 +926,17 @@ async fn live_list_has_court_context() {
         .unwrap();
     assert_eq!(item["context"], json!("Court 1 · Sunday cup"));
     // A quick match has no context key.
-    let created = send(
+    let created = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::POST,
-            "/api/matches",
-            Some(json!({
-                "format": one_set(),
-                "start": { "first_server": { "team": "a", "index": 0 }, "other_first_server": 0 },
-                "teams": { "a": ["Ana", "Rui"], "b": ["Eva", "Inês"] },
-            })),
-        ),
+        &raw,
+        Method::POST,
+        "/api/matches",
+        Some(json!({
+            "format": one_set_json(),
+            "start": { "first_server": { "team": "a", "index": 0 }, "other_first_server": 0 },
+            "teams": { "a": ["Ana", "Rui"], "b": ["Eva", "Inês"] },
+        })),
     )
     .await;
     assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);

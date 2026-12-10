@@ -9,6 +9,7 @@ mod support;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
+use support::seed::{memory_store, one_set};
 
 use padel_score_server::commands::{
     Authority, Command, CommandOutcome, CommandRequest, FinalRequest, MatchView, apply_command,
@@ -21,29 +22,13 @@ use padel_score_server::competitions::tournament::store::{
 };
 use padel_score_server::competitions::view::court_state_by_token;
 use padel_score_server::competitions::{Competition, Kind, NewCompetition, Status};
-use padel_score_server::db;
 use padel_score_server::store::{EventState, Store, StoreError};
-use padel_scoring::{
-    DecidingSet, DeuceRule, FinalScore, Format, SetRules, SetScore, SetsFormat, Team,
-};
+use padel_scoring::{FinalScore, SetScore, Team};
 use serde_json::{Value, json};
 use sqlx::{Row, SqlitePool};
 
 const A: &str = "user-a";
 const NOW: i64 = 1_000;
-
-async fn setup() -> (Store, SqlitePool) {
-    let pool = db::connect("sqlite::memory:").await.unwrap();
-    (Store::new(pool.clone()), pool)
-}
-
-fn one_set() -> Format {
-    Format::Sets(SetRules {
-        deuce: DeuceRule::Advantage,
-        sets: SetsFormat::One,
-        deciding: DecidingSet::FullSet,
-    })
-}
 
 async fn player(s: &Store, name: &str) -> String {
     s.create_or_get_player(A, name, 1).await.unwrap().0.id
@@ -257,7 +242,7 @@ async fn assignments(
 
 #[tokio::test]
 async fn settings_are_checked() {
-    let (s, _) = setup().await;
+    let (s, _) = memory_store().await;
     let (ev, _) = event(&s, None, 0, 0).await;
     assert_eq!(ev.settings, json!({ "full_placement": false }));
     let (ev, _) = event(&s, Some(json!({})), 0, 0).await;
@@ -294,7 +279,7 @@ async fn settings_are_checked() {
 
 #[tokio::test]
 async fn start_needs_power_of_two() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     for n in [3, 6, 12] {
         let (ev, _) = event(&s, None, n, 1).await;
         let err = start(&s, &ev).await.unwrap_err();
@@ -315,7 +300,7 @@ async fn start_needs_power_of_two() {
 
 #[tokio::test]
 async fn start_draws_and_fills_courts() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, teams) = event(&s, full(), 8, 2).await;
     start(&s, &ev).await.unwrap();
     let all = rows(&pool, &ev).await;
@@ -362,7 +347,7 @@ async fn start_draws_and_fills_courts() {
 
 #[tokio::test]
 async fn draw_is_random() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let mut orders = HashSet::new();
     for _ in 0..20 {
         let (ev, teams) = event(&s, None, 8, 1).await;
@@ -382,7 +367,7 @@ async fn draw_is_random() {
 
 #[tokio::test]
 async fn fill_never_double_books() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, _) = event(&s, full(), 8, 2).await;
     let ev = start(&s, &ev).await.unwrap();
     let (q1, q3) = (qf(&pool, &ev, 1).await, qf(&pool, &ev, 3).await);
@@ -405,7 +390,7 @@ async fn fill_never_double_books() {
 
 #[tokio::test]
 async fn fill_leaves_hand_assigned_matches() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, teams) = event(&s, full(), 8, 2).await;
     let ev = start(&s, &ev).await.unwrap();
     let cs = courts(&pool, &ev).await;
@@ -445,7 +430,7 @@ async fn fill_leaves_hand_assigned_matches() {
 
 #[tokio::test]
 async fn off_mode_has_eight_matches() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, _) = event(&s, None, 8, 1).await;
     let ev = start(&s, &ev).await.unwrap();
     assert_eq!(rows(&pool, &ev).await.len(), 8);
@@ -634,7 +619,7 @@ async fn held_bracket(s: &Store, pool: &SqlitePool) -> Competition {
 
 #[tokio::test]
 async fn load_in_reads_started_and_winner() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, _) = event(&s, full(), 8, 2).await;
     let ev = start(&s, &ev).await.unwrap();
     let (q1, q2, q3) = (
@@ -668,7 +653,7 @@ async fn load_in_reads_started_and_winner() {
 
 #[tokio::test]
 async fn withdraw_handles_every_court_case() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
 
     // The current match of a court, unfinished: the court has no current match after.
     let (ev, _) = event(&s, full(), 8, 2).await;
@@ -754,7 +739,7 @@ async fn withdraw_handles_every_court_case() {
 
 #[tokio::test]
 async fn apply_plan_carries_out_every_part() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, _) = event(&s, full(), 8, 2).await;
     let ev = start(&s, &ev).await.unwrap();
     let (r1, r2) = (node(&pool, &ev, QF1).await, node(&pool, &ev, QF2).await);
@@ -792,7 +777,7 @@ async fn apply_plan_carries_out_every_part() {
 
 #[tokio::test]
 async fn results_move_teams_on() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, _) = event(&s, full(), 8, 2).await;
     let ev = start(&s, &ev).await.unwrap();
     let (r1, r2) = (node(&pool, &ev, QF1).await, node(&pool, &ev, QF2).await);
@@ -812,7 +797,7 @@ async fn results_move_teams_on() {
 
 #[tokio::test]
 async fn finished_court_gets_next_match() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, _) = event(&s, full(), 8, 2).await;
     let ev = start(&s, &ev).await.unwrap();
     let (q1, q3) = (qf(&pool, &ev, 1).await, qf(&pool, &ev, 3).await);
@@ -840,7 +825,7 @@ async fn on_court(pool: &SqlitePool, p: &Row6) -> bool {
 
 #[tokio::test]
 async fn final_waits_for_every_other_match() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, _) = event(&s, full(), 8, 2).await;
     let ev = start(&s, &ev).await.unwrap();
     for n in 1..=4 {
@@ -907,7 +892,7 @@ async fn final_waits_for_every_other_match() {
 
 #[tokio::test]
 async fn two_courts_finish_together() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, _) = event(&s, full(), 8, 2).await;
     let ev = start(&s, &ev).await.unwrap();
     let mut q = Vec::new();
@@ -934,7 +919,7 @@ async fn two_courts_finish_together() {
 
 #[tokio::test]
 async fn court_undo_after_next_created_is_ok() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     // Without full placement QF1 and QF2 make only SF1; three courts, so SF1 gets a court of
     // its own while QF1 is still current on court 1.
     let (ev, _) = event(&s, None, 8, 3).await;
@@ -978,7 +963,7 @@ async fn court_undo_after_next_created_is_ok() {
 
 #[tokio::test]
 async fn correction_before_next_started_remakes() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, _) = event(&s, full(), 8, 2).await;
     let ev = start(&s, &ev).await.unwrap();
     let (r1, r2) = (node(&pool, &ev, QF1).await, node(&pool, &ev, QF2).await);
@@ -1005,7 +990,7 @@ async fn correction_before_next_started_remakes() {
 
 #[tokio::test]
 async fn correction_after_next_started_is_held() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, _) = event(&s, full(), 8, 2).await;
     let ev = start(&s, &ev).await.unwrap();
     let q1 = qf(&pool, &ev, 1).await;
@@ -1040,7 +1025,7 @@ async fn correction_after_next_started_is_held() {
 
 #[tokio::test]
 async fn correction_back_clears_hold() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let ev = held_bracket(&s, &pool).await;
     let (sf1, ps1) = (node(&pool, &ev, SF1).await, node(&pool, &ev, PS1).await);
     let q1 = qf(&pool, &ev, 1).await;
@@ -1052,7 +1037,7 @@ async fn correction_back_clears_hold() {
 
 #[tokio::test]
 async fn bracket_never_refuses_a_point() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let ev = held_bracket(&s, &pool).await;
     let mut done = HashSet::new();
     loop {
@@ -1075,7 +1060,7 @@ async fn bracket_never_refuses_a_point() {
 
 #[tokio::test]
 async fn finish_needs_complete_bracket() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, _) = event(&s, full(), 8, 2).await;
     let ev = start(&s, &ev).await.unwrap();
     let err = finish_event(&s, &ev).await.unwrap_err();
@@ -1096,7 +1081,7 @@ async fn finish_needs_complete_bracket() {
 
 #[tokio::test]
 async fn full_run_writes_placings() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, _) = event(&s, full(), 8, 2).await;
     let ev = start(&s, &ev).await.unwrap();
     play_all(&s, &pool, &ev, false).await;
@@ -1125,7 +1110,7 @@ async fn full_run_writes_placings() {
 
 #[tokio::test]
 async fn off_mode_shares_fifth() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, _) = event(&s, None, 8, 2).await;
     let ev = start(&s, &ev).await.unwrap();
     play_all(&s, &pool, &ev, false).await;
@@ -1156,7 +1141,7 @@ async fn off_mode_shares_fifth() {
 
 #[tokio::test]
 async fn final_correction_after_finish_rewrites_placings() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, _) = event(&s, full(), 8, 2).await;
     let ev = start(&s, &ev).await.unwrap();
     play_all(&s, &pool, &ev, false).await;
@@ -1185,7 +1170,7 @@ async fn final_correction_after_finish_rewrites_placings() {
 
 #[tokio::test]
 async fn early_correction_after_finish_is_held() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, _) = event(&s, full(), 8, 2).await;
     let ev = start(&s, &ev).await.unwrap();
     play_all(&s, &pool, &ev, false).await;
@@ -1204,7 +1189,7 @@ async fn finished_event_never_withdraws() {
     // After Finish no match can be made or taken off a court, so a plan that would withdraw a
     // match becomes a hold (decision 8). Every bracket match has a result by then, so this
     // state is forced: SF1's log and result are removed by hand to make it "not started".
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, _) = event(&s, full(), 8, 2).await;
     let ev = start(&s, &ev).await.unwrap();
     play_all(&s, &pool, &ev, false).await;
@@ -1229,7 +1214,7 @@ async fn finished_event_never_withdraws() {
 
 #[tokio::test]
 async fn bracket_rows_match_their_matches() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, _) = event(&s, full(), 8, 2).await;
     let ev = start(&s, &ev).await.unwrap();
     check_rows(&pool, &ev).await;
@@ -1252,7 +1237,7 @@ async fn replay_resolves_holds_it_unblocked() {
     // SF2 is held because the final started; QF1 is held because SF1 finished. Replaying QF1
     // withdraws SF1 and the final, so SF2's hold resolves: its corrected winner and loser go
     // to the final and the 3rd-place match, and no match is made with its stale team.
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, _) = event(&s, full(), 8, 2).await;
     let ev = start(&s, &ev).await.unwrap();
     for n in 1..=4 {
@@ -1302,7 +1287,7 @@ async fn replay_resolves_holds_it_unblocked() {
 async fn keep_as_played_places_follow_the_bracket() {
     // Off mode: QF1 is corrected after SF1 started, then kept as played. QF1's side A team
     // played on, so its side B team shares 5th, and Finish gets places that tile.
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, _) = event(&s, None, 8, 2).await;
     let ev = start(&s, &ev).await.unwrap();
     let (q1, q2) = (qf(&pool, &ev, 1).await, qf(&pool, &ev, 2).await);
@@ -1335,7 +1320,7 @@ async fn keep_as_played_places_follow_the_bracket() {
 
 #[tokio::test]
 async fn keep_after_finish_rewrites_placings() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let (ev, _) = event(&s, None, 8, 2).await;
     let ev = start(&s, &ev).await.unwrap();
     play_all(&s, &pool, &ev, false).await;

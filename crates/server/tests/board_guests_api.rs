@@ -17,7 +17,7 @@ use padel_score_server::AppState;
 use padel_score_server::api::now;
 use padel_score_server::boards::{NewBoard, WEEK_SECS};
 use serde_json::{Value, json};
-use support::{as_device, as_session, cookie, device_token, fast_user, req, send, state};
+use support::{as_device, as_session, call, cookie, device_token, fast_user, req, send, state};
 
 const HOUR: i64 = 3600;
 const HALF: i64 = 1800;
@@ -328,18 +328,16 @@ async fn guest_takes_and_gives_a_place() {
     let game = game_at(&view, second);
     let leaver = game["players"][0]["user_id"].as_str().unwrap().to_owned();
     let leaver_raw = state.store.create_session(&leaver, now()).await.unwrap();
-    let leave = send(
+    let leave = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &leaver_raw,
-            Method::POST,
-            &format!(
-                "/api/boards/{token}/games/{}/leave",
-                game["id"].as_str().unwrap()
-            ),
-            Some(json!({ "version": game["version"] })),
+        &leaver_raw,
+        Method::POST,
+        &format!(
+            "/api/boards/{token}/games/{}/leave",
+            game["id"].as_str().unwrap()
         ),
+        Some(json!({ "version": game["version"] })),
     )
     .await;
     assert_eq!(leave.status, StatusCode::OK, "{}", leave.body);
@@ -451,32 +449,22 @@ async fn remove_route_is_creator_only() {
     let (id, _) = guest(&state, &token, "Gus").await;
     let (_, b_raw) = fast_user(&state, "b@x.test", "Bia").await;
     let path = format!("/api/boards/{token}/guests/{id}");
-    let join = send(
+    let join = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &b_raw,
-            Method::POST,
-            &format!("/api/boards/{token}/join"),
-            None,
-        ),
+        &b_raw,
+        Method::POST,
+        &format!("/api/boards/{token}/join"),
+        None,
     )
     .await;
     assert_eq!(join.status, StatusCode::OK, "{}", join.body);
 
-    let denied = send(
-        &app,
-        as_session(&state, &b_raw, Method::DELETE, &path, None),
-    )
-    .await;
+    let denied = call(&state, &app, &b_raw, Method::DELETE, &path, None).await;
     assert_eq!(denied.status, StatusCode::CONFLICT);
     assert_eq!(denied.body["error"], "creator_only");
 
-    let ok = send(
-        &app,
-        as_session(&state, &a_raw, Method::DELETE, &path, None),
-    )
-    .await;
+    let ok = call(&state, &app, &a_raw, Method::DELETE, &path, None).await;
     assert_eq!(ok.status, StatusCode::OK, "{}", ok.body);
 }
 
@@ -485,15 +473,13 @@ async fn claim_route_moves_the_guest() {
     let (state, app, token, ..) = setup().await;
     let (id, _) = guest(&state, &token, "Gus").await;
     let (b, b_raw) = fast_user(&state, "b@x.test", "Bia").await;
-    let res = send(
+    let res = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &b_raw,
-            Method::POST,
-            &format!("/api/boards/{token}/guests/{id}/claim"),
-            None,
-        ),
+        &b_raw,
+        Method::POST,
+        &format!("/api/boards/{token}/guests/{id}/claim"),
+        None,
     )
     .await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
@@ -546,15 +532,13 @@ async fn cross_site_cookie_with_guest_key_is_403() {
         .unwrap();
     let res = send(&app, request).await;
     assert_eq!(res.status, StatusCode::FORBIDDEN, "{}", res.body);
-    let view = send(
+    let view = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &a_raw,
-            Method::GET,
-            &format!("/api/boards/{token}"),
-            None,
-        ),
+        &a_raw,
+        Method::GET,
+        &format!("/api/boards/{token}"),
+        None,
     )
     .await;
     assert!(view.body["pieces"].as_array().unwrap().is_empty());
@@ -664,15 +648,13 @@ async fn request_of_another_board_is_404() {
     let other = guest_board(&state, &creator).await;
     let (addressee, raw) = fast_user(&state, "z@x.test", "Zed").await;
     let swap = asked_swap(&state, &token, "x", &addressee).await;
-    let res = send(
+    let res = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::POST,
-            &format!("/api/boards/{other}/requests/{}/accept", swap.request),
-            None,
-        ),
+        &raw,
+        Method::POST,
+        &format!("/api/boards/{other}/requests/{}/accept", swap.request),
+        None,
     )
     .await;
     assert_eq!(res.status, StatusCode::NOT_FOUND, "{}", res.body);
@@ -683,15 +665,13 @@ async fn users_can_use_the_new_route_too() {
     let (state, app, token, ..) = setup().await;
     let (addressee, raw) = fast_user(&state, "z@x.test", "Zed").await;
     let swap = asked_swap(&state, &token, "u", &addressee).await;
-    let res = send(
+    let res = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::POST,
-            &format!("/api/boards/{token}/requests/{}/decline", swap.request),
-            None,
-        ),
+        &raw,
+        Method::POST,
+        &format!("/api/boards/{token}/requests/{}/decline", swap.request),
+        None,
     )
     .await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);

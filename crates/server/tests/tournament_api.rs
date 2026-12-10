@@ -16,35 +16,13 @@ use std::time::Duration;
 use axum::Router;
 use axum::http::{Method, StatusCode, header};
 use padel_score_server::AppState;
-use padel_scoring::{DecidingSet, DeuceRule, Format, SetRules, SetsFormat};
+use padel_scoring::{DeuceRule, Format};
 use serde_json::{Value, json};
+use support::events::{add_court, add_team, detail, match_id, match_in, node, nodes, player};
+use support::seed::one_set_json;
 use support::{
-    Res, Sse, as_device, as_session, device_token, invited_user, ps, qf, req, send, sf, with_admin,
+    Sse, as_device, as_session, device_token, invited_user, post, ps, qf, req, send, sf, with_admin,
 };
-
-fn one_set() -> Value {
-    serde_json::to_value(Format::Sets(SetRules {
-        deuce: DeuceRule::Advantage,
-        sets: SetsFormat::One,
-        deciding: DecidingSet::FullSet,
-    }))
-    .unwrap()
-}
-
-async fn call(
-    state: &AppState,
-    app: &Router,
-    raw: &str,
-    method: Method,
-    path: &str,
-    body: Option<Value>,
-) -> Res {
-    send(app, as_session(state, raw, method, path, body)).await
-}
-
-async fn post(state: &AppState, app: &Router, raw: &str, path: &str, body: Option<Value>) -> Res {
-    call(state, app, raw, Method::POST, path, body).await
-}
 
 /// An event of the session `raw` with `n` teams and `courts` courts, still in setup.
 async fn setup_event(
@@ -59,28 +37,11 @@ async fn setup_event(
     assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
     let id = res.body["event"]["id"].as_str().unwrap().to_owned();
     for i in 0..n {
-        let mut players = Vec::new();
-        for name in [format!("Ana{i}"), format!("Rui{i}")] {
-            let res = post(
-                state,
-                app,
-                raw,
-                "/api/players",
-                Some(json!({ "name": name })),
-            )
-            .await;
-            assert!(res.status.is_success(), "{}", res.body);
-            players.push(res.body["id"].as_str().unwrap().to_owned());
-        }
-        let res = post(
-            state,
-            app,
-            raw,
-            &format!("/api/events/{id}/teams"),
-            Some(json!({ "players": players })),
-        )
-        .await;
-        assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
+        let players = [
+            player(state, app, raw, &format!("Ana{i}")).await,
+            player(state, app, raw, &format!("Rui{i}")).await,
+        ];
+        add_team(state, app, raw, &id, players).await;
     }
     for _ in 0..courts {
         add_court(state, app, raw, &id).await;
@@ -88,22 +49,9 @@ async fn setup_event(
     id
 }
 
-async fn add_court(state: &AppState, app: &Router, raw: &str, id: &str) -> String {
-    let res = post(
-        state,
-        app,
-        raw,
-        &format!("/api/events/{id}/courts"),
-        Some(json!({})),
-    )
-    .await;
-    assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
-    res.body["id"].as_str().unwrap().to_owned()
-}
-
 fn tournament(full_placement: bool) -> Value {
     json!({
-        "name": "Sunday cup", "kind": "tournament", "format": one_set(),
+        "name": "Sunday cup", "kind": "tournament", "format": one_set_json(),
         "settings": { "full_placement": full_placement },
     })
 }
@@ -114,45 +62,6 @@ async fn running(state: &AppState, app: &Router, raw: &str, full_placement: bool
     let res = post(state, app, raw, &format!("/api/events/{id}/start"), None).await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
     id
-}
-
-async fn detail(state: &AppState, app: &Router, raw: &str, id: &str) -> Value {
-    let res = call(
-        state,
-        app,
-        raw,
-        Method::GET,
-        &format!("/api/events/{id}"),
-        None,
-    )
-    .await;
-    assert_eq!(res.status, StatusCode::OK, "{}", res.body);
-    res.body
-}
-
-fn nodes(d: &Value) -> &Vec<Value> {
-    d["kind_data"]["nodes"].as_array().unwrap()
-}
-
-/// The bracket node labelled `label`.
-fn node<'a>(d: &'a Value, label: &str) -> &'a Value {
-    nodes(d)
-        .iter()
-        .find(|n| n["label"] == json!(label))
-        .unwrap_or_else(|| panic!("no node {label}"))
-}
-
-fn match_id(d: &Value, label: &str) -> String {
-    node(d, label)["match_id"].as_str().unwrap().to_owned()
-}
-
-fn match_in<'a>(d: &'a Value, match_id: &str) -> &'a Value {
-    d["matches"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|m| m["id"] == json!(match_id))
-        .unwrap()
 }
 
 fn scorer(d: &Value, match_id: &str) -> String {
@@ -677,7 +586,10 @@ async fn fill_courts_after_court_added() {
     let d = detail(&state, &app, &raw, &id).await;
     let q3 = match_id(&d, &qf(3));
     assert_eq!(match_in(&d, &q3)["court_id"], Value::Null);
-    let third = add_court(&state, &app, &raw, &id).await;
+    let third = add_court(&state, &app, &raw, &id).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let res = post(
         &state,
         &app,

@@ -1,10 +1,12 @@
-//! Helpers shared by the account route tests (invites, admin): a router on an in-memory
-//! database whose raw pool the test keeps too, requests as the PWA sends them, and users made
-//! through the API.
+//! Helpers shared by the integration tests: a router on an in-memory database whose raw pool the
+//! test keeps too, requests as the PWA sends them (signed in or not), and users made through the
+//! API. Store-level seeds are in `seed`, event setup through the API in `events`.
 
 #![allow(dead_code)]
 
+pub mod events;
 pub mod fixtures;
+pub mod seed;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -135,6 +137,34 @@ pub fn as_session(
     body: Option<Value>,
 ) -> Request<Body> {
     req(method, path, body, &[("cookie", &cookie(state, raw))])
+}
+
+/// `req` signed in by the session `raw`, sent: the response.
+pub async fn call(
+    state: &AppState,
+    app: &Router,
+    raw: &str,
+    method: Method,
+    path: &str,
+    body: Option<Value>,
+) -> Res {
+    send(app, as_session(state, raw, method, path, body)).await
+}
+
+/// `POST` as the session `raw`.
+pub async fn post(
+    state: &AppState,
+    app: &Router,
+    raw: &str,
+    path: &str,
+    body: Option<Value>,
+) -> Res {
+    call(state, app, raw, Method::POST, path, body).await
+}
+
+/// A request with no credential at all, as a court phone or spectator sends it.
+pub async fn anon(app: &Router, method: Method, path: &str, body: Option<Value>) -> Res {
+    send(app, req(method, path, body, &[])).await
 }
 
 /// `req` signed in by the device token `token`.

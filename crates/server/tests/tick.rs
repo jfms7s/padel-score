@@ -11,6 +11,7 @@ mod support;
 
 use padel_score_server::push::{Notice, NoticeKind, OUTBOX_KEEP_SECS, Payload};
 use padel_score_server::tick::tick_once;
+use support::seed::{board_at, user};
 use support::with_admin;
 
 #[tokio::test]
@@ -58,46 +59,15 @@ async fn tick_prunes_old_outbox_rows() {
 
 #[tokio::test]
 async fn tick_expires_requests_of_started_games() {
-    use padel_score_server::accounts_store::NewUser;
-    use padel_score_server::boards::{NewBoard, WEEK_SECS};
     const T0: i64 = 1_800_000_000;
     const HOUR: i64 = 3600;
     const START: i64 = T0 + 86_400;
     let (state, pool, _app, _admin, _raw) = with_admin().await;
     let mut who = Vec::new();
     for name in ["Ana", "Rui", "Marta", "Joana"] {
-        let user = state
-            .store
-            .create_user(
-                NewUser {
-                    email: format!("{}@x.test", name.to_lowercase()),
-                    display_name: name.to_owned(),
-                    password_hash: "x".to_owned(),
-                },
-                1,
-            )
-            .await
-            .unwrap();
-        who.push(user.id);
+        who.push(user(&state.store, name).await);
     }
-    let token = state
-        .store
-        .create_board(
-            &who[0],
-            NewBoard {
-                allow_guests: false,
-                title: "Thursday padel".to_owned(),
-                place: None,
-                time_zone: "Europe/Lisbon".to_owned(),
-                starts_at: START,
-                ends_at: START + WEEK_SECS,
-            },
-            T0,
-        )
-        .await
-        .unwrap()
-        .board
-        .token;
+    let token = board_at(&state.store, &who[0], START, T0, false).await;
     // Three hours free for all four make two back-to-back games of 90 minutes.
     for (i, id) in who.iter().enumerate() {
         state
@@ -235,8 +205,7 @@ async fn tick_runs_deadlines() {
 
 mod reminders {
     use padel_score_server::AppState;
-    use padel_score_server::accounts_store::NewUser;
-    use padel_score_server::boards::{NewBoard, WEEK_SECS};
+
     use padel_score_server::competitions::schedule::{ScheduleInput, Signups};
     use padel_score_server::competitions::signups::JoinAs;
     use padel_score_server::competitions::{Kind, NewCompetition};
@@ -246,6 +215,7 @@ mod reminders {
     use serde_json::Value;
     use sqlx::SqlitePool;
 
+    use super::support::seed::{self, board_at};
     use super::with_admin;
 
     const T0: i64 = 1_800_000_000;
@@ -254,19 +224,7 @@ mod reminders {
     const START: i64 = T0 + DAY + 6 * HOUR;
 
     async fn user(state: &AppState, name: &str) -> String {
-        state
-            .store
-            .create_user(
-                NewUser {
-                    email: format!("{}@x.test", name.to_lowercase()),
-                    display_name: name.to_owned(),
-                    password_hash: "x".to_owned(),
-                },
-                1,
-            )
-            .await
-            .unwrap()
-            .id
+        seed::user(&state.store, name).await
     }
 
     fn one_set() -> Format {
@@ -307,24 +265,7 @@ mod reminders {
             second.push(user(state, &format!("Bb{i}")).await);
         }
         let idle = user(state, "Idle").await;
-        let token = state
-            .store
-            .create_board(
-                &first[0],
-                NewBoard {
-                    allow_guests: false,
-                    title: "Thursday padel".to_owned(),
-                    place: None,
-                    time_zone: "Europe/Lisbon".to_owned(),
-                    starts_at: START,
-                    ends_at: START + WEEK_SECS,
-                },
-                T0,
-            )
-            .await
-            .unwrap()
-            .board
-            .token;
+        let token = board_at(&state.store, &first[0], START, T0, false).await;
         for (i, who) in first.iter().enumerate() {
             let at = T0 + i64::try_from(i).unwrap();
             state
@@ -459,28 +400,7 @@ mod reminders {
             user(&state, "Ana").await,
             user(&state, "Marta").await,
         );
-        let ev = state
-            .store
-            .create_competition(
-                &admin,
-                NewCompetition {
-                    name: "Friday cup".into(),
-                    kind: Kind::Tournament,
-                    format: one_set(),
-                    settings: None,
-                    schedule: Some(ScheduleInput {
-                        starts_at: Some(Some(START)),
-                        signups: Some(Signups::Public),
-                        max_teams: Some(Some(8)),
-                        deadline_at: Some(Some(START - HOUR)),
-                        ..Default::default()
-                    }),
-                },
-                T0,
-            )
-            .await
-            .unwrap();
-        let token = ev.join_token.clone().unwrap();
+        let (_, token) = event(&state, &admin).await;
         state
             .store
             .join_event(&token, &rui, JoinAs::Solo, T0 + 1)

@@ -37,15 +37,13 @@ async fn players_need_session() {
 #[tokio::test]
 async fn create_list_rename_archive_round_trip() {
     let (state, _pool, app, _id, raw) = with_admin().await;
-    let res = send(
+    let res = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::POST,
-            "/api/players",
-            Some(json!({"name": "  Rui "})),
-        ),
+        &raw,
+        Method::POST,
+        "/api/players",
+        Some(json!({"name": "  Rui "})),
     )
     .await;
     assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
@@ -54,38 +52,30 @@ async fn create_list_rename_archive_round_trip() {
     assert_eq!(res.body["archived"], false);
     let pid = res.body["id"].as_str().unwrap().to_owned();
 
-    let list = send(
-        &app,
-        as_session(&state, &raw, Method::GET, "/api/players", None),
-    )
-    .await;
+    let list = call(&state, &app, &raw, Method::GET, "/api/players", None).await;
     assert_eq!(list.status, StatusCode::OK);
     assert_eq!(list.body["items"].as_array().unwrap().len(), 1);
     assert_eq!(list.body["items"][0]["id"], pid.as_str());
 
     let path = format!("/api/players/{pid}");
-    let res = send(
+    let res = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::PATCH,
-            &path,
-            Some(json!({"name": "Rui S"})),
-        ),
+        &raw,
+        Method::PATCH,
+        &path,
+        Some(json!({"name": "Rui S"})),
     )
     .await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
     assert_eq!(res.body["name"], "Rui S");
-    let res = send(
+    let res = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::PATCH,
-            &path,
-            Some(json!({"archived": true})),
-        ),
+        &raw,
+        Method::PATCH,
+        &path,
+        Some(json!({"archived": true})),
     )
     .await;
     assert_eq!(res.status, StatusCode::OK);
@@ -93,26 +83,22 @@ async fn create_list_rename_archive_round_trip() {
     assert_eq!(res.body["name"], "Rui S");
 
     // Renaming onto another player's name is a conflict.
-    send(
+    call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::POST,
-            "/api/players",
-            Some(json!({"name": "Marta"})),
-        ),
+        &raw,
+        Method::POST,
+        "/api/players",
+        Some(json!({"name": "Marta"})),
     )
     .await;
-    let res = send(
+    let res = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::PATCH,
-            &path,
-            Some(json!({"name": "marta"})),
-        ),
+        &raw,
+        Method::PATCH,
+        &path,
+        Some(json!({"name": "marta"})),
     )
     .await;
     assert_eq!(res.status, StatusCode::CONFLICT);
@@ -122,27 +108,23 @@ async fn create_list_rename_archive_round_trip() {
 #[tokio::test]
 async fn create_existing_is_200_same_id() {
     let (state, _pool, app, _id, raw) = with_admin().await;
-    let first = send(
+    let first = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::POST,
-            "/api/players",
-            Some(json!({"name": "Ana"})),
-        ),
+        &raw,
+        Method::POST,
+        "/api/players",
+        Some(json!({"name": "Ana"})),
     )
     .await;
     assert_eq!(first.status, StatusCode::CREATED);
-    let again = send(
+    let again = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::POST,
-            "/api/players",
-            Some(json!({"name": " ANA"})),
-        ),
+        &raw,
+        Method::POST,
+        "/api/players",
+        Some(json!({"name": " ANA"})),
     )
     .await;
     assert_eq!(again.status, StatusCode::OK);
@@ -152,29 +134,25 @@ async fn create_existing_is_200_same_id() {
 #[tokio::test]
 async fn blank_name_is_422_invalid_player() {
     let (state, _pool, app, _id, raw) = with_admin().await;
-    let res = send(
+    let res = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::POST,
-            "/api/players",
-            Some(json!({"name": "   "})),
-        ),
+        &raw,
+        Method::POST,
+        "/api/players",
+        Some(json!({"name": "   "})),
     )
     .await;
     assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(res.body, json!({"error": "invalid_player"}));
     let long = "x".repeat(41);
-    let res = send(
+    let res = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::POST,
-            "/api/players",
-            Some(json!({"name": long})),
-        ),
+        &raw,
+        Method::POST,
+        "/api/players",
+        Some(json!({"name": long})),
     )
     .await;
     assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -193,15 +171,13 @@ async fn patch_player(
 #[tokio::test]
 async fn patch_with_blank_or_long_name_is_422_invalid_player() {
     let (state, _pool, app, _id, raw) = with_admin().await;
-    let made = send(
+    let made = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::POST,
-            "/api/players",
-            Some(json!({"name": "Rui"})),
-        ),
+        &raw,
+        Method::POST,
+        "/api/players",
+        Some(json!({"name": "Rui"})),
     )
     .await;
     let path = format!("/api/players/{}", made.body["id"].as_str().unwrap());
@@ -235,36 +211,28 @@ async fn patch_unknown_player_is_404() {
 async fn other_users_player_is_404() {
     let (state, _pool, app, _id, raw_a) = with_admin().await;
     let (_b, raw_b) = invited_user(&state, &app, &raw_a, "b@x.test", "Rui").await;
-    let made = send(
+    let made = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw_a,
-            Method::POST,
-            "/api/players",
-            Some(json!({"name": "João"})),
-        ),
+        &raw_a,
+        Method::POST,
+        "/api/players",
+        Some(json!({"name": "João"})),
     )
     .await;
     let path = format!("/api/players/{}", made.body["id"].as_str().unwrap());
-    let res = send(
+    let res = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw_b,
-            Method::PATCH,
-            &path,
-            Some(json!({"archived": true})),
-        ),
+        &raw_b,
+        Method::PATCH,
+        &path,
+        Some(json!({"archived": true})),
     )
     .await;
     assert_eq!(res.status, StatusCode::NOT_FOUND);
     assert_eq!(res.body, json!({"error": "not_found"}));
-    let list = send(
-        &app,
-        as_session(&state, &raw_b, Method::GET, "/api/players", None),
-    )
-    .await;
+    let list = call(&state, &app, &raw_b, Method::GET, "/api/players", None).await;
     assert_eq!(list.body["items"].as_array().unwrap().len(), 0);
 }
 
@@ -282,11 +250,7 @@ async fn cross_site_post_is_refused() {
         .unwrap();
     let res = send(&app, request).await;
     assert_eq!(res.status, StatusCode::FORBIDDEN, "{}", res.body);
-    let list = send(
-        &app,
-        as_session(&state, &raw, Method::GET, "/api/players", None),
-    )
-    .await;
+    let list = call(&state, &app, &raw, Method::GET, "/api/players", None).await;
     assert_eq!(list.body["items"].as_array().unwrap().len(), 0);
 }
 
@@ -422,15 +386,13 @@ async fn match_with_other_users_player_is_422() {
 async fn match_with_archived_player_is_422() {
     let (state, pool, app, _id, raw) = with_admin().await;
     let ana = make_player(&state, &app, &raw, "Ana").await;
-    let res = send(
+    let res = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::PATCH,
-            &format!("/api/players/{ana}"),
-            Some(json!({"archived": true})),
-        ),
+        &raw,
+        Method::PATCH,
+        &format!("/api/players/{ana}"),
+        Some(json!({"archived": true})),
     )
     .await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
@@ -530,11 +492,7 @@ async fn history_needs_session() {
         let res = send(&app, as_device(&token, Method::GET, &path, None)).await;
         assert_eq!(res.status, StatusCode::FORBIDDEN, "{path}");
     }
-    let res = send(
-        &app,
-        as_session(&state, &raw, Method::GET, "/api/me/history", None),
-    )
-    .await;
+    let res = call(&state, &app, &raw, Method::GET, "/api/me/history", None).await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
     assert_eq!(res.header(header::CACHE_CONTROL), Some("no-store"));
     assert_eq!(res.body, json!({"items": [], "next": null}));
@@ -550,20 +508,18 @@ async fn bad_cursor_is_400() {
         "/api/me/history?limit=ten".to_owned(),
         format!("/api/players/{ana}?before=x.y"),
     ] {
-        let res = send(&app, as_session(&state, &raw, Method::GET, &path, None)).await;
+        let res = call(&state, &app, &raw, Method::GET, &path, None).await;
         assert_eq!(res.status, StatusCode::BAD_REQUEST, "{path}: {}", res.body);
         assert_eq!(res.body, json!({"error": "bad_request"}));
     }
     // A well-formed cursor and an out-of-range limit are fine.
-    let res = send(
+    let res = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::GET,
-            "/api/me/history?before=12.abc&limit=500",
-            None,
-        ),
+        &raw,
+        Method::GET,
+        "/api/me/history?before=12.abc&limit=500",
+        None,
     )
     .await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
@@ -574,22 +530,16 @@ async fn other_users_player_page_is_404() {
     let (state, _pool, app, _id, raw_a) = with_admin().await;
     let (_b, raw_b) = invited_user(&state, &app, &raw_a, "b@x.test", "Rui").await;
     let ana = make_player(&state, &app, &raw_a, "Ana").await;
-    let foreign = send(
+    let foreign = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw_b,
-            Method::GET,
-            &format!("/api/players/{ana}"),
-            None,
-        ),
+        &raw_b,
+        Method::GET,
+        &format!("/api/players/{ana}"),
+        None,
     )
     .await;
-    let missing = send(
-        &app,
-        as_session(&state, &raw_b, Method::GET, "/api/players/nope", None),
-    )
-    .await;
+    let missing = call(&state, &app, &raw_b, Method::GET, "/api/players/nope", None).await;
     assert_eq!(foreign.status, StatusCode::NOT_FOUND);
     assert_eq!(foreign.body, missing.body);
     assert_eq!(foreign.status, missing.status);
@@ -617,9 +567,13 @@ async fn history_and_player_page_shapes() {
     )
     .await;
 
-    let res = send(
+    let res = call(
+        &state,
         &app,
-        as_session(&state, &raw, Method::GET, "/api/me/history?limit=1", None),
+        &raw,
+        Method::GET,
+        "/api/me/history?limit=1",
+        None,
     )
     .await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
@@ -640,30 +594,26 @@ async fn history_and_player_page_shapes() {
     assert!(entry["finished_at"].is_i64());
     assert_eq!(entry["score"]["timed"], false);
     let next = res.body["next"].as_str().unwrap().to_owned();
-    let res = send(
+    let res = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::GET,
-            &format!("/api/me/history?limit=1&before={next}"),
-            None,
-        ),
+        &raw,
+        Method::GET,
+        &format!("/api/me/history?limit=1&before={next}"),
+        None,
     )
     .await;
     assert_eq!(res.body["items"].as_array().unwrap().len(), 1);
     assert_ne!(res.body["items"][0]["match_id"], entry["match_id"]);
     assert_eq!(res.body["next"], serde_json::Value::Null);
 
-    let page = send(
+    let page = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::GET,
-            &format!("/api/players/{ana}"),
-            None,
-        ),
+        &raw,
+        Method::GET,
+        &format!("/api/players/{ana}"),
+        None,
     )
     .await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.body);
@@ -689,53 +639,43 @@ async fn history_and_player_page_shapes() {
     }
 
     // Every Player the API returns carries its record.
-    let list = send(
-        &app,
-        as_session(&state, &raw, Method::GET, "/api/players", None),
-    )
-    .await;
+    let list = call(&state, &app, &raw, Method::GET, "/api/players", None).await;
     for p in list.body["items"].as_array().unwrap() {
         assert_eq!(p["record"], json!({"wins": 1, "losses": 1, "draws": 0}));
     }
-    let again = send(
+    let again = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::POST,
-            "/api/players",
-            Some(json!({"name": "rui"})),
-        ),
+        &raw,
+        Method::POST,
+        "/api/players",
+        Some(json!({"name": "rui"})),
     )
     .await;
     assert_eq!(
         again.body["record"],
         json!({"wins": 1, "losses": 1, "draws": 0})
     );
-    let fresh = send(
+    let fresh = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::POST,
-            "/api/players",
-            Some(json!({"name": "Marta"})),
-        ),
+        &raw,
+        Method::POST,
+        "/api/players",
+        Some(json!({"name": "Marta"})),
     )
     .await;
     assert_eq!(
         fresh.body["record"],
         json!({"wins": 0, "losses": 0, "draws": 0})
     );
-    let archived = send(
+    let archived = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::PATCH,
-            &format!("/api/players/{ana}"),
-            Some(json!({"archived": true})),
-        ),
+        &raw,
+        Method::PATCH,
+        &format!("/api/players/{ana}"),
+        Some(json!({"archived": true})),
     )
     .await;
     assert_eq!(
@@ -743,15 +683,13 @@ async fn history_and_player_page_shapes() {
         json!({"wins": 1, "losses": 1, "draws": 0})
     );
     // An archived player's page still reads.
-    let page = send(
+    let page = call(
+        &state,
         &app,
-        as_session(
-            &state,
-            &raw,
-            Method::GET,
-            &format!("/api/players/{ana}"),
-            None,
-        ),
+        &raw,
+        Method::GET,
+        &format!("/api/players/{ana}"),
+        None,
     )
     .await;
     assert_eq!(page.status, StatusCode::OK);
@@ -763,6 +701,6 @@ async fn history_and_player_page_shapes() {
 async fn huge_limit_is_clamped() {
     let (state, _pool, app, _id, raw) = with_admin().await;
     let path = "/api/me/history?limit=99999999999999999999999999";
-    let res = send(&app, as_session(&state, &raw, Method::GET, path, None)).await;
+    let res = call(&state, &app, &raw, Method::GET, path, None).await;
     assert_eq!(res.status, StatusCode::OK, "{}", res.body);
 }

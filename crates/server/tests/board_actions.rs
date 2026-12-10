@@ -10,13 +10,12 @@
 mod support;
 
 use axum::http::{Method, StatusCode};
-use padel_score_server::accounts_store::NewUser;
 use padel_score_server::boards::{BoardView, GameState, NewBoard, RequestKind, WEEK_SECS};
-use padel_score_server::db;
 use padel_score_server::store::{Store, StoreError};
 use padel_scoring::{DecidingSet, DeuceRule, Format, Player, SetRules, SetsFormat, Start, Team};
 use serde_json::Value;
 use sqlx::SqlitePool;
+use support::seed::{board_at, memory_store, user};
 
 const T0: i64 = 1_800_000_000;
 const DAY: i64 = 86_400;
@@ -25,53 +24,15 @@ const HALF: i64 = 1800;
 /// The test board's week starts a day after `T0`.
 const START: i64 = T0 + DAY;
 
-async fn setup() -> (Store, SqlitePool) {
-    let pool = db::connect("sqlite::memory:").await.unwrap();
-    (Store::new(pool.clone()), pool)
-}
-
-async fn user(s: &Store, name: &str) -> String {
-    s.create_user(
-        NewUser {
-            email: format!("{}@x.test", name.to_lowercase()),
-            display_name: name.to_owned(),
-            password_hash: "x".to_owned(),
-        },
-        1,
-    )
-    .await
-    .unwrap()
-    .id
-}
-
-async fn board(s: &Store, creator: &str) -> String {
-    s.create_board(
-        creator,
-        NewBoard {
-            allow_guests: false,
-            title: "Thursday padel".to_owned(),
-            place: None,
-            time_zone: "Europe/Lisbon".to_owned(),
-            starts_at: START,
-            ends_at: START + WEEK_SECS,
-        },
-        T0,
-    )
-    .await
-    .unwrap()
-    .board
-    .token
-}
-
 /// Four users who all added `[START, START + 1h)`, a second apart, so a game formed with them in
 /// that order.
 async fn formed() -> (Store, SqlitePool, String, [String; 4]) {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let a = user(&s, "Ana").await;
     let b = user(&s, "Rui").await;
     let c = user(&s, "Marta").await;
     let d = user(&s, "Joana").await;
-    let token = board(&s, &a).await;
+    let token = board_at(&s, &a, START, T0, false).await;
     for (i, who) in [&a, &b, &c, &d].into_iter().enumerate() {
         let now = T0 + i64::try_from(i).unwrap();
         s.add_free(&token, who, START, START + HOUR, now)
@@ -84,7 +45,7 @@ async fn formed() -> (Store, SqlitePool, String, [String; 4]) {
 /// Two overlapping full games, `g1` at `START` and `g2` half an hour later, with their players.
 /// The first holds `a1..a4`, the second `b1..b4`.
 async fn two_games() -> (Store, SqlitePool, String, [String; 4], [String; 4]) {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let mut first = Vec::new();
     let mut second = Vec::new();
     for i in 0..4 {
@@ -93,7 +54,7 @@ async fn two_games() -> (Store, SqlitePool, String, [String; 4], [String; 4]) {
     for i in 0..4 {
         second.push(user(&s, &format!("Bb{i}")).await);
     }
-    let token = board(&s, &first[0]).await;
+    let token = board_at(&s, &first[0], START, T0, false).await;
     for (i, who) in first.iter().enumerate() {
         let now = T0 + i64::try_from(i).unwrap();
         s.add_free(&token, who, START, START + HOUR, now)
@@ -1418,14 +1379,14 @@ async fn only_addressees_can_answer() {
 
 #[tokio::test]
 async fn leave_is_never_refused_for_the_piece_cap() {
-    let (s, pool) = setup().await;
+    let (s, pool) = memory_store().await;
     let ids = [
         user(&s, "Ana").await,
         user(&s, "Rui").await,
         user(&s, "Marta").await,
         user(&s, "Joana").await,
     ];
-    let token = board(&s, &ids[0]).await;
+    let token = board_at(&s, &ids[0], START, T0, false).await;
     let (from, to) = (START + 3 * HOUR, START + 4 * HOUR);
     for (i, who) in [&ids[0], &ids[2], &ids[3]].into_iter().enumerate() {
         s.add_free(&token, who, from, to, T0 + i64::try_from(i).unwrap())
