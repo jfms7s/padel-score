@@ -337,30 +337,8 @@ pub fn give_place(
     if game.start < cutoff {
         return Err(GiveRefusal::TooLate);
     }
-    let mut others: Vec<&Game> = state
-        .games
-        .iter()
-        .filter(|g| {
-            g.id != game.id
-                && !g.played
-                && g.start >= cutoff
-                && overlaps(g.start, g.end, game.start, game.end)
-                && state.free_for(user, g.start, g.end, Some(&game.id))
-        })
-        .collect();
-    others.sort_by(|a, b| (a.start, a.formed_at, &a.id).cmp(&(b.start, b.formed_at, &b.id)));
-    for other in others {
-        let taker = other
-            .players
-            .iter()
-            .filter(|p| state.free_for(p, game.start, game.end, Some(&other.id)))
-            .filter_map(|p| {
-                state
-                    .priority_at(p, other.start)
-                    .or_else(|| state.priority_at(p, game.start))
-            })
-            .min();
-        if let Some(Priority(_, _, other_user)) = taker {
+    for other in trade_candidates(state, game, user, cutoff) {
+        if let Some(other_user) = best_taker(state, game, other) {
             return Ok(Give::Trade {
                 other_game: other.id.clone(),
                 other_user,
@@ -373,6 +351,44 @@ pub fn give_place(
         .find(|u| u != user)
         .map(|replacement| Give::ToLine { replacement })
         .ok_or(GiveRefusal::NobodyCanTake)
+}
+
+/// The games `user` could move to instead of `game`: overlapping it, not played, not inside the
+/// fill cutoff and free for them, in (start, formed_at, id) order.
+fn trade_candidates<'a>(
+    state: &'a BoardState,
+    game: &Game,
+    user: &str,
+    cutoff: i64,
+) -> Vec<&'a Game> {
+    let mut others: Vec<&Game> = state
+        .games
+        .iter()
+        .filter(|g| {
+            g.id != game.id
+                && !g.played
+                && g.start >= cutoff
+                && overlaps(g.start, g.end, game.start, game.end)
+                && state.free_for(user, g.start, g.end, Some(&game.id))
+        })
+        .collect();
+    others.sort_by(|a, b| (a.start, a.formed_at, &a.id).cmp(&(b.start, b.formed_at, &b.id)));
+    others
+}
+
+/// The player of `other` with the highest priority (at its start) who is free for `game`'s time.
+fn best_taker(state: &BoardState, game: &Game, other: &Game) -> Option<String> {
+    let Priority(_, _, user) = other
+        .players
+        .iter()
+        .filter(|p| state.free_for(p, game.start, game.end, Some(&other.id)))
+        .filter_map(|p| {
+            state
+                .priority_at(p, other.start)
+                .or_else(|| state.priority_at(p, game.start))
+        })
+        .min()?;
+    Some(user)
 }
 
 /// Whether `user_a` (in `game_a`) and `user_b` (in `game_b`) can trade places. The games differ

@@ -71,6 +71,25 @@ pub fn trim(mine: &[Piece], start: i64, end: i64) -> Trim {
 /// deleted once and leaves only what none of the cuts touch. Empty or backwards cuts are
 /// ignored; the others may come in any order and overlap.
 pub fn trim_ranges(mine: &[Piece], cuts: &[(i64, i64)]) -> Trim {
+    let union = merge_cuts(cuts);
+    let mut out = Trim::default();
+    for p in ordered(mine) {
+        if !union.iter().any(|&(s, e)| p.start < e && s < p.end) {
+            continue;
+        }
+        out.delete.push(p.id.clone());
+        out.insert.extend(
+            remaining_parts(p.start, p.end, &union)
+                .into_iter()
+                .map(|(s, e)| (s, e, p.created_at)),
+        );
+    }
+    out
+}
+
+/// The cuts as sorted, disjoint ranges: empty or backwards ones dropped, overlapping or touching
+/// ones joined.
+fn merge_cuts(cuts: &[(i64, i64)]) -> Vec<(i64, i64)> {
     let mut cuts: Vec<(i64, i64)> = cuts.iter().copied().filter(|&(s, e)| s < e).collect();
     cuts.sort_unstable();
     let mut union: Vec<(i64, i64)> = Vec::new();
@@ -80,30 +99,29 @@ pub fn trim_ranges(mine: &[Piece], cuts: &[(i64, i64)]) -> Trim {
             _ => union.push((s, e)),
         }
     }
-    let mut out = Trim::default();
-    for p in ordered(mine) {
-        if !union.iter().any(|&(s, e)| p.start < e && s < p.end) {
+    union
+}
+
+/// What is left of `start..end` after removing the sorted, disjoint `cuts`.
+fn remaining_parts(start: i64, end: i64, cuts: &[(i64, i64)]) -> Vec<(i64, i64)> {
+    let mut parts = Vec::new();
+    let mut cursor = start;
+    for &(s, e) in cuts {
+        if e <= cursor {
             continue;
         }
-        out.delete.push(p.id.clone());
-        let mut cursor = p.start;
-        for &(s, e) in &union {
-            if e <= cursor {
-                continue;
-            }
-            if s >= p.end {
-                break;
-            }
-            if s > cursor {
-                out.insert.push((cursor, s, p.created_at));
-            }
-            cursor = cursor.max(e);
+        if s >= end {
+            break;
         }
-        if cursor < p.end {
-            out.insert.push((cursor, p.end, p.created_at));
+        if s > cursor {
+            parts.push((cursor, s));
         }
+        cursor = cursor.max(e);
     }
-    out
+    if cursor < end {
+        parts.push((cursor, end));
+    }
+    parts
 }
 
 #[cfg(test)]
@@ -235,5 +253,35 @@ mod tests {
             vec![(11 * H + 1800, 12 * H, 100), (13 * H, 14 * H, 100)]
         );
         assert_eq!(trim_ranges(&mine, &[]), Trim::default());
+    }
+
+    #[test]
+    fn trim_ranges_ignores_empty_backwards_and_disjoint_cuts() {
+        let mine = vec![piece("p1", 10 * H, 12 * H, 100)];
+        let cuts = [
+            (11 * H, 11 * H),
+            (11 * H, 10 * H),
+            (12 * H, 13 * H),
+            (8 * H, 10 * H),
+        ];
+        assert_eq!(trim_ranges(&mine, &cuts), Trim::default());
+    }
+
+    #[test]
+    fn trim_ranges_removes_a_whole_piece_and_trims_edges() {
+        let mine = vec![
+            piece("p1", 10 * H, 11 * H, 1),
+            piece("p2", 12 * H, 14 * H, 2),
+        ];
+        let t = trim_ranges(&mine, &[(9 * H, 11 * H), (13 * H, 15 * H)]);
+        assert_eq!(t.delete, vec!["p1".to_owned(), "p2".to_owned()]);
+        assert_eq!(t.insert, vec![(12 * H, 13 * H, 2)]);
+    }
+
+    #[test]
+    fn trim_ranges_joins_touching_cuts() {
+        let mine = vec![piece("p1", 10 * H, 14 * H, 7)];
+        let t = trim_ranges(&mine, &[(11 * H, 12 * H), (12 * H, 13 * H)]);
+        assert_eq!(t.insert, vec![(10 * H, 11 * H, 7), (13 * H, 14 * H, 7)]);
     }
 }

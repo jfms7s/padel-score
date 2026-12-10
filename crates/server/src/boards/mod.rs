@@ -552,91 +552,100 @@ pub(crate) async fn settle_in(
     let board = find_by_id_in(tx, board_id).await?;
     let mut notices = Vec::new();
     for step in order_forms(settle(&state, now)) {
-        match step {
-            Step::Form {
-                start,
-                end,
-                players,
-            } => {
-                let game_id = uuid::Uuid::new_v4().to_string();
-                sqlx::query(
-                    "INSERT INTO board_games (id, board_id, starts_at, ends_at, formed_at) \
-                     VALUES (?, ?, ?, ?, ?)",
-                )
-                .bind(&game_id)
-                .bind(board_id)
-                .bind(start)
-                .bind(end)
-                .bind(now)
-                .execute(&mut **tx)
-                .await?;
-                for (seat, user) in (0_i64..).zip(&players) {
-                    sqlx::query(
-                        "INSERT INTO board_game_players (game_id, user_id, seat, joined_at) \
-                         VALUES (?, ?, ?, ?)",
-                    )
-                    .bind(&game_id)
-                    .bind(user)
-                    .bind(seat)
-                    .bind(now)
-                    .execute(&mut **tx)
-                    .await?;
-                    notices.push(board.notice(
+        notices.extend(apply_step_in(tx, &board, &state, step, actor, now).await?);
+    }
+    queue_in(tx, &collapse_formed(notices), now).await?;
+    Ok(())
+}
+
+/// Carry out one [`Step`] of a settle and return the notices it leads to.
+async fn apply_step_in(
+    tx: &mut Tx<'_>,
+    board: &BoardRow,
+    state: &BoardState,
+    step: Step,
+    actor: Option<&str>,
+    now: i64,
+) -> Result<Vec<Notice>, StoreError> {
+    match step {
+        Step::Form {
+            start,
+            end,
+            players,
+        } => {
+            form_game_in(tx, &board.id, (start, end), &players, now).await?;
+            Ok(players
+                .iter()
+                .map(|user| {
+                    board.notice(
                         user,
                         NoticeKind::GameFormed,
                         board.board_url(),
                         (start, end),
                         None,
-                    ));
-                }
+                    )
+                })
+                .collect())
+        }
+        Step::Fill { game_id, user_id } => {
+            let game = state
+                .games
+                .iter()
+                .find(|g| g.id == game_id)
+                .ok_or_else(|| StoreError::Corrupt(format!("filled game {game_id} is unknown")))?;
+            fill_seat_in(tx, &game_id, &user_id, now).await?;
+            if actor == Some(user_id.as_str()) {
+                return Ok(Vec::new());
             }
-            Step::Fill { game_id, user_id } => {
-                let taken: Vec<i64> =
-                    sqlx::query_scalar("SELECT seat FROM board_game_players WHERE game_id = ?")
-                        .bind(&game_id)
-                        .fetch_all(&mut **tx)
-                        .await?;
-                let seat = (0_i64..)
-                    .take(PLACES)
-                    .find(|s| !taken.contains(s))
-                    .ok_or_else(|| {
-                        StoreError::Corrupt(format!("game {game_id} has no free seat"))
-                    })?;
-                sqlx::query(
-                    "INSERT INTO board_game_players (game_id, user_id, seat, joined_at) \
-                     VALUES (?, ?, ?, ?)",
-                )
-                .bind(&game_id)
-                .bind(&user_id)
-                .bind(seat)
-                .bind(now)
-                .execute(&mut **tx)
-                .await?;
-                sqlx::query("UPDATE board_games SET version = version + 1 WHERE id = ?")
-                    .bind(&game_id)
-                    .execute(&mut **tx)
-                    .await?;
-                let game = state
-                    .games
-                    .iter()
-                    .find(|g| g.id == game_id)
-                    .ok_or_else(|| {
-                        StoreError::Corrupt(format!("filled game {game_id} is unknown"))
-                    })?;
-                if actor != Some(user_id.as_str()) {
-                    notices.push(board.notice(
-                        &user_id,
-                        NoticeKind::MovedIn,
-                        board.board_url(),
-                        (game.start, game.end),
-                        None,
-                    ));
-                }
-            }
+            Ok(vec![board.notice(
+                &user_id,
+                NoticeKind::MovedIn,
+                board.board_url(),
+                (game.start, game.end),
+                None,
+            )])
         }
     }
-    queue_in(tx, &collapse_formed(notices), now).await?;
+}
+
+/// Insert a new game with its players seated in order.
+async fn form_game_in(
+    tx: &mut Tx<'_>,
+    board_id: &str,
+    (start, end): (i64, i64),
+    players: &[String],
+    now: i64,
+) -> Result<(), StoreError> {
+    let game_id = uuid::Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO board_games (id, board_id, starts_at, ends_at, formed_at) \
+         VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(&game_id)
+    .bind(board_id)
+    .bind(start)
+    .bind(end)
+    .bind(now)
+    .execute(&mut **tx)
+    .await?;
+    for (seat, user) in (0_i64..).zip(players) {
+        actions::seat_in(tx, &game_id, user, seat, now).await?;
+    }
     Ok(())
+}
+
+/// Seat `user` in the first free place of a short game and bump its version.
+async fn fill_seat_in(
+    tx: &mut Tx<'_>,
+    game_id: &str,
+    user: &str,
+    now: i64,
+) -> Result<(), StoreError> {
+    let seat = actions::free_seat_in(tx, game_id)
+        .await?
+        .ok_or_else(|| StoreError::Corrupt(format!("game {game_id} has no free seat")))?;
+    actions::seat_in(tx, game_id, user, seat, now).await?;
+    actions::bump_version_in(tx, game_id).await
 }
 
 /// Collapse the `GameFormed` notices of one settle to one per user: a user told about several
@@ -882,47 +891,10 @@ impl Store {
         new: NewBoard,
         now: i64,
     ) -> Result<BoardView, StoreError> {
-        let title = normalize_title(&new.title)?;
-        let place = normalize_place(new.place.as_deref())?;
-        check_time_zone(&new.time_zone)?;
-        let week_ok = new
-            .ends_at
-            .saturating_sub(new.starts_at)
-            .abs_diff(WEEK_SECS)
-            <= WEEK_SLACK_SECS.unsigned_abs()
-            && new.ends_at > now;
-        if !week_ok {
-            return Err(StoreError::InvalidField("week"));
-        }
+        let (title, place) = check_new_board(&new, now)?;
         let mut tx = self.begin().await?;
-        let open: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM boards WHERE creator_user_id = ? AND ends_at > ?",
-        )
-        .bind(creator)
-        .bind(now)
-        .fetch_one(&mut *tx)
-        .await?;
-        if usize::try_from(open).unwrap_or(usize::MAX) >= MAX_OPEN_BOARDS_PER_CREATOR {
-            return Err(StoreError::Conflict("too_many_boards"));
-        }
-        let id = uuid::Uuid::new_v4().to_string();
-        let token = new_token();
-        sqlx::query(
-            "INSERT INTO boards (id, token, creator_user_id, title, place, time_zone, starts_at, \
-             ends_at, created_at, allow_guests) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(&id)
-        .bind(&token)
-        .bind(creator)
-        .bind(&title)
-        .bind(&place)
-        .bind(&new.time_zone)
-        .bind(new.starts_at)
-        .bind(new.ends_at)
-        .bind(now)
-        .bind(new.allow_guests)
-        .execute(&mut *tx)
-        .await?;
+        check_open_boards_in(&mut tx, creator, now).await?;
+        let id = insert_board_in(&mut tx, creator, &new, (&title, place.as_deref()), now).await?;
         join_in(&mut tx, &id, creator, now).await?;
         let board = find_by_id_in(&mut tx, &id).await?;
         let view = view_in(&mut tx, &board, Some(creator), now).await?;
@@ -989,18 +961,8 @@ impl Store {
         check_range(&board, start, end)?;
         join_in(&mut tx, &board.id, user, now).await?;
         let state = load_state_in(&mut tx, &board.id).await?;
-        let existing = mine(&state, user);
-        let parts = uncovered_parts(&existing, start, end);
-        if existing.len() + parts.len() > MAX_PIECES_PER_MEMBER {
-            return Err(StoreError::Conflict("too_many_ranges"));
-        }
-        for (part_start, part_end) in parts {
-            insert_piece_in(&mut tx, &board.id, user, part_start, part_end, now).await?;
-        }
-        settle_in(&mut tx, &board.id, Some(user), now).await?;
-        let view = view_in(&mut tx, &board, Some(user), now).await?;
-        tx.commit().await?;
-        Ok(view)
+        add_free_range_in(&mut tx, &board.id, &state, user, (start, end), now).await?;
+        actions::settle_view_commit(tx, &board, user, now).await
     }
 
     /// Remove free time `[start, end)`. A non-member has none to remove, so nothing changes.
@@ -1016,24 +978,7 @@ impl Store {
         let board = open_board_in(&mut tx, token, now).await?;
         check_range(&board, start, end)?;
         if is_member_in(&mut tx, &board.id, user).await? {
-            let state = load_state_in(&mut tx, &board.id).await?;
-            let existing = mine(&state, user);
-            let cut = trim(&existing, start, end);
-            if (existing.len().saturating_sub(cut.delete.len())) + cut.insert.len()
-                > MAX_PIECES_PER_MEMBER
-            {
-                return Err(StoreError::Conflict("too_many_ranges"));
-            }
-            for id in &cut.delete {
-                sqlx::query("DELETE FROM board_ranges WHERE id = ?")
-                    .bind(id)
-                    .execute(&mut *tx)
-                    .await?;
-            }
-            for (piece_start, piece_end, created_at) in cut.insert {
-                insert_piece_in(&mut tx, &board.id, user, piece_start, piece_end, created_at)
-                    .await?;
-            }
+            remove_free_range_in(&mut tx, &board.id, user, (start, end)).await?;
             settle_in(&mut tx, &board.id, Some(user), now).await?;
         }
         let view = view_in(&mut tx, &board, Some(user), now).await?;
@@ -1054,15 +999,7 @@ impl Store {
         if board.creator_user_id != user {
             return Err(StoreError::Conflict("creator_only"));
         }
-        let title = match change.title {
-            Some(raw) => normalize_title(&raw)?,
-            None => board.title.clone(),
-        };
-        let place = match change.place {
-            Some(raw) => normalize_place(raw.as_deref())?,
-            None => board.place.clone(),
-        };
-        let allow_guests = change.allow_guests.unwrap_or(board.allow_guests);
+        let (title, place, allow_guests) = changed_fields(&board, change)?;
         sqlx::query("UPDATE boards SET title = ?, place = ?, allow_guests = ? WHERE id = ?")
             .bind(&title)
             .bind(&place)
@@ -1130,6 +1067,129 @@ impl Store {
             .map(|t| BoardRow::from_tuple(t).out(now))
             .collect())
     }
+}
+
+/// Insert the board with its (already normalised) title and place and return its id.
+async fn insert_board_in(
+    tx: &mut Tx<'_>,
+    creator: &str,
+    new: &NewBoard,
+    (title, place): (&str, Option<&str>),
+    now: i64,
+) -> Result<String, StoreError> {
+    let id = uuid::Uuid::new_v4().to_string();
+    sqlx::query(
+        "INSERT INTO boards (id, token, creator_user_id, title, place, time_zone, starts_at, \
+         ends_at, created_at, allow_guests) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&id)
+    .bind(new_token())
+    .bind(creator)
+    .bind(title)
+    .bind(place)
+    .bind(&new.time_zone)
+    .bind(new.starts_at)
+    .bind(new.ends_at)
+    .bind(now)
+    .bind(new.allow_guests)
+    .execute(&mut **tx)
+    .await?;
+    Ok(id)
+}
+
+/// Cut `[start, end)` out of `user`'s free time, within the piece cap.
+async fn remove_free_range_in(
+    tx: &mut Tx<'_>,
+    board_id: &str,
+    user: &str,
+    (start, end): (i64, i64),
+) -> Result<(), StoreError> {
+    let state = load_state_in(tx, board_id).await?;
+    let existing = mine(&state, user);
+    let cut = trim(&existing, start, end);
+    if existing.len().saturating_sub(cut.delete.len()) + cut.insert.len() > MAX_PIECES_PER_MEMBER {
+        return Err(StoreError::Conflict("too_many_ranges"));
+    }
+    actions::apply_trim_in(tx, board_id, user, cut).await
+}
+
+/// The normalised title and place of a new board, if its fields are valid.
+fn check_new_board(new: &NewBoard, now: i64) -> Result<(String, Option<String>), StoreError> {
+    let title = normalize_title(&new.title)?;
+    let place = normalize_place(new.place.as_deref())?;
+    check_time_zone(&new.time_zone)?;
+    check_week(new, now)?;
+    Ok((title, place))
+}
+
+/// A new board spans about a week and has not ended.
+fn check_week(new: &NewBoard, now: i64) -> Result<(), StoreError> {
+    let week_ok = new
+        .ends_at
+        .saturating_sub(new.starts_at)
+        .abs_diff(WEEK_SECS)
+        <= WEEK_SLACK_SECS.unsigned_abs()
+        && new.ends_at > now;
+    if week_ok {
+        Ok(())
+    } else {
+        Err(StoreError::InvalidField("week"))
+    }
+}
+
+/// A creator may have only so many boards that are not over.
+async fn check_open_boards_in(tx: &mut Tx<'_>, creator: &str, now: i64) -> Result<(), StoreError> {
+    let open: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM boards WHERE creator_user_id = ? AND ends_at > ?")
+            .bind(creator)
+            .bind(now)
+            .fetch_one(&mut **tx)
+            .await?;
+    if usize::try_from(open).unwrap_or(usize::MAX) >= MAX_OPEN_BOARDS_PER_CREATOR {
+        return Err(StoreError::Conflict("too_many_boards"));
+    }
+    Ok(())
+}
+
+/// Add free time `[start, end)` for `user`: only the parts they do not already cover become new
+/// pieces, created now, and the total stays within the piece cap.
+async fn add_free_range_in(
+    tx: &mut Tx<'_>,
+    board_id: &str,
+    state: &BoardState,
+    user: &str,
+    (start, end): (i64, i64),
+    now: i64,
+) -> Result<(), StoreError> {
+    let existing = mine(state, user);
+    let parts = uncovered_parts(&existing, start, end);
+    if existing.len() + parts.len() > MAX_PIECES_PER_MEMBER {
+        return Err(StoreError::Conflict("too_many_ranges"));
+    }
+    for (part_start, part_end) in parts {
+        insert_piece_in(tx, board_id, user, part_start, part_end, now).await?;
+    }
+    Ok(())
+}
+
+/// The title, place and guest setting a [`BoardChange`] leaves the board with.
+fn changed_fields(
+    board: &BoardRow,
+    change: BoardChange,
+) -> Result<(String, Option<String>, bool), StoreError> {
+    let title = match change.title {
+        Some(raw) => normalize_title(&raw)?,
+        None => board.title.clone(),
+    };
+    let place = match change.place {
+        Some(raw) => normalize_place(raw.as_deref())?,
+        None => board.place.clone(),
+    };
+    Ok((
+        title,
+        place,
+        change.allow_guests.unwrap_or(board.allow_guests),
+    ))
 }
 
 async fn insert_piece_in(
