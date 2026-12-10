@@ -118,6 +118,22 @@ interface FrameKind<T> {
 	accept: (v: unknown) => v is T;
 }
 
+/** The frame in an event's data, or null (logged) when it is not JSON or not the shape `kind` accepts. */
+function decodeFrame<T>(kind: FrameKind<T>, data: string): { frame: T } | null {
+	let payload: unknown;
+	try {
+		payload = JSON.parse(data);
+	} catch {
+		console.error(`stream: dropped an unreadable ${kind.type} frame`);
+		return null;
+	}
+	if (!kind.accept(payload)) {
+		console.error(`stream: dropped a ${kind.type} frame of the wrong shape`);
+		return null;
+	}
+	return { frame: payload };
+}
+
 /**
  * `openStream` for any frame type: follow `url`'s `kind.type` events, handing each payload that
  * passes `kind.accept` to `onFrame`. Status, watchdog and reconnects are as `openStream`'s.
@@ -201,18 +217,8 @@ export function openSseStream<T>(
 			(type, data) => {
 				alive(ctrl);
 				if (type !== kind.type) return;
-				let payload: unknown;
-				try {
-					payload = JSON.parse(data);
-				} catch {
-					console.error(`stream: dropped an unreadable ${kind.type} frame`);
-					return;
-				}
-				if (!kind.accept(payload)) {
-					console.error(`stream: dropped a ${kind.type} frame of the wrong shape`);
-					return;
-				}
-				if (!closed) onFrame(payload);
+				const decoded = decodeFrame(kind, data);
+				if (decoded !== null && !closed) onFrame(decoded.frame);
 			},
 			() => alive(ctrl)
 		);
