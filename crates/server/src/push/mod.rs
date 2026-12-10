@@ -445,10 +445,11 @@ const V6_NOT_GLOBAL: [(Ipv6Addr, u8); 6] = [
     (Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 0), 32),
 ];
 
-/// Whether the top `prefix` bits of `ip` and `net` are equal.
+/// Whether the top `prefix` bits of `ip` and `net` are equal. A shift past the width (a `/0`
+/// network) leaves nothing to compare, so every address matches.
 fn in_net(ip: u128, net: u128, prefix: u8, width: u8) -> bool {
     let host_bits = u32::from(width.saturating_sub(prefix));
-    ip >> host_bits == net >> host_bits
+    ip.checked_shr(host_bits).unwrap_or(0) == net.checked_shr(host_bits).unwrap_or(0)
 }
 
 fn is_global_v4(ip: Ipv4Addr) -> bool {

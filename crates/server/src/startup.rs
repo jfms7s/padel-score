@@ -74,7 +74,8 @@ pub fn ensure_db_dir(database_url: &str) -> std::io::Result<()> {
 }
 
 /// Open the database and build the state, then do the startup work that needs it: the setup
-/// code, the dummy password hash and the match results backfill.
+/// code, the dummy password hash and the match results backfill. A server that cannot hash the
+/// dummy exits the process with status 1.
 pub async fn prepare_state(config: Config) -> Result<AppState, BoxError> {
     ensure_db_dir(&config.database_url)?;
     let store = Store::new(db::connect(&config.database_url).await?);
