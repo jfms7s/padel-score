@@ -141,6 +141,12 @@ function retryAfterHeader(res: Response): number | undefined {
 
 /** One request; a timeout aborts it like a dropped connection, so it is retryable. */
 async function exchange(path: string, init: RequestInit): Promise<Answer> {
+	const res = await fetchResponse(path, init);
+	return answerOf(res, await bodyText(res));
+}
+
+/** The response, or a retryable error when the request never got one or a proxy answered for a down server. */
+async function fetchResponse(path: string, init: RequestInit): Promise<Response> {
 	let res: Response;
 	try {
 		const headers: Record<string, string> = { ...(init.headers as Record<string, string> | undefined) };
@@ -153,13 +159,20 @@ async function exchange(path: string, init: RequestInit): Promise<Answer> {
 		throw unreachable(0);
 	}
 	if (GATEWAY.has(res.status)) throw unreachable(res.status);
-	let text: string;
+	return res;
+}
+
+async function bodyText(res: Response): Promise<string> {
 	try {
-		text = await res.text();
+		return await res.text();
 	} catch {
 		// The connection dropped mid-body: whatever the status, the answer never arrived.
 		throw unreachable(res.status);
 	}
+}
+
+/** The status and parsed body of a response whose text was read. */
+function answerOf(res: Response, text: string): Answer {
 	// The account routes answer some requests with no content (204, or a 202 with no body).
 	if (res.status === 204) return { status: 204, body: null };
 	if (res.status === 202 && text === '') return { status: 202, body: null };

@@ -112,6 +112,15 @@ describe('parseTypedScore', () => {
 	it('parse_garbage_is_syntax', () => {
 		for (const text of ['abc', '6-', '-4', '6-4-3', '6-4 x', '7-6(5', '7-6()', '6/4', '6-4)', '1000-0', '6-4 (5)'])
 			expect(parseTypedScore(text, ONE_SET), text).toEqual({ error: 'syntax' });
+		// A super tie-break has no loser's points; 100 games is past any set.
+		expect(parseTypedScore('6-4 3-6 10-7(3)', SUPER)).toEqual({ error: 'syntax' });
+		expect(parseTypedScore('100-0', ONE_SET)).toEqual({ error: 'syntax' });
+		expect(parseTypedScore('6-4 3-6 100-0', BEST_OF_3)).toEqual({ error: 'syntax' });
+		expect(parseTypedScore('6-4 3-6 100-0', SUPER)).toEqual({
+			ok: { sets: [set(6, 4), set(3, 6), set(1, 0, [100, 0])] }
+		});
+		// A tie-break loser's score on a non-7-6 set is a typo, even after a missing tie-break.
+		expect(parseTypedScore('7-6 6-4(3)', BEST_OF_3)).toEqual({ error: 'syntax' });
 		expect(parseTypedScore('', ONE_SET)).toEqual({ error: 'empty' });
 		expect(parseTypedScore(' ,  ', ONE_SET)).toEqual({ error: 'empty' });
 	});
