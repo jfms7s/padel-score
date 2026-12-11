@@ -48,6 +48,33 @@ private const val SLOW_DOWN_STEP_SECONDS = 5
 // Past the code's lifetime anyway; keeps the Int sum below from overflowing on a hostile Retry-After.
 private const val MAX_WAIT_SECONDS = 3_600L
 
+/**
+ * When the next token poll is due, in seconds since the code was shown. Polls start [interval]
+ * apart; slow_down grows the interval for good, too-many stretches one wait.
+ */
+private class PollSchedule(private var interval: Int) {
+    var nextPoll = interval
+        private set
+
+    /** Set while the last poll could not reach the server. */
+    var offline = false
+        private set
+
+    /** Reschedules after a non-final answer, given [elapsed] seconds when it came. */
+    fun after(answer: TokenPoll, elapsed: Int) {
+        offline = answer is TokenPoll.Failed
+        if (answer == TokenPoll.SlowDown) interval += SLOW_DOWN_STEP_SECONDS
+        nextPoll = elapsed + waitAfter(answer)
+    }
+
+    private fun waitAfter(answer: TokenPoll): Int = when (answer) {
+        // Back off but keep the code: the user may be mid-way through approving it.
+        is TokenPoll.TooMany ->
+            maxOf(interval.toLong(), answer.retryAfterSeconds ?: 0L).coerceAtMost(MAX_WAIT_SECONDS).toInt()
+        else -> interval
+    }
+}
+
 class SignInModel(
     private val api: PadelApi,
     private val tokens: TokenStore,
@@ -82,37 +109,23 @@ class SignInModel(
     // sooner than `interval` (the server answers slow_down below interval - 1 s).
     private suspend fun poll(start: DeviceStart) {
         val linkUrl = displayLink(start.verificationUri)
-        var interval = start.interval
+        val schedule = PollSchedule(start.interval)
         var elapsed = 0
-        var nextPoll = interval
-        var offline = false
         while (true) {
-            _state.value = SignInState.ShowCode(start.userCode, linkUrl, start.expiresIn - elapsed, offline)
+            _state.value = SignInState.ShowCode(start.userCode, linkUrl, start.expiresIn - elapsed, schedule.offline)
             delay(1_000)
             elapsed++
             if (elapsed >= start.expiresIn) {
                 return finish(SignInState.Expired)
             }
-            if (elapsed < nextPoll) continue
-            var wait = interval
+            if (elapsed < schedule.nextPoll) continue
             when (val poll = api.pollToken(start.deviceCode)) {
                 is TokenPoll.Granted -> return save(poll.token)
                 TokenPoll.Expired -> return finish(SignInState.Expired)
                 TokenPoll.Denied -> return finish(SignInState.Denied)
-                TokenPoll.Pending -> offline = false
-                TokenPoll.SlowDown -> {
-                    interval += SLOW_DOWN_STEP_SECONDS
-                    wait = interval
-                    offline = false
-                }
-                is TokenPoll.TooMany -> {
-                    // Back off but keep the code: the user may be mid-way through approving it.
-                    wait = maxOf(interval.toLong(), poll.retryAfterSeconds ?: 0L).coerceAtMost(MAX_WAIT_SECONDS).toInt()
-                    offline = false
-                }
-                is TokenPoll.Failed -> offline = true
+                TokenPoll.Pending, TokenPoll.SlowDown, is TokenPoll.TooMany, is TokenPoll.Failed ->
+                    schedule.after(poll, elapsed)
             }
-            nextPoll = elapsed + wait
         }
     }
 

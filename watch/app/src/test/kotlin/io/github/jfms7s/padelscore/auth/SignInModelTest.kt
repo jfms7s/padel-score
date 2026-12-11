@@ -157,6 +157,69 @@ class SignInModelTest {
     }
 
     @Test
+    fun too_many_shorter_than_interval_keeps_interval() {
+        val (_, api) = model(listOf(TokenPoll.TooMany(2), TokenPoll.Pending))
+        advance(11)
+        assertEquals(listOf(5L, 10L), api.pollTimes)
+    }
+
+    @Test
+    fun too_many_with_a_huge_retry_after_waits_out_the_code() {
+        val (model, api) = model(listOf(TokenPoll.TooMany(Long.MAX_VALUE), TokenPoll.Pending))
+        advance(599)
+        assertEquals(listOf(5L), api.pollTimes)
+        assertTrue(model.state.value is SignInState.ShowCode)
+        advance(1)
+        assertEquals(SignInState.Expired, model.state.value)
+    }
+
+    @Test
+    fun slow_down_grows_the_interval_each_time_and_too_many_uses_it() {
+        val (_, api) = model(listOf(TokenPoll.SlowDown, TokenPoll.SlowDown, TokenPoll.TooMany(12), TokenPoll.Pending))
+        advance(60)
+        // 5 s, then 10 s, then 15 s; Retry-After 12 s is below the grown interval, so 15 s again.
+        assertEquals(listOf(5L, 15L, 30L, 45L, 60L), api.pollTimes)
+    }
+
+    @Test
+    fun failure_keeps_the_interval_after_slow_down() {
+        val (_, api) = model(listOf(TokenPoll.SlowDown, TokenPoll.Failed("network error"), TokenPoll.Pending))
+        advance(35)
+        assertEquals(listOf(5L, 15L, 25L, 35L), api.pollTimes)
+    }
+
+    private fun assertClearsOffline(answer: TokenPoll) {
+        val (model, api) = model(listOf(TokenPoll.Failed("network error"), answer, TokenPoll.Pending))
+        advance(6)
+        assertTrue((model.state.value as SignInState.ShowCode).offline)
+        advance(5)
+        assertEquals(listOf(5L, 10L), api.pollTimes)
+        assertFalse((model.state.value as SignInState.ShowCode).offline)
+    }
+
+    @Test
+    fun slow_down_clears_offline() = assertClearsOffline(TokenPoll.SlowDown)
+
+    @Test
+    fun too_many_clears_offline() = assertClearsOffline(TokenPoll.TooMany(null))
+
+    @Test
+    fun server_expired_stops_polling() {
+        val (model, api) = model(listOf(TokenPoll.Pending, TokenPoll.Expired))
+        advance(60)
+        assertEquals(SignInState.Expired, model.state.value)
+        assertEquals(listOf(5L, 10L), api.pollTimes)
+    }
+
+    @Test
+    fun local_expiry_comes_before_a_poll_due_at_the_same_second() {
+        val (model, api) = model(listOf(TokenPoll.Pending), deviceStart(expiresIn = 10))
+        advance(30)
+        assertEquals(SignInState.Expired, model.state.value)
+        assertEquals(listOf(5L), api.pollTimes)
+    }
+
+    @Test
     fun minutes_left_counts_down_while_showing_the_code() {
         val (model, _) = model(listOf(TokenPoll.Pending))
         advance(1)

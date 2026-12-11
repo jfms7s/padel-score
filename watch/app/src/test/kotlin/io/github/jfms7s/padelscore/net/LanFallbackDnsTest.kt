@@ -126,4 +126,28 @@ class LanFallbackDnsTest {
             "1:2:3:4:5:6:7:8" to "1:2:3:4:5:6:7:8",
         ).forEach { (text, expected) -> assertEquals(text, expected, parseIpLiteral(text)?.hostAddress) }
     }
+
+    @Test
+    fun ipv6_literal_forms() {
+        mapOf(
+            "1:2:3:4:5:6:1.2.3.4" to "1:2:3:4:5:6:102:304",
+            "::1.2.3.4" to "0:0:0:0:0:0:102:304",
+            "::2:3:4:5:6:7:8" to "0:2:3:4:5:6:7:8",
+            "1:2:3::6:7:8" to "1:2:3:0:0:6:7:8",
+            "1:2:3:4:5:6:7::" to "1:2:3:4:5:6:7:0",
+            "aBcD::Ef" to "abcd:0:0:0:0:0:0:ef",
+            "ffff:FFFF::0:0000" to "ffff:ffff:0:0:0:0:0:0",
+        ).forEach { (text, expected) -> assertEquals(text, expected, parseIpLiteral(text)?.hostAddress) }
+        listOf(
+            // Too many or too few groups, with and without a gap or an embedded dotted quad.
+            "1:2:3:4:5:6:7:8::", "::1:2:3:4:5:6:7:8", "1::2:3:4:5:6:7:8", "1:2:3:4:5:6:7:1.2.3.4",
+            "1::2:3:4:5:6:1.2.3.4", "1:2:3:4:5:1.2.3.4",
+            // A second gap.
+            "1::2::", "::1::",
+            // A bad dotted quad, or one that isn't last.
+            "1:2:3:4:5:6:1.2.3.256", "1:2:3:4:5:6:01.2.3.4", "1.2.3.4:1::", "::1.2.3.4:5", "1:2:3:4:5:6:1.2.3.4.",
+            // Bad hex groups: too long, signs, non-hex letters, empty.
+            "1:2:3:4:5:6:7:12345", "+1::", "-1::", "::+1", "::g", "1:2:3:4:5:6:7:8:", "1:2:3:4::5:",
+        ).forEach { assertNull(it, parseIpLiteral(it)) }
+    }
 }
