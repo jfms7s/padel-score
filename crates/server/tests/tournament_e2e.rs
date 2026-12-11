@@ -178,6 +178,45 @@ impl Ctx {
         self.point(&token, "a").await;
     }
 
+    /// Points to one side on the match scorer `token` until the match ends (`a_wins` picks
+    /// the side).
+    async fn score_points(&mut self, token: &str, a_wins: bool) {
+        let team = if a_wins { "a" } else { "b" };
+        let mut finished = false;
+        for _ in 0..80 {
+            let view = self
+                .anon(Method::GET, &format!("/api/score/{token}"), None)
+                .await;
+            if view.body["score"]["status"] != json!("in_progress") {
+                finished = true;
+                break;
+            }
+            self.point(token, team).await;
+        }
+        assert!(finished, "the match never ended");
+    }
+
+    /// A typed final score on the match scorer `token`: 6-2 to the side `a_wins` picks.
+    async fn court_final(&mut self, token: &str, a_wins: bool) {
+        let view = self
+            .anon(Method::GET, &format!("/api/score/{token}"), None)
+            .await;
+        let (a, b) = if a_wins { (6, 2) } else { (2, 6) };
+        let client_id = self.client_id();
+        let res = self
+            .anon(
+                Method::POST,
+                &format!("/api/score/{token}/final"),
+                Some(json!({
+                    "client_id": client_id,
+                    "base_revision": view.body["revision"],
+                    "score": { "sets": [{ "a": a, "b": b, "tiebreak": null }] },
+                })),
+            )
+            .await;
+        assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+    }
+
     /// Score the current match `match_id` on its court phone until a side wins (`a_wins`),
     /// then tap "Next match" when one is queued.
     async fn play(&mut self, match_id: &str, mode: Mode, a_wins: bool) {
@@ -189,40 +228,8 @@ impl Ctx {
             "{match_id} is already finished"
         );
         match mode {
-            Mode::Points => {
-                let team = if a_wins { "a" } else { "b" };
-                let mut finished = false;
-                for _ in 0..80 {
-                    let view = self
-                        .anon(Method::GET, &format!("/api/score/{token}"), None)
-                        .await;
-                    if view.body["score"]["status"] != json!("in_progress") {
-                        finished = true;
-                        break;
-                    }
-                    self.point(&token, team).await;
-                }
-                assert!(finished, "the match never ended");
-            }
-            Mode::CourtFinal => {
-                let view = self
-                    .anon(Method::GET, &format!("/api/score/{token}"), None)
-                    .await;
-                let (a, b) = if a_wins { (6, 2) } else { (2, 6) };
-                let client_id = self.client_id();
-                let res = self
-                    .anon(
-                        Method::POST,
-                        &format!("/api/score/{token}/final"),
-                        Some(json!({
-                            "client_id": client_id,
-                            "base_revision": view.body["revision"],
-                            "score": { "sets": [{ "a": a, "b": b, "tiebreak": null }] },
-                        })),
-                    )
-                    .await;
-                assert_eq!(res.status, StatusCode::OK, "{}", res.body);
-            }
+            Mode::Points => self.score_points(&token, a_wins).await,
+            Mode::CourtFinal => self.court_final(&token, a_wins).await,
             Mode::Coordinator => {
                 let (a, b) = if a_wins { (6, 0) } else { (0, 6) };
                 self.typed(match_id, a, b).await;
