@@ -823,6 +823,29 @@ async fn on_court(pool: &SqlitePool, p: &Row6) -> bool {
     court_of(pool, p.5.as_ref().unwrap()).await.is_some()
 }
 
+/// Whether the match has a result.
+async fn has_result(pool: &SqlitePool, match_id: &str) -> bool {
+    let done: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM match_results WHERE match_id = ?")
+        .bind(match_id)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    done > 0
+}
+
+/// Whether every bracket match but the final is made and is on a court or finished.
+async fn others_placed(pool: &SqlitePool, ev: &Competition) -> bool {
+    for r in rows(pool, ev).await.iter().filter(|r| (r.0, r.1) != (1, 2)) {
+        let Some(m) = &r.5 else {
+            return false;
+        };
+        if !has_result(pool, m).await && court_of(pool, m).await.is_none() {
+            return false;
+        }
+    }
+    true
+}
+
 #[tokio::test]
 async fn final_waits_for_every_other_match() {
     let (s, pool) = memory_store().await;
@@ -849,24 +872,7 @@ async fn final_waits_for_every_other_match() {
     // match is on a court or finished.
     loop {
         fill(&s, &ev).await;
-        let all = rows(&pool, &ev).await;
-        let mut others_placed = true;
-        for r in all.iter().filter(|r| (r.0, r.1) != (1, 2)) {
-            match &r.5 {
-                None => others_placed = false,
-                Some(m) => {
-                    let done: i64 =
-                        sqlx::query_scalar("SELECT COUNT(*) FROM match_results WHERE match_id = ?")
-                            .bind(m)
-                            .fetch_one(&pool)
-                            .await
-                            .unwrap();
-                    if done == 0 && court_of(&pool, m).await.is_none() {
-                        others_placed = false;
-                    }
-                }
-            }
-        }
+        let others_placed = others_placed(&pool, &ev).await;
         let f = node(&pool, &ev, FINAL).await;
         if !others_placed {
             assert!(
