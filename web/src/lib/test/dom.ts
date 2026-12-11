@@ -72,6 +72,13 @@ export function type(el: HTMLInputElement | HTMLTextAreaElement, value: string):
 	flushSync();
 }
 
+/** Pick `value` in a select, as one `change` event. */
+export function choose(el: HTMLSelectElement, value: string): void {
+	el.value = value;
+	el.dispatchEvent(new Event('change', { bubbles: true }));
+	flushSync();
+}
+
 export function press(el: Element, key: string): void {
 	el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 	flushSync();
@@ -91,19 +98,32 @@ export interface Sent {
 }
 
 /**
- * Answer every `fetch` with `answer(path, method)` (a status and a JSON body; 204 has none) and
- * record what was sent. Unstubbed after the test.
+ * Answer every `fetch` with `answer(path, method)` (a status and a JSON body; 204 has none, or a
+ * whole `Response`, say a stream) and record what was sent. Unstubbed after the test.
  */
-export function serve(answer: (path: string, method: string) => [number, unknown]): Sent[] {
+export function serve(answer: (path: string, method: string) => [number, unknown] | Response): Sent[] {
 	const sent: Sent[] = [];
 	vi.stubGlobal(
 		'fetch',
 		vi.fn(async (path: string, init: RequestInit = {}) => {
 			const method = init.method ?? 'GET';
 			sent.push({ path, method, body: init.body ? JSON.parse(init.body as string) : undefined });
-			const [status, body] = answer(path, method);
+			const answered = answer(path, method);
+			if (answered instanceof Response) return answered;
+			const [status, body] = answered;
 			return new Response(status === 204 ? null : JSON.stringify(body), { status });
 		})
 	);
 	return sent;
+}
+
+/** An open SSE stream that sends `views` as `state` events and then stays quiet. */
+export function sseResponse(views: unknown[]): Response {
+	const text = views.map((v) => `event: state\ndata: ${JSON.stringify(v)}\n\n`).join('');
+	const body = new ReadableStream<Uint8Array>({
+		start(controller) {
+			controller.enqueue(new TextEncoder().encode(text));
+		}
+	});
+	return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
 }
