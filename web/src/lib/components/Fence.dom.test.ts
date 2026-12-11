@@ -41,19 +41,16 @@ interface Server {
 	commands?: [number, unknown];
 }
 
-/** A fake server for one scoring link, `tok`; the API requests sent are returned. */
+/** A fake server for one scoring link, `tok`, keyed "METHOD path"; the requests sent are returned. */
 function server(s: Server): Sent[] {
-	const sent = serve((path, method) => {
-		const route = `${method} ${String(path)}`;
-		if (route === 'GET /api/score/tok') return Array.isArray(s.score) ? s.score : [200, s.score ?? fresh];
-		if (route === 'GET /api/score/tok/stream') {
-			return typeof s.stream === 'number' ? [s.stream, { error: 'not_found' }] : sseResponse(s.stream ?? []);
-		}
-		if (route === 'POST /api/score/tok/commands') return s.commands ?? [200, onePoint];
-		// The engine's wasm file: it is already loaded.
-		return [404, {}];
-	});
-	return sent;
+	const routes: Record<string, () => [number, unknown] | Response> = {
+		'GET /api/score/tok': () => (Array.isArray(s.score) ? s.score : [200, s.score ?? fresh]),
+		'GET /api/score/tok/stream': () =>
+			typeof s.stream === 'number' ? [s.stream, { error: 'not_found' }] : sseResponse(s.stream ?? []),
+		'POST /api/score/tok/commands': () => s.commands ?? [200, onePoint]
+	};
+	// Anything else, such as the engine's wasm file (already loaded), is not found.
+	return serve((path, method) => routes[`${method} ${String(path)}`]?.() ?? [404, {}]);
 }
 
 const commands = (sent: Sent[]) => sent.filter((r) => r.method === 'POST').map((r) => r.body);

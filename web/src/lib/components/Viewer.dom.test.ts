@@ -28,18 +28,16 @@ interface Server {
 	slots?: SlotState[];
 }
 
-/** A fake server for one viewing link, `sp`; the requests sent are returned. */
+/** A fake server for one viewing link, `sp`, keyed "METHOD path"; the requests sent are returned. */
 function server(s: Server): Sent[] {
-	return serve((path, method) => {
-		const route = `${method} ${path}`;
-		if (route === 'GET /api/view/sp') return Array.isArray(s.view) ? s.view : [200, s.view ?? fresh];
-		if (route === 'GET /api/view/sp/stream') {
-			return typeof s.stream === 'number' ? [s.stream, { error: 'not_found' }] : sseResponse(s.stream ?? []);
-		}
-		if (route === 'GET /api/auth/me') return [200, meJson];
-		if (route === 'GET /api/view/sp/slots') return [200, { items: s.slots ?? [] }];
-		return [404, { error: 'not_found' }];
-	});
+	const routes: Record<string, () => [number, unknown] | Response> = {
+		'GET /api/view/sp': () => (Array.isArray(s.view) ? s.view : [200, s.view ?? fresh]),
+		'GET /api/view/sp/stream': () =>
+			typeof s.stream === 'number' ? [s.stream, { error: 'not_found' }] : sseResponse(s.stream ?? []),
+		'GET /api/auth/me': () => [200, meJson],
+		'GET /api/view/sp/slots': () => [200, { items: s.slots ?? [] }]
+	};
+	return serve((path, method) => routes[`${method} ${path}`]?.() ?? [404, { error: 'not_found' }]);
 }
 
 async function viewer(s: Server = {}, props: { claims?: boolean; back?: boolean } = {}, landscape = false) {
