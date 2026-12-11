@@ -2,12 +2,13 @@
 // would find (by text or label) and act on it, flushing Svelte's updates after each step.
 
 import { flushSync, mount, unmount, type Component } from 'svelte';
-import { afterEach } from 'vitest';
+import { afterEach, vi } from 'vitest';
 
 const mounted: (() => void)[] = [];
 
 afterEach(() => {
 	for (const destroy of mounted.splice(0)) destroy();
+	vi.unstubAllGlobals();
 });
 
 /** Mount `component` with `props` into a fresh element on the page; it is removed after the test. */
@@ -87,4 +88,29 @@ export function press(el: Element, key: string): void {
 export async function settle(): Promise<void> {
 	for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
 	flushSync();
+}
+
+/** One request the page sent: its path, method and JSON body. */
+export interface Sent {
+	path: string;
+	method: string;
+	body: unknown;
+}
+
+/**
+ * Answer every `fetch` with `answer(path, method)` (a status and a JSON body; 204 has none) and
+ * record what was sent. Unstubbed after the test.
+ */
+export function serve(answer: (path: string, method: string) => [number, unknown]): Sent[] {
+	const sent: Sent[] = [];
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async (path: string, init: RequestInit = {}) => {
+			const method = init.method ?? 'GET';
+			sent.push({ path, method, body: init.body ? JSON.parse(init.body as string) : undefined });
+			const [status, body] = answer(path, method);
+			return new Response(status === 204 ? null : JSON.stringify(body), { status });
+		})
+	);
+	return sent;
 }
