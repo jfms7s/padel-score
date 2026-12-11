@@ -72,32 +72,58 @@ private fun parseIpv4(text: String): ByteArray? {
 private fun parseIpv6(text: String): ByteArray? {
     if (text.count { it == ':' } < 2) return null
     val gap = text.indexOf("::")
-    if (gap >= 0 && text.indexOf("::", gap + 1) >= 0) return null
-    val head = ipv6Words(if (gap >= 0) text.substring(0, gap) else text, mayEndInIpv4 = gap < 0) ?: return null
-    val tail = if (gap >= 0) ipv6Words(text.substring(gap + 2), mayEndInIpv4 = true) ?: return null else emptyList()
+    val words = (if (gap < 0) fullIpv6Words(text) else gappedIpv6Words(text, gap)) ?: return null
+    return ipv6Bytes(words)
+}
+
+/** The eight words of an IPv6 literal written out in full (no `::`). */
+private fun fullIpv6Words(text: String): List<Int>? =
+    ipv6Words(text, mayEndInIpv4 = true)?.takeIf { it.size == 8 }
+
+/** The eight words of an IPv6 literal whose one `::` at [gap] stands for at least one zero word. */
+private fun gappedIpv6Words(text: String, gap: Int): List<Int>? {
+    if (text.indexOf("::", gap + 1) >= 0) return null
+    val head = ipv6Words(text.substring(0, gap), mayEndInIpv4 = false) ?: return null
+    val tail = ipv6Words(text.substring(gap + 2), mayEndInIpv4 = true) ?: return null
     val given = head.size + tail.size
-    if (if (gap >= 0) given > 7 else given != 8) return null
-    val words = head + List(8 - given) { 0 } + tail
-    return ByteArray(16) { i -> (words[i / 2] shr (if (i % 2 == 0) 8 else 0)).toByte() }
+    if (given > 7) return null
+    return head + List(8 - given) { 0 } + tail
 }
 
 /** The 16-bit groups of one side of an IPv6 literal; a trailing dotted quad counts as two. */
 private fun ipv6Words(part: String, mayEndInIpv4: Boolean): List<Int>? {
     if (part.isEmpty()) return emptyList()
     val groups = part.split(':')
-    val words = ArrayList<Int>(8)
-    for ((i, group) in groups.withIndex()) {
-        if (mayEndInIpv4 && i == groups.lastIndex && '.' in group) {
-            val quad = parseIpv4(group) ?: return null
-            words += (quad[0].toInt() and 0xFF shl 8) or (quad[1].toInt() and 0xFF)
-            words += (quad[2].toInt() and 0xFF shl 8) or (quad[3].toInt() and 0xFF)
-        } else {
-            if (group.length !in 1..4 || !group.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }) return null
-            words += group.toInt(16)
-        }
+    val last = groups.last()
+    if (!mayEndInIpv4 || '.' !in last) return hexWords(groups)
+    val quad = ipv4Words(last) ?: return null
+    return hexWords(groups.dropLast(1))?.plus(quad)
+}
+
+/** Each group as one hex word (1-4 digits, either case), or null if any group isn't one. */
+private fun hexWords(groups: List<String>): List<Int>? {
+    val words = ArrayList<Int>(groups.size)
+    for (group in groups) {
+        if (group.length !in 1..4 || !group.all(::isHexDigit)) return null
+        words += group.toInt(16)
     }
     return words
 }
+
+private fun isHexDigit(c: Char): Boolean = c.isDigit() || c in 'a'..'f' || c in 'A'..'F'
+
+/** A dotted quad as the two IPv6 words it fills. */
+private fun ipv4Words(text: String): List<Int>? {
+    val quad = parseIpv4(text) ?: return null
+    return listOf(
+        (quad[0].toInt() and 0xFF shl 8) or (quad[1].toInt() and 0xFF),
+        (quad[2].toInt() and 0xFF shl 8) or (quad[3].toInt() and 0xFF),
+    )
+}
+
+/** Eight 16-bit words as the sixteen big-endian bytes of an IPv6 address. */
+private fun ipv6Bytes(words: List<Int>): ByteArray =
+    ByteArray(16) { i -> (words[i / 2] shr (if (i % 2 == 0) 8 else 0)).toByte() }
 
 /**
  * RFC 1918 / link-local, plus IPv6 unique-local (fc00::/7). Not loopback: that's what a DNS sinkhole
