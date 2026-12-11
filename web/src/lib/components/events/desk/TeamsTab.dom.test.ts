@@ -1,7 +1,7 @@
 import { flushSync } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { strings } from '#lib/strings.ts';
-import { button, click, field, hasButton, render, textOf, type } from '#lib/testing/dom.ts';
+import { button, click, field, hasButton, render, textOf, type } from '#lib/test/dom.ts';
 import type { EventDetail, EventStatus, EventTeam, Player } from '#lib/types.ts';
 import TeamsTab from './TeamsTab.svelte';
 

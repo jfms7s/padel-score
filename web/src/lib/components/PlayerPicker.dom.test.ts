@@ -1,7 +1,7 @@
 import { flushSync } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import { strings } from '#lib/strings.ts';
-import { click, field, press, render, serve, settle, textOf, type } from '#lib/testing/dom.ts';
+import { click, field, press, render, serve, settle, textOf, type } from '#lib/test/dom.ts';
 import type { Player } from '#lib/types.ts';
 import PlayerPicker from './PlayerPicker.svelte';
 

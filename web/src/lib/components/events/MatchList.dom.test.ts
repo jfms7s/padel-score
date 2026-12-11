@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '#lib/api.ts';
 import { strings } from '#lib/strings.ts';
-import { button, click, field, hasButton, press, render, settle, textOf, type } from '#lib/testing/dom.ts';
+import { button, click, field, hasButton, press, render, settle, textOf, type } from '#lib/test/dom.ts';
 import type { EventTeam, EventViewCourt, EventViewMatch, Format, TypedScore } from '#lib/types.ts';
 import MatchList from './MatchList.svelte';
 

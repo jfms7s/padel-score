@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '#lib/api.ts';
 import { strings } from '#lib/strings.ts';
-import { button, click, field, render, settle, textOf, type } from '#lib/testing/dom.ts';
-import { loadEngine } from '#lib/testing/engine.ts';
+import { button, click, field, render, settle, textOf, type } from '#lib/test/dom.ts';
+import { loadEngine } from '#lib/test/engine.ts';
 import type { Format, Teams, TypedScore } from '#lib/types.ts';
 import TypedScoreSheet from './TypedScoreSheet.svelte';
 

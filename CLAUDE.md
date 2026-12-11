@@ -60,7 +60,7 @@ One scoring engine, four consumers:
   - Operations: `retention`, `ratelimit`, `client_ip`, `config`, `db`, `web`, `clock` (the one system-clock read), `ids` (guest id shape).
 
   `*_api.rs` files are the HTTP layers. Top-level `api.rs` holds the shared HTTP helpers (error type, extractors, command publishing, SSE helpers). `lib.rs`'s `router` merges each area's `routes()` beside its own `/api/health` and `/api` not-found routes. `accounts/api.rs` and `accounts/device.rs` hold the accounts routes.
-- **`web/`** — SvelteKit with `adapter-static` (pure SPA, `fallback: index.html`), Svelte 5 runes. `src/lib/` holds the logic with colocated tests; `queue.ts` is the offline tap queue that batches to the server on reconnect and surfaces conflicts instead of merging. `*.svelte.test.ts` run in a browser-like vitest project, `*.dom.test.ts` mount components in a happy-dom document (`#lib/testing/dom.ts`), other tests in node.
+- **`web/`** — SvelteKit with `adapter-static` (pure SPA, `fallback: index.html`), Svelte 5 runes. `src/lib/` holds the logic with colocated tests; `queue.ts` is the offline tap queue that batches to the server on reconnect and surfaces conflicts instead of merging. `*.svelte.test.ts` run in a browser-like vitest project, `*.dom.test.ts` mount components in a happy-dom document (`#lib/test/dom.ts`), other tests in node.
 - **`watch/`** — Wear OS app with its own Kotlin port of the engine for local matches.
 
 ### Cross-language contracts (fixtures)

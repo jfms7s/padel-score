@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { joinLink } from '#lib/signups.ts';
 import { strings } from '#lib/strings.ts';
-import { button, click, field, hasButton, render, textOf } from '#lib/testing/dom.ts';
+import { button, click, field, hasButton, render, textOf } from '#lib/test/dom.ts';
 import type { EventDetail, EventStatus, Schedule, SignupList, SignupTeam, TakeReport } from '#lib/types.ts';
 import SignupsTab from './SignupsTab.svelte';
 

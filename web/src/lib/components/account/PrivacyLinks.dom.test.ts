@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { strings } from '#lib/strings.ts';
-import { button, click, field, render, serve, settle, textOf, type Sent } from '#lib/testing/dom.ts';
+import { button, click, field, render, serve, settle, textOf, type Sent } from '#lib/test/dom.ts';
 import type { MyClaim, MyLink, Privacy } from '#lib/types.ts';
 import PrivacyLinks from './PrivacyLinks.svelte';
 
