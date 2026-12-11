@@ -72,6 +72,13 @@ export function type(el: HTMLInputElement | HTMLTextAreaElement, value: string):
 	flushSync();
 }
 
+/** Pick `value` in a select, as one `change` event. */
+export function choose(el: HTMLSelectElement, value: string): void {
+	el.value = value;
+	el.dispatchEvent(new Event('change', { bubbles: true }));
+	flushSync();
+}
+
 export function press(el: Element, key: string): void {
 	el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 	flushSync();

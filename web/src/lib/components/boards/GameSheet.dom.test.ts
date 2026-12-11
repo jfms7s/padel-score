@@ -4,7 +4,7 @@ vi.mock('$app/navigation', () => ({ goto: vi.fn(async () => {}) }));
 import { goto } from '$app/navigation';
 import { dayLabel, timeRange, timeText } from '#lib/dates.ts';
 import { strings } from '#lib/strings.ts';
-import { button, click, field, hasButton, render, serve, settle, textOf, type Sent } from '#lib/test/dom.ts';
+import { button, choose, click, field, hasButton, render, serve, settle, textOf, type Sent } from '#lib/test/dom.ts';
 import type { BoardView, GameOut, PieceOut, RequestOut, StartPlayers } from '#lib/types.ts';
 import GameSheet from './GameSheet.svelte';
 
@@ -209,12 +209,10 @@ describe('GameSheet', () => {
 		// 1 h 30 from the second start, agreed in the chat.
 		click(button(root, t.time));
 		const length = field<HTMLSelectElement>(root, t.timeLength);
-		length.value = '90';
-		length.dispatchEvent(new Event('change', { bubbles: true }));
+		choose(length, '90');
 		const second = Number(field<HTMLSelectElement>(root, t.timeStart).options[1].value);
 		const pick = field<HTMLSelectElement>(root, t.timeStart);
-		pick.value = String(second);
-		pick.dispatchEvent(new Event('change', { bubbles: true }));
+		choose(pick, String(second));
 		click(field(root, t.timeAgreed));
 		expect(textOf(root)).toContain(t.timeAgreedHint);
 		click(button(root, t.timeApply));
