@@ -1,6 +1,29 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	PENDING_LINK_KEY,
+	acceptLinkCode,
+	approveClaim,
+	createClaim,
+	createLinkCode,
+	declineClaim,
+	getEventSlots,
+	getPrivacy,
+	getProfile,
+	getSlots,
+	linkedHistory,
+	linkMe,
+	linkMessage,
+	listClaims,
+	lookupLinkCode,
+	myClaims,
+	myLinks,
+	myResults,
+	previewClaim,
+	rotateProfile,
+	setPrivacy,
+	unlink,
+	unlinkMe,
+	withdrawClaim,
 	claimBadgeCount,
 	codeDeadline,
 	linkLabel,
@@ -10,6 +33,8 @@ import {
 	takeStashedLinkCode,
 	STASH_TTL_MS
 } from './linking';
+import { ApiError } from './api';
+import { strings } from './strings';
 import type { ClaimPreview, Player } from './types';
 
 const at = (iso: string) => Math.floor(Date.parse(iso) / 1000);
@@ -157,5 +182,71 @@ describe('codeDeadline', () => {
 	});
 	it('never lies in the past for a bad value', () => {
 		expect(codeDeadline(-5, 1000)).toBe(1000);
+	});
+});
+
+describe('requests', () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	/** Answer every fetch with `status` and `body`; the mock records the calls. */
+	function stubFetch(status: number, body: unknown) {
+		const fetch = vi.fn(async () => new Response(status === 204 ? null : JSON.stringify(body), { status }));
+		vi.stubGlobal('fetch', fetch);
+		return fetch;
+	}
+
+	it('each call sends its method, path and body, and unwraps item lists', async () => {
+		const target = { player_id: 'p1' } as never;
+		const calls: [() => Promise<unknown>, number, string, string, unknown][] = [
+			[() => createLinkCode('p/1'), 201, 'POST', '/api/players/p%2F1/link-code', undefined],
+			[() => lookupLinkCode('abc'), 200, 'POST', '/api/link-codes/lookup', { code: 'abc' }],
+			[() => acceptLinkCode('abc'), 200, 'POST', '/api/link-codes/accept', { code: 'abc' }],
+			[() => linkMe('p1'), 204, 'POST', '/api/players/p1/link-me', undefined],
+			[() => unlink('p1'), 204, 'DELETE', '/api/players/p1/link', undefined],
+			[() => getSlots('sp'), 200, 'GET', '/api/view/sp/slots', undefined],
+			[() => getEventSlots('ev'), 200, 'GET', '/api/event-view/ev/slots', undefined],
+			[() => previewClaim(target), 200, 'POST', '/api/claims/preview', { player_id: 'p1' }],
+			[() => createClaim(target), 201, 'POST', '/api/claims', { player_id: 'p1' }],
+			[() => listClaims(), 200, 'GET', '/api/claims', undefined],
+			[() => approveClaim('c1'), 204, 'POST', '/api/claims/c1/approve', undefined],
+			[() => declineClaim('c1'), 204, 'POST', '/api/claims/c1/decline', undefined],
+			[() => myClaims(), 200, 'GET', '/api/me/claims', undefined],
+			[() => withdrawClaim('c1'), 204, 'DELETE', '/api/me/claims/c1', undefined],
+			[() => myLinks(), 200, 'GET', '/api/me/links', undefined],
+			[() => unlinkMe('p1'), 204, 'DELETE', '/api/me/links/p1', undefined],
+			[() => myResults(), 200, 'GET', '/api/me/results', undefined],
+			[() => myResults('c 2'), 200, 'GET', '/api/me/results?before=c%202', undefined],
+			[() => linkedHistory('p1', 'c2'), 200, 'GET', '/api/players/p1/linked-history?before=c2', undefined],
+			[() => getPrivacy(), 200, 'GET', '/api/me/privacy', undefined],
+			[() => setPrivacy('public'), 200, 'PUT', '/api/me/privacy', { visibility: 'public' }],
+			[() => rotateProfile(), 200, 'POST', '/api/me/privacy/rotate', undefined],
+			[() => getProfile('tok'), 200, 'GET', '/api/profiles/tok', undefined]
+		];
+		for (const [run, status, method, path, body] of calls) {
+			const fetch = stubFetch(status, { items: [{ id: 'x' }] });
+			await run();
+			const [sentPath, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+			expect({
+				path: sentPath,
+				method: init.method,
+				body: init.body ? JSON.parse(init.body as string) : undefined
+			}).toEqual({
+				path,
+				method,
+				body
+			});
+		}
+	});
+
+	it('the list calls answer with the items', async () => {
+		for (const run of [() => getSlots('sp'), () => getEventSlots('ev'), listClaims, myClaims, myLinks]) {
+			stubFetch(200, { items: [{ id: 'x' }] });
+			expect(await run()).toEqual([{ id: 'x' }]);
+		}
+	});
+
+	it('words a linking error, or falls back to the player wording', () => {
+		expect(linkMessage(new ApiError(409, 'claim_declined', 'x'))).toBe(strings.linking.errors.claim_declined);
+		expect(linkMessage(new ApiError(409, 'player_exists', 'x'))).toBe(strings.players.errors.player_exists);
 	});
 });
