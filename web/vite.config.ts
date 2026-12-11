@@ -47,7 +47,7 @@ export default defineConfig({
 				test: {
 					name: 'node',
 					include: ['src/**/*.{test,spec}.ts'],
-					exclude: ['src/**/*.svelte.test.ts'],
+					exclude: ['src/**/*.svelte.test.ts', 'src/**/*.dom.test.ts'],
 					environment: 'node'
 				}
 			},
@@ -59,6 +59,16 @@ export default defineConfig({
 					name: 'runes',
 					include: ['src/**/*.svelte.test.ts'],
 					environment: './vitest-client-env.ts'
+				}
+			},
+			{
+				// Component tests: mounted with Svelte's client runtime in a happy-dom document.
+				extends: true,
+				resolve: { conditions: ['browser'] },
+				test: {
+					name: 'dom',
+					include: ['src/**/*.dom.test.ts'],
+					environment: 'happy-dom'
 				}
 			}
 		]

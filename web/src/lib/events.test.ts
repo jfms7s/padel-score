@@ -1,6 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+	addCourt,
 	addTeam,
+	advanceCourt,
+	cancelEvent,
+	createEvent,
+	createEventMatch,
+	deleteTeam,
+	finishEvent,
+	getEvent,
+	getEventView,
+	rotateCourt,
+	startEvent,
+	updateEvent,
+	updateTeam,
 	advanceByCourt,
 	assignMatch,
 	courtLinks,
@@ -234,6 +247,68 @@ describe('requests', () => {
 		await expect(assignMatch('e1', 'm1', null)).rejects.toBeInstanceOf(ApiError);
 		undo();
 		expect(redirected).toBe(1);
+	});
+
+	it('each coordinator and viewer call sends its method, path and body', async () => {
+		const calls: [() => Promise<unknown>, number, { path: string; method: string | undefined; body: unknown }][] = [
+			[
+				() => createEvent({ name: 'Cup', kind: 'tournament', format: ONE_SET }),
+				201,
+				{ path: '/api/events', method: 'POST', body: { name: 'Cup', kind: 'tournament', format: ONE_SET } }
+			],
+			[() => getEvent('e1'), 200, { path: '/api/events/e1', method: 'GET', body: undefined }],
+			[
+				() => updateEvent('e1', { name: 'Cup 2' }),
+				200,
+				{ path: '/api/events/e1', method: 'PATCH', body: { name: 'Cup 2' } }
+			],
+			[() => startEvent('e1'), 200, { path: '/api/events/e1/start', method: 'POST', body: undefined }],
+			[() => cancelEvent('e1'), 200, { path: '/api/events/e1/cancel', method: 'POST', body: undefined }],
+			[() => finishEvent('e1'), 200, { path: '/api/events/e1/finish', method: 'POST', body: {} }],
+			[
+				() => finishEvent('e1', [{ team_id: 't1', place: 1 }] as never),
+				200,
+				{ path: '/api/events/e1/finish', method: 'POST', body: { places: [{ team_id: 't1', place: 1 }] } }
+			],
+			[
+				() => updateTeam('e1', 't/1', { name: 'Lobs' }),
+				200,
+				{ path: '/api/events/e1/teams/t%2F1', method: 'PATCH', body: { name: 'Lobs' } }
+			],
+			[() => deleteTeam('e1', 't1'), 204, { path: '/api/events/e1/teams/t1', method: 'DELETE', body: undefined }],
+			[() => addCourt('e1'), 201, { path: '/api/events/e1/courts', method: 'POST', body: {} }],
+			[
+				() => addCourt('e1', 'Centre'),
+				201,
+				{ path: '/api/events/e1/courts', method: 'POST', body: { name: 'Centre' } }
+			],
+			[
+				() => rotateCourt('e1', 'c1'),
+				200,
+				{ path: '/api/events/e1/courts/c1/rotate', method: 'POST', body: undefined }
+			],
+			[
+				() => advanceCourt('e1', 'c1'),
+				200,
+				{ path: '/api/events/e1/courts/c1/advance', method: 'POST', body: undefined }
+			],
+			[
+				() => createEventMatch('e1', { team_a: 't1', team_b: 't2' } as never),
+				201,
+				{ path: '/api/events/e1/matches', method: 'POST', body: { team_a: 't1', team_b: 't2' } }
+			],
+			[
+				() => assignMatch('e1', 'm1', 'c1', 'Final'),
+				200,
+				{ path: '/api/events/e1/matches/m1', method: 'PATCH', body: { court_id: 'c1', label: 'Final' } }
+			],
+			[() => getEventView('ev'), 200, { path: '/api/event-view/ev', method: undefined, body: undefined }]
+		];
+		for (const [run, status, expected] of calls) {
+			const f = stubFetch(status, {});
+			await run();
+			expect(sent(f)).toEqual(expected);
+		}
 	});
 
 	it('a refused result carries the engine reason', async () => {

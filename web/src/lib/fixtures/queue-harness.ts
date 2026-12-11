@@ -59,35 +59,62 @@ function scripted<R>(label: string, answers: Answer<R>[], log: R[]) {
 	});
 }
 
-export function harness(answers: Answer<CommandRequest>[], opts: HarnessOptions = {}) {
-	let view: MatchView | null = opts.view === undefined ? null : opts.view;
-	const storage = opts.storage ?? new MemoryStorage();
-	const sent: CommandRequest[] = [];
-	const replaced: ReplaceRequest[] = [];
+/**
+ * The page side of the queue: the view it shows (a newer view replaces it, a stale one doesn't)
+ * and a record of what the queue told it.
+ */
+function page(initial: MatchView | null) {
+	let view = initial;
+	let viewReads = 0;
 	const views: MatchView[] = [];
 	const dropped: Dropped[] = [];
 	const states: QueueState[] = [];
+	return {
+		views,
+		dropped,
+		states,
+		hooks: {
+			view: () => {
+				viewReads++;
+				return view;
+			},
+			onView: (v2: MatchView) => {
+				views.push(v2);
+				// As the page does: a view older than the one shown is stale.
+				view = latestView(view, v2);
+			},
+			onDropped: (d: Dropped) => dropped.push(d),
+			onState: (s: QueueState) => states.push(s)
+		},
+		setView: (v2: MatchView) => (view = v2),
+		view: () => view,
+		/** How many times the queue has asked for the page's view. */
+		viewReads: () => viewReads
+	};
+}
+
+/** The queue's client ids and clock: the options' own, or `id-1`, `id-2`, ... and 1 s steps. */
+function idsAndClock(opts: HarnessOptions) {
 	let ids = opts.idsFrom ?? 0;
 	let clock = 0;
-	let viewReads = 0;
+	return {
+		newClientId: opts.newClientId ?? (() => `id-${++ids}`),
+		now: opts.now ?? (() => (clock += 1000))
+	};
+}
+
+export function harness(answers: Answer<CommandRequest>[], opts: HarnessOptions = {}) {
+	const shown = page(opts.view === undefined ? null : opts.view);
+	const storage = opts.storage ?? new MemoryStorage();
+	const sent: CommandRequest[] = [];
+	const replaced: ReplaceRequest[] = [];
 	const post = scripted('', answers, sent);
 	const replace = scripted('replace ', opts.replace ?? [], replaced);
 	const queue = createQueue(TOKEN, storage, { post, replace }, replayLocal, {
-		view: () => {
-			viewReads++;
-			return view;
-		},
-		newClientId: opts.newClientId ?? (() => `id-${++ids}`),
-		now: opts.now ?? (() => (clock += 1000)),
+		...shown.hooks,
+		...idsAndClock(opts),
 		setTimeout: (f, ms) => setTimeout(f, ms),
-		clearTimeout: (t) => clearTimeout(t),
-		onView: (v2) => {
-			views.push(v2);
-			// As the page does: a view older than the one shown is stale.
-			view = latestView(view, v2);
-		},
-		onDropped: (d) => dropped.push(d),
-		onState: (s) => states.push(s)
+		clearTimeout: (t) => clearTimeout(t)
 	});
 	return {
 		queue,
@@ -96,15 +123,14 @@ export function harness(answers: Answer<CommandRequest>[], opts: HarnessOptions 
 		storage,
 		sent,
 		replaced,
-		views,
-		dropped,
-		states,
+		views: shown.views,
+		dropped: shown.dropped,
+		states: shown.states,
 		post,
 		replace,
-		setView: (v2: MatchView) => (view = v2),
-		view: () => view,
-		/** How many times the queue has asked for the page's view. */
-		viewReads: () => viewReads
+		setView: shown.setView,
+		view: shown.view,
+		viewReads: shown.viewReads
 	};
 }
 
