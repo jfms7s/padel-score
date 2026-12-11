@@ -24,22 +24,26 @@ interface Server {
 	fail?: Record<string, [number, unknown]>;
 }
 
-/** A fake server for the /api/me routes this section uses; the sent requests are returned. */
+/**
+ * A fake server for the /api/me routes this section uses, keyed "METHOD path"; the sent requests
+ * are returned. A privacy save always makes the profile public (the one choice these tests make).
+ */
 function server(s: Server): Sent[] {
+	const routes: Record<string, () => [number, unknown]> = {
+		'GET /api/me/links': () => [200, { items: s.links }],
+		'GET /api/me/claims': () => [200, { items: s.claims }],
+		'GET /api/me/privacy': () => [200, s.privacy],
+		'PUT /api/me/privacy': () => [200, (s.privacy = { visibility: 'public', profile_url: '/p/new' })],
+		'POST /api/me/privacy/rotate': () => [200, (s.privacy = { ...s.privacy, profile_url: '/p/rotated' })],
+		'DELETE /api/me/links/p1': () => [204, (s.links = [])],
+		'DELETE /api/me/claims/c1': () => [
+			204,
+			(s.claims = s.claims.map((c) => (c.id === 'c1' ? { ...c, status: 'withdrawn' } : c)))
+		]
+	};
 	return serve((path, method) => {
-		const failed = s.fail?.[`${method} ${path}`];
-		if (failed) return failed;
-		if (path === '/api/me/links') return [200, { items: s.links }];
-		if (path === '/api/me/claims') return [200, { items: s.claims }];
-		if (path === '/api/me/privacy' && method === 'GET') return [200, s.privacy];
-		if (path === '/api/me/privacy') return [200, (s.privacy = { visibility: 'public', profile_url: '/p/new' })];
-		if (path === '/api/me/privacy/rotate') return [200, (s.privacy = { ...s.privacy, profile_url: '/p/rotated' })];
-		if (method === 'DELETE' && path === '/api/me/links/p1') return [204, (s.links = [])];
-		if (method === 'DELETE' && path.startsWith('/api/me/claims/')) {
-			s.claims = s.claims.map((c) => (path.endsWith(c.id) ? { ...c, status: 'withdrawn' } : c));
-			return [204, null];
-		}
-		return [404, { error: 'not_found' }];
+		const key = `${method} ${path}`;
+		return s.fail?.[key] ?? routes[key]?.() ?? [404, { error: 'not_found' }];
 	});
 }
 
