@@ -24,12 +24,7 @@
 	const href = $derived(match?.state === 'finished' ? matchViewPath(match.spectator_token) : null);
 </script>
 
-<svelte:element
-	this={href ? 'a' : 'div'}
-	class="match"
-	class:held={node.held}
-	href={href ?? undefined}
->
+<svelte:element this={href ? 'a' : 'div'} class="match" class:held={node.held} href={href ?? undefined}>
 	{#each sides as s, i (i)}
 		<div class="t {s.state}" class:tbd={!s.known}>
 			<span class="who">{s.text}</span><span class="s">{s.score}</span>

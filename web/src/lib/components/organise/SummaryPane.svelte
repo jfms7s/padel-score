@@ -9,10 +9,7 @@
 	import { strings } from '#lib/strings.ts';
 	import type { OrganisedBoard, OrganisedEvent, OrganisedMatch } from '#lib/types.ts';
 
-	let {
-		row,
-		data
-	}: { row: OrganiseRow; data: OrganisedEvent | OrganisedMatch | OrganisedBoard } = $props();
+	let { row, data }: { row: OrganiseRow; data: OrganisedEvent | OrganisedMatch | OrganisedBoard } = $props();
 
 	const t = strings.organise;
 	const enc = encodeURIComponent;
@@ -30,7 +27,9 @@
 		ev === null ? row.href : `/events/${enc(ev.id)}${ev.status === 'setup' && open ? '?tab=signups' : ''}`
 	);
 	const details = $derived(
-		[row.when, row.place, ev ? rulesText(ev.format) : null].filter((p): p is string => p !== null && p !== '').join(' · ')
+		[row.when, row.place, ev ? rulesText(ev.format) : null]
+			.filter((p): p is string => p !== null && p !== '')
+			.join(' · ')
 	);
 	const endDay = $derived(
 		board !== null && longDate(board.ends_at) !== longDate(board.starts_at) ? longDate(board.ends_at) : null

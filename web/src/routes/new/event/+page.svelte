@@ -87,7 +87,13 @@
 		<form class="new" onsubmit={create}>
 			<label>
 				{t.name}
-				<input bind:value={name} placeholder={t.namePlaceholder} autocomplete="off" maxlength={MAX_NAME_LENGTH} required />
+				<input
+					bind:value={name}
+					placeholder={t.namePlaceholder}
+					autocomplete="off"
+					maxlength={MAX_NAME_LENGTH}
+					required
+				/>
 			</label>
 
 			<div role="group" aria-labelledby="l-kind">
@@ -115,7 +121,9 @@
 					<span class="label" id="l-sets">{strings.setup.sets}</span>
 					<div class="seg">
 						{#each SETS_FORMATS as s (s)}
-							<button type="button" aria-pressed={sets === s} onclick={() => (sets = s)}>{strings.setup.setsOptions[s]}</button>
+							<button type="button" aria-pressed={sets === s} onclick={() => (sets = s)}>
+								{strings.setup.setsOptions[s]}
+							</button>
 						{/each}
 					</div>
 				</div>
@@ -123,7 +131,12 @@
 					<span class="label" id="l-deciding">{strings.setup.deciding}</span>
 					<div class="seg">
 						{#each DECIDING_SETS as d (d)}
-							<button type="button" disabled={oneSet} aria-pressed={!oneSet && deciding === d} onclick={() => (deciding = d)}>
+							<button
+								type="button"
+								disabled={oneSet}
+								aria-pressed={!oneSet && deciding === d}
+								onclick={() => (deciding = d)}
+							>
 								{strings.setup.decidingOptions[d]}
 							</button>
 						{/each}
@@ -134,8 +147,12 @@
 				<div role="group" aria-labelledby="l-draws">
 					<span class="label" id="l-draws">{t.allowDraws}</span>
 					<div class="seg">
-						<button type="button" aria-pressed={!drawsAllowed} onclick={() => (drawsAllowed = false)}>{t.drawsOptions.no}</button>
-						<button type="button" aria-pressed={drawsAllowed} onclick={() => (drawsAllowed = true)}>{t.drawsOptions.yes}</button>
+						<button type="button" aria-pressed={!drawsAllowed} onclick={() => (drawsAllowed = false)}>
+							{t.drawsOptions.no}
+						</button>
+						<button type="button" aria-pressed={drawsAllowed} onclick={() => (drawsAllowed = true)}>
+							{t.drawsOptions.yes}
+						</button>
 					</div>
 				</div>
 			{/if}

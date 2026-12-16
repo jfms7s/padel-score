@@ -48,7 +48,12 @@
 			<span class="label" id="{uid}-{team}">{t.firstFor(teamLabel(team))}</span>
 			<div class="seg" class:large>
 				{#each INDEXES as index (index)}
-					<button type="button" class={team} aria-pressed={order.first[team] === index} onclick={() => (order.first[team] = index)}>
+					<button
+						type="button"
+						class={team}
+						aria-pressed={order.first[team] === index}
+						onclick={() => (order.first[team] = index)}
+					>
 						{nameOf(team, index)}
 					</button>
 				{/each}

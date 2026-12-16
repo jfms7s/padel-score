@@ -8,7 +8,15 @@
 	import { page } from '$app/state';
 	import { ApiError, getView, postFinal, putStart, streamUrl } from '#lib/api.ts';
 	import { unlockAudio } from '#lib/audio.ts';
-	import { courtMatchText, courtScreen, finalRefusal, goneReason, isCourtState, loadJoined, saveJoined } from '#lib/court.ts';
+	import {
+		courtMatchText,
+		courtScreen,
+		finalRefusal,
+		goneReason,
+		isCourtState,
+		loadJoined,
+		saveJoined
+	} from '#lib/court.ts';
 	import { advanceByCourt, courtStreamUrl, getCourt } from '#lib/events.ts';
 	import { latestView } from '#lib/fence.ts';
 	import { holdUpdates } from '#lib/holds.svelte.ts';
@@ -52,9 +60,7 @@
 
 	const current = $derived(court?.current ?? null);
 	const next = $derived(court?.next ?? null);
-	const screen = $derived(
-		gone ? 'gone' : court === null ? null : courtScreen(court, view, joined, startedHere)
-	);
+	const screen = $derived(gone ? 'gone' : court === null ? null : courtScreen(court, view, joined, startedHere));
 	const scorerToken = $derived(current?.scorer_token ?? null);
 	const viewToken = $derived(joined ? (current?.spectator_token ?? null) : null);
 	const locked = $derived(view?.locked === true);
@@ -274,16 +280,27 @@
 {/snippet}
 
 {#snippet typeFinal(tone: 'court' | 'board')}
-	<button type="button" class="type-final {tone}" aria-label={t.typeFinal} title={t.typeFinal} onclick={() => (sheetOpen = true)}>
-		<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"
-			><path d="M4 17.5V20h2.5L17.8 8.7l-2.5-2.5zM19.7 6.8a1 1 0 0 0 0-1.4l-1.1-1.1a1 1 0 0 0-1.4 0l-1 1 2.5 2.5z" fill="currentColor" /></svg
-		>
+	<button
+		type="button"
+		class="type-final {tone}"
+		aria-label={t.typeFinal}
+		title={t.typeFinal}
+		onclick={() => (sheetOpen = true)}
+	>
+		<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+			<path
+				d="M4 17.5V20h2.5L17.8 8.7l-2.5-2.5zM19.7 6.8a1 1 0 0 0 0-1.4l-1.1-1.1a1 1 0 0 0-1.4 0l-1 1 2.5 2.5z"
+				fill="currentColor"
+			/>
+		</svg>
 	</button>
 {/snippet}
 
 {#snippet nextAction()}
 	{#if next}
-		<button type="button" class="big" disabled={advancing} onclick={advance}>{t.nextMatch(courtMatchText(next))}</button>
+		<button type="button" class="big" disabled={advancing} onclick={advance}>
+			{t.nextMatch(courtMatchText(next))}
+		</button>
 	{:else}
 		<p class="waiting-coord">{t.waitingForCoordinator}</p>
 	{/if}
@@ -331,7 +348,13 @@
 				<p class="muted">{court.court.name} · {current.label}</p>
 				<p class="teams">{courtMatchText(current)}</p>
 				{#key current.id}
-					<ServePicker teams={view.teams} start={view.start} busy={starting} failure={startFailure} onstart={chooseServer} />
+					<ServePicker
+						teams={view.teams}
+						start={view.start}
+						busy={starting}
+						failure={startFailure}
+						onstart={chooseServer}
+					/>
 				{/key}
 				<button type="button" class="secondary-big" onclick={() => (sheetOpen = true)}>{t.typeFinal}</button>
 				{#if next}<p class="muted">{t.next(courtMatchText(next))}</p>{/if}

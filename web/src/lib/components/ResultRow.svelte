@@ -45,8 +45,10 @@
 		<a
 			class="final"
 			href="/v/{encodeURIComponent(entry.spectator_token)}"
-			aria-label={t.finalViewLabel(names('a'), names('b'))}>{t.finalView}</a
+			aria-label={t.finalViewLabel(names('a'), names('b'))}
 		>
+			{t.finalView}
+		</a>
 	</div>
 </li>
 

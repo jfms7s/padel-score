@@ -41,9 +41,7 @@
 
 	let now = $state(Date.now());
 	const left = $derived(deadline === undefined ? null : Math.max(0, Math.ceil((deadline - now) / 1000)));
-	const clock = $derived(
-		left === null ? '' : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
-	);
+	const clock = $derived(left === null ? '' : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
 
 	$effect(() => {
 		if (deadline === undefined) return;

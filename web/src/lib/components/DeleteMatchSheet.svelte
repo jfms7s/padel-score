@@ -4,11 +4,8 @@
 	import { ApiError, deleteMatch } from '#lib/api.ts';
 	import { strings } from '#lib/strings.ts';
 
-	let {
-		label,
-		scorerToken,
-		onclose
-	}: { label: string; scorerToken: string; onclose: (removed: boolean) => void } = $props();
+	let { label, scorerToken, onclose }: { label: string; scorerToken: string; onclose: (removed: boolean) => void } =
+		$props();
 
 	const s = strings.deleteMatch;
 	let dialog: HTMLDialogElement | undefined = $state();

@@ -68,9 +68,7 @@
 	const creator = $derived(me?.creator === true);
 	// Every time on the page is the viewer's own, like the notices.
 	const zone = browserTimeZone();
-	const myGames = $derived(
-		view && me ? view.games.filter((g) => g.players.some((p) => p.user_id === me.user_id)) : []
-	);
+	const myGames = $derived(view && me ? view.games.filter((g) => g.players.some((p) => p.user_id === me.user_id)) : []);
 	const openGame = $derived(view?.games.find((g) => g.id === openGameId) ?? null);
 	const waiting = $derived(view ? requestCards(view) : []);
 	// Unix seconds, read again with the board, so the sheet's time rules follow the clock.
@@ -242,7 +240,8 @@
 
 	function closeMenu(e: Event) {
 		if (!menuOpen) return;
-		if (e instanceof KeyboardEvent ? e.key !== 'Escape' : e.target instanceof Element && e.target.closest('.menu')) return;
+		if (e instanceof KeyboardEvent ? e.key !== 'Escape' : e.target instanceof Element && e.target.closest('.menu'))
+			return;
 		menuOpen = false;
 	}
 
@@ -261,11 +260,13 @@
 		const title = editTitle.trim();
 		if (title === '') return;
 		editing = false;
-		act(() => updateBoard(token, {
+		act(() =>
+			updateBoard(token, {
 				title,
 				place: editPlace.trim() === '' ? null : editPlace.trim(),
 				allow_guests: editAllowGuests
-			}));
+			})
+		);
 	}
 
 	async function share() {
@@ -281,7 +282,6 @@
 <svelte:window onclick={closeMenu} onkeydown={closeMenu} />
 
 <main class="acct page-wide-desk">
-
 	{#if loadFailure}
 		<p class="error" role="alert">{loadFailure}</p>
 	{:else if view === null}
@@ -317,7 +317,9 @@
 				{/if}
 			</div>
 		</header>
-		<div aria-live="polite">{#if shareNote}<p class="ok">{shareNote}</p>{/if}</div>
+		<div aria-live="polite">
+			{#if shareNote}<p class="ok">{shareNote}</p>{/if}
+		</div>
 
 		{#if confirming}
 			{@const step = typeof confirming === 'string' ? null : confirming}
@@ -375,7 +377,12 @@
 			<div class="confirm" role="group" aria-label={t.wereYou(wasGuest.name)}>
 				<p>{t.wereYou(wasGuest.name)}</p>
 				<div class="actions">
-					<button type="button" class="primary" disabled={working > 0} onclick={() => ask({ kind: 'claimGuest', id: wasGuest.user_id })}>
+					<button
+						type="button"
+						class="primary"
+						disabled={working > 0}
+						onclick={() => ask({ kind: 'claimGuest', id: wasGuest.user_id })}
+					>
 						{t.claimGuest}
 					</button>
 					<button type="button" class="secondary" onclick={dismissWereYou}>{t.dismiss}</button>
@@ -401,7 +408,14 @@
 
 		<div class="body">
 			<div class="gridcol">
-				<WeekGrid {view} me={me?.user_id ?? null} readonly={!signedIn || over} onadd={add} onremove={remove} ongame={(id) => (openGameId = id)} />
+				<WeekGrid
+					{view}
+					me={me?.user_id ?? null}
+					readonly={!signedIn || over}
+					onadd={add}
+					onremove={remove}
+					ongame={(id) => (openGameId = id)}
+				/>
 			</div>
 
 			<aside class="side" aria-label={t.yourGames}>
@@ -446,12 +460,22 @@
 								<span class="what"><strong>{g.name}</strong></span>
 								<span class="actions">
 									{#if userSignedIn && !over}
-										<button type="button" class="secondary" disabled={working > 0} onclick={() => ask({ kind: 'claimGuest', id: g.user_id })}>
+										<button
+											type="button"
+											class="secondary"
+											disabled={working > 0}
+											onclick={() => ask({ kind: 'claimGuest', id: g.user_id })}
+										>
 											{t.claimGuest}
 										</button>
 									{/if}
 									{#if creator && !over}
-										<button type="button" class="secondary" disabled={working > 0} onclick={() => ask({ kind: 'removeGuest', id: g.user_id })}>
+										<button
+											type="button"
+											class="secondary"
+											disabled={working > 0}
+											onclick={() => ask({ kind: 'removeGuest', id: g.user_id })}
+										>
 											{t.removeGuest}
 										</button>
 									{/if}

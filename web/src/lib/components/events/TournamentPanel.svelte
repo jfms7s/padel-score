@@ -141,7 +141,13 @@
 
 		{#each sections as section, i (i)}
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex (a box that scrolls sideways must be reachable by keyboard) -->
-			<div class="scroller" class:placement={section.kind === 'placement'} role="region" aria-label={section.title ?? t.bracket} tabindex="0">
+			<div
+				class="scroller"
+				class:placement={section.kind === 'placement'}
+				role="region"
+				aria-label={section.title ?? t.bracket}
+				tabindex="0"
+			>
 				{#if section.title}<h3>{section.title}</h3>{/if}
 				<div class="bracket" style:--cols={section.columns.length}>
 					{#each section.columns as column (column.title)}
@@ -161,7 +167,12 @@
 		{#if coordinator && status === 'running'}
 			<div class="actions">
 				{#if fillable}
-					<button class="secondary" type="button" disabled={busy !== null} onclick={() => run('fill', () => fillCourts(id))}>
+					<button
+						class="secondary"
+						type="button"
+						disabled={busy !== null}
+						onclick={() => run('fill', () => fillCourts(id))}
+					>
 						{busy === 'fill' ? t.filling : t.fillCourts}
 					</button>
 				{/if}
@@ -170,14 +181,21 @@
 						<div class="confirm" role="group" aria-label={t.redraw}>
 							<p>{t.redrawConfirm}</p>
 							<div class="actions">
-								<button class="danger" type="button" disabled={busy !== null} onclick={() => run('redraw', () => redrawBracket(id))}>
+								<button
+									class="danger"
+									type="button"
+									disabled={busy !== null}
+									onclick={() => run('redraw', () => redrawBracket(id))}
+								>
 									{busy === 'redraw' ? t.redrawing : ev.confirm}
 								</button>
 								<button class="secondary" type="button" onclick={() => (confirming = false)}>{ev.cancel}</button>
 							</div>
 						</div>
 					{:else}
-						<button class="secondary" type="button" disabled={busy !== null} onclick={() => (confirming = true)}>{t.redraw}</button>
+						<button class="secondary" type="button" disabled={busy !== null} onclick={() => (confirming = true)}>
+							{t.redraw}
+						</button>
 					{/if}
 				{/if}
 			</div>

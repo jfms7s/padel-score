@@ -97,7 +97,14 @@
 	{#if courts.length > 0}
 		<CourtGrid count={courts.length}>
 			{#each courts as court (court.id)}
-				<CourtTile {court} {matches} {teams} {busy} compact={size !== 'desk'} onnext={running ? () => onnext(court) : undefined} />
+				<CourtTile
+					{court}
+					{matches}
+					{teams}
+					{busy}
+					compact={size !== 'desk'}
+					onnext={running ? () => onnext(court) : undefined}
+				/>
 			{/each}
 		</CourtGrid>
 	{/if}
@@ -106,7 +113,16 @@
 		{#if waiting.length > 0}
 			<section class="panel" aria-labelledby="h-up-next">
 				<h2 id="h-up-next">{t.upNext}</h2>
-				<MatchList bind:this={list} matches={waiting} {courts} {teams} format={detail.event.format} mode="entry" onsave={running ? onsave : undefined} {busy} />
+				<MatchList
+					bind:this={list}
+					matches={waiting}
+					{courts}
+					{teams}
+					format={detail.event.format}
+					mode="entry"
+					onsave={running ? onsave : undefined}
+					{busy}
+				/>
 			</section>
 		{/if}
 	{:else}

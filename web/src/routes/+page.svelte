@@ -184,8 +184,7 @@
 			partnerLink(location.origin, w.join_token, w.partner_token),
 			strings.calendar.partnerShareTitle(w.event_name)
 		);
-		note =
-			result === 'copied' ? strings.calendar.linkCopied : result === 'failed' ? strings.calendar.linkFailed : null;
+		note = result === 'copied' ? strings.calendar.linkCopied : result === 'failed' ? strings.calendar.linkFailed : null;
 	}
 
 	// The week grid's selection lives in ?item=. With none (or a stale one) the first item that

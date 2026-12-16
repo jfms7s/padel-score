@@ -53,12 +53,7 @@
 	// that goes away (a refresh) is shown as gone, never swapped for another player.
 	let pickedKey = $state<string | null>(null);
 	const key = (x: { gameId: string; userId: string }) => `${x.gameId}:${x.userId}`;
-	const keptTarget = $derived(
-		keepPick(
-			targets.map(key),
-			pickedKey
-		)
-	);
+	const keptTarget = $derived(keepPick(targets.map(key), pickedKey));
 	const picked = $derived(targets.find((x) => key(x) === keptTarget.value) ?? null);
 	const targetLabel = (x: { gameId: string; userId: string; name: string }) => {
 		const g = view.games.find((o) => o.id === x.gameId);
@@ -146,7 +141,9 @@
 		<ol class="people" aria-label={t.playersLabel}>
 			{#each game.players as p (p.user_id)}
 				<li>
-					{p.name}{#if p.guest}<span class="hint"> ({tb.guestMark})</span>{/if}{#if p.user_id === me}<span class="hint"> ({t.you})</span>{/if}
+					{p.name}{#if p.guest}<span class="hint"> ({tb.guestMark})</span>{/if}{#if p.user_id === me}<span class="hint">
+							({t.you})
+						</span>{/if}
 				</li>
 			{/each}
 		</ol>
@@ -157,7 +154,9 @@
 		{:else}
 			<ol class="people" aria-label={t.line}>
 				{#each game.line as id (id)}
-					<li>{names.get(id) ?? ''}{#if guestIds.has(id)}<span class="hint"> ({tb.guestMark})</span>{/if}</li>
+					<li>
+						{names.get(id) ?? ''}{#if guestIds.has(id)}<span class="hint"> ({tb.guestMark})</span>{/if}
+					</li>
 				{/each}
 			</ol>
 		{/if}
@@ -219,16 +218,23 @@
 				<h3>{t.timeTitle}</h3>
 				<label>
 					{t.timeLength}
-					<select value={minutes} onchange={(e) => {
-						minutes = e.currentTarget.value === '90' ? 90 : 60;
-						startPick = null;
-					}}>
+					<select
+						value={minutes}
+						onchange={(e) => {
+							minutes = e.currentTarget.value === '90' ? 90 : 60;
+							startPick = null;
+						}}
+					>
 						{#each LENGTHS as len (len)}<option value={len}>{t.timeLengths[len]}</option>{/each}
 					</select>
 				</label>
 				<label>
 					{t.timeStart}
-					<select value={chosen ?? ''} onchange={(e) => (startPick = Number(e.currentTarget.value))} disabled={options.length === 0}>
+					<select
+						value={chosen ?? ''}
+						onchange={(e) => (startPick = Number(e.currentTarget.value))}
+						disabled={options.length === 0}
+					>
 						{#if keptTime.gone}<option value="" disabled>{t.timeGone}</option>{/if}
 						{#each options as s (s)}
 							<option value={s}>{startLabel(s)}</option>

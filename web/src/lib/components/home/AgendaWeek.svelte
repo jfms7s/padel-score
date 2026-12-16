@@ -51,9 +51,7 @@
 	const days = $derived(Array.from({ length: 7 }, (_, i) => addDays(first, i)));
 
 	// Hour rows, with a fold wherever the shown hours skip ahead.
-	const rows = $derived(
-		hours.map((hour, i) => ({ hour, fold: i > 0 && hour !== (hours[i - 1] ?? hour) + 1 }))
-	);
+	const rows = $derived(hours.map((hour, i) => ({ hour, fold: i > 0 && hour !== (hours[i - 1] ?? hour) + 1 })));
 	const hourText = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
 
 	const blocks = $derived.by(() => {
@@ -126,8 +124,10 @@
 				class="arrow"
 				aria-label={t.prevWeek}
 				disabled={first <= weekStart(today)}
-				onclick={() => onweek(shiftWeek(first, -1))}>‹</button
+				onclick={() => onweek(shiftWeek(first, -1))}
 			>
+				‹
+			</button>
 			<strong>{t.weekOf(label(first), label(addDays(first, 6)))}</strong>
 			<button type="button" class="arrow" aria-label={t.nextWeek} onclick={() => onweek(shiftWeek(first, 1))}>›</button>
 		</div>
@@ -163,7 +163,7 @@
 								type="button"
 								class="block {c.block.kind}"
 								class:selected={c.block.key === selected}
-				class:cancelled={c.block.cancelled}
+								class:cancelled={c.block.cancelled}
 								aria-pressed={c.block.key === selected}
 								style:top="{c.top}px"
 								style:height="{c.height}px"

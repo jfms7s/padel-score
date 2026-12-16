@@ -57,9 +57,7 @@
 	let soundLocked = $state(!audioReady());
 	// A slot that just turned done may still owe its horn (for 3 s): keep asking for the tap.
 	let hornOwed = $state(false);
-	const showTapForSound = $derived(
-		!viewer && clock !== null && soundLocked && (clock.state !== 'done' || hornOwed)
-	);
+	const showTapForSound = $derived(!viewer && clock !== null && soundLocked && (clock.state !== 'done' || hornOwed));
 
 	const horn = createHornTracker();
 

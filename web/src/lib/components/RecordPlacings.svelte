@@ -27,9 +27,7 @@
 			<li class="row">
 				<!-- The event's name only where the viewer may see it (their own, or this coordinator's). -->
 				<span>{p.event_name ? t.placingIn(p.event_name, placing) : placing}</span>
-				<time class="hint" datetime={new Date(p.finished_at * 1000).toISOString()}
-					>{dateText(p.finished_at)}</time
-				>
+				<time class="hint" datetime={new Date(p.finished_at * 1000).toISOString()}>{dateText(p.finished_at)}</time>
 			</li>
 		{/each}
 	</ul>

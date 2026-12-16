@@ -149,7 +149,9 @@
 					<p class="hint">{strings.auth.loading}</p>
 				{:else if view === 'recorded' && recordedError && !recordedLoaded}
 					<p class="error" role="alert">{recordedError}</p>
-					<button class="secondary more" type="button" disabled={recordedLoading} onclick={retryRecorded}>{t.retry}</button>
+					<button class="secondary more" type="button" disabled={recordedLoading} onclick={retryRecorded}>
+						{t.retry}
+					</button>
 				{:else if view === 'recorded' && !recordedLoaded}
 					<p class="hint">{strings.auth.loading}</p>
 				{:else if rows.length === 0}
@@ -159,7 +161,9 @@
 				{/if}
 				{#if moreFailure}<p class="error more-error" role="alert">{moreFailure}</p>{/if}
 				{#if hasMore}
-					<button class="secondary more" type="button" disabled={busy} onclick={more}>{strings.history.loadMore}</button>
+					<button class="secondary more" type="button" disabled={busy} onclick={more}>
+						{strings.history.loadMore}
+					</button>
 				{/if}
 			</div>
 			{#if findYourself}

@@ -11,7 +11,13 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { engineReady, initEngine, validateFinal } from '#lib/engine.ts';
-	import { invalidScoreText, parsedErrorText, parseTypedScore, resultRefusalText, withOvertimeWinner } from '#lib/events.ts';
+	import {
+		invalidScoreText,
+		parsedErrorText,
+		parseTypedScore,
+		resultRefusalText,
+		withOvertimeWinner
+	} from '#lib/events.ts';
 	import { strings } from '#lib/strings.ts';
 	import type { Format, Team, Teams, TypedScore } from '#lib/types.ts';
 
@@ -59,18 +65,20 @@
 	const timed = $derived('timed' in format);
 	const parsed = $derived(parseTypedScore(text, format));
 	/** The score to send, or why there isn't one yet. */
-	const verdict = $derived.by((): { score: TypedScore; winner: Team | null | undefined } | { problem: string } | { pickOvertime: true } => {
-		let score: TypedScore;
-		if ('ok' in parsed) score = parsed.ok;
-		else if (parsed.error === 'needs_overtime_winner') {
-			if (overtimeWinner === null) return { pickOvertime: true };
-			score = withOvertimeWinner(parsed.score, overtimeWinner);
-		} else return { problem: parsedErrorText(parsed.error) };
-		if (!engine) return { score, winner: undefined };
-		const judged = validateFinal(format, score);
-		if ('error' in judged) return { problem: invalidScoreText(judged.error) };
-		return { score, winner: judged.winner };
-	});
+	const verdict = $derived.by(
+		(): { score: TypedScore; winner: Team | null | undefined } | { problem: string } | { pickOvertime: true } => {
+			let score: TypedScore;
+			if ('ok' in parsed) score = parsed.ok;
+			else if (parsed.error === 'needs_overtime_winner') {
+				if (overtimeWinner === null) return { pickOvertime: true };
+				score = withOvertimeWinner(parsed.score, overtimeWinner);
+			} else return { problem: parsedErrorText(parsed.error) };
+			if (!engine) return { score, winner: undefined };
+			const judged = validateFinal(format, score);
+			if ('error' in judged) return { problem: invalidScoreText(judged.error) };
+			return { score, winner: judged.winner };
+		}
+	);
 	const needsOvertime = $derived('error' in parsed && parsed.error === 'needs_overtime_winner');
 	/** Nothing typed yet is no problem to show. */
 	const showProblem = $derived('problem' in verdict && text.trim() !== '');
@@ -118,7 +126,12 @@
 			<p id="{uid}-ot">{t.overtime}</p>
 			<div class="pick">
 				{#each TEAMS as team (team)}
-					<button type="button" class="secondary {team}" aria-pressed={overtimeWinner === team} onclick={() => (overtimeWinner = team)}>
+					<button
+						type="button"
+						class="secondary {team}"
+						aria-pressed={overtimeWinner === team}
+						onclick={() => (overtimeWinner = team)}
+					>
 						{t.overtimeWon(names(team))}
 					</button>
 				{/each}

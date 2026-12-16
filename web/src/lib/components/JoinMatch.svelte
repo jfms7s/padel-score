@@ -97,9 +97,7 @@
 	}
 
 	/** Where you stand in the line (0-based). Only your own spot carries an id, except for the organiser, who sees every one. */
-	const mineOnLine = $derived(
-		me?.in_line === true && !owner ? view.line.findIndex((p) => p.user_id !== null) : -1
-	);
+	const mineOnLine = $derived(me?.in_line === true && !owner ? view.line.findIndex((p) => p.user_id !== null) : -1);
 
 	// Focus goes where the closed confirm was: back on its button when dismissed, on the heading
 	// when the action is sent (the card it sat in may be gone by the time the page is read again).
@@ -158,7 +156,9 @@
 {/if}
 
 {#if error}<p class="error" role="alert">{error}</p>{/if}
-<div aria-live="polite">{#if note}<p class="ok">{note}</p>{/if}</div>
+<div aria-live="polite">
+	{#if note}<p class="ok">{note}</p>{/if}
+</div>
 
 <section aria-labelledby="h-places">
 	<h2 id="h-places" tabindex="-1" bind:this={placesHeading}>{t.placesTitle}</h2>
@@ -192,7 +192,13 @@
 	</ul>
 	{#if live && filled < 4}<p class="hint">{t.short(4 - filled)}</p>{/if}
 	{#if removing !== null}
-		<div class="confirm" role="group" tabindex="-1" bind:this={removeConfirmEl} aria-label={t.removeConfirm(removeName)}>
+		<div
+			class="confirm"
+			role="group"
+			tabindex="-1"
+			bind:this={removeConfirmEl}
+			aria-label={t.removeConfirm(removeName)}
+		>
 			<p>{t.removeConfirm(removeName)}</p>
 			<div class="actions">
 				<button
@@ -274,7 +280,15 @@
 				<button class="secondary" type="button" onclick={keepLeave}>{t.keep}</button>
 			</div>
 		{:else}
-			<button class="danger" type="button" bind:this={leaveButton} disabled={working} onclick={() => (confirmLeave = true)}>{t.leave}</button>
+			<button
+				class="danger"
+				type="button"
+				bind:this={leaveButton}
+				disabled={working}
+				onclick={() => (confirmLeave = true)}
+			>
+				{t.leave}
+			</button>
 		{/if}
 	</section>
 {/if}
@@ -348,7 +362,15 @@
 				<button class="secondary" type="button" onclick={keepMatch}>{t.cancelNo}</button>
 			</div>
 		{:else}
-			<button class="danger" type="button" bind:this={cancelButton} disabled={working} onclick={() => (confirmCancel = true)}>{t.cancelMatch}</button>
+			<button
+				class="danger"
+				type="button"
+				bind:this={cancelButton}
+				disabled={working}
+				onclick={() => (confirmCancel = true)}
+			>
+				{t.cancelMatch}
+			</button>
 		{/if}
 	</section>
 {/if}

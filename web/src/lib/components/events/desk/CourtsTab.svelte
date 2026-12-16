@@ -61,7 +61,9 @@
 			{@const links = courtLinks(origin, court)}
 			{@const current = matchById(court.current)}
 			{@const items = [
-				...(status === 'finished' ? [] : [{ key: 'scoring', label: t.scoring, qr: t.scoringQr(court.name), link: links.scoring }]),
+				...(status === 'finished'
+					? []
+					: [{ key: 'scoring', label: t.scoring, qr: t.scoringQr(court.name), link: links.scoring }]),
 				{ key: 'viewing', label: t.viewing, qr: t.viewingQr(court.name), link: links.viewing }
 			]}
 			<article class="card" aria-labelledby="court-{court.id}">
@@ -75,7 +77,12 @@
 								<QrCode text={item.link} label={item.qr} />
 								<figcaption>{item.label}</figcaption>
 							</figure>
-							<button class="secondary small" type="button" aria-label={t.copyLabel(court.name, item.label)} onclick={() => oncopy(copyKey, item.link)}>
+							<button
+								class="secondary small"
+								type="button"
+								aria-label={t.copyLabel(court.name, item.label)}
+								onclick={() => oncopy(copyKey, item.link)}
+							>
 								{copied === copyKey ? t.copied : t.copy}
 							</button>
 						</div>
@@ -90,12 +97,16 @@
 							<div class="confirm" role="group" aria-label={t.rotate}>
 								<p>{t.rotateConfirm}</p>
 								<div class="actions">
-									<button class="danger" type="button" disabled={busy} onclick={() => confirmRotate(court)}>{t.confirm}</button>
+									<button class="danger" type="button" disabled={busy} onclick={() => confirmRotate(court)}>
+										{t.confirm}
+									</button>
 									<button class="secondary" type="button" onclick={() => (rotating = null)}>{t.cancel}</button>
 								</div>
 							</div>
 						{:else}
-							<button class="secondary" type="button" disabled={busy} onclick={() => (rotating = court.id)}>{t.rotate}</button>
+							<button class="secondary" type="button" disabled={busy} onclick={() => (rotating = court.id)}>
+								{t.rotate}
+							</button>
 						{/if}
 					</div>
 				{/if}

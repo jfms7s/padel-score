@@ -56,7 +56,13 @@
 		<form onsubmit={create}>
 			<label>
 				{t.title}
-				<input bind:value={title} placeholder={t.titlePlaceholder} autocomplete="off" maxlength={MAX_NAME_LENGTH} required />
+				<input
+					bind:value={title}
+					placeholder={t.titlePlaceholder}
+					autocomplete="off"
+					maxlength={MAX_NAME_LENGTH}
+					required
+				/>
 			</label>
 			<label>
 				{t.place}

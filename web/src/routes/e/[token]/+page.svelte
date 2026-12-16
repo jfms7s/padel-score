@@ -182,8 +182,10 @@
 										class="secondary"
 										type="button"
 										aria-label={strings.linking.thatsMeLabel(slot.name)}
-										onclick={() => (claiming = slot)}>{strings.linking.thatsMe}</button
+										onclick={() => (claiming = slot)}
 									>
+										{strings.linking.thatsMe}
+									</button>
 								{:else if slot.state === 'pending'}
 									<span class="hint">{strings.linking.claimSentShort}</span>
 								{:else if slot.state === 'yours'}
@@ -202,7 +204,12 @@
 
 {#if claiming}
 	<ClaimSheet
-		target={{ kind: 'event_team_slot', event_view_token: token, team_id: claiming.team_id, position: claiming.position }}
+		target={{
+			kind: 'event_team_slot',
+			event_view_token: token,
+			team_id: claiming.team_id,
+			position: claiming.position
+		}}
 		onclose={() => {
 			claiming = null;
 			void loadSlots(token, () => true);

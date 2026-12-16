@@ -87,7 +87,9 @@
 		<span class="label" id="{prefix}-mode">{t.signupsLabel}</span>
 		<div class="seg">
 			{#each MODES as mode (mode)}
-				<button type="button" aria-pressed={draft.signups === mode} onclick={() => pickMode(mode)}>{t.modes[mode]}</button>
+				<button type="button" aria-pressed={draft.signups === mode} onclick={() => pickMode(mode)}>
+					{t.modes[mode]}
+				</button>
 			{/each}
 		</div>
 		<p class="hint" id="{prefix}-mode-hint">{t.modeHints[draft.signups]}</p>
@@ -111,8 +113,18 @@
 		<div role="group" aria-labelledby="{prefix}-deadline" aria-describedby="{prefix}-deadline-hint">
 			<span class="label" id="{prefix}-deadline">{t.deadline}</span>
 			<div class="pair">
-				<input type="date" aria-label="{t.deadline}: {t.date}" bind:value={draft.deadlineDate} oninput={touchDeadline} />
-				<input type="time" aria-label="{t.deadline}: {t.time}" bind:value={draft.deadlineTime} oninput={touchDeadline} />
+				<input
+					type="date"
+					aria-label="{t.deadline}: {t.date}"
+					bind:value={draft.deadlineDate}
+					oninput={touchDeadline}
+				/>
+				<input
+					type="time"
+					aria-label="{t.deadline}: {t.time}"
+					bind:value={draft.deadlineTime}
+					oninput={touchDeadline}
+				/>
 			</div>
 			<p class="hint" id="{prefix}-deadline-hint">{t.deadlineHint}</p>
 		</div>

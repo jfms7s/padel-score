@@ -41,8 +41,10 @@
 			class="arrow"
 			aria-label={t.prevWeek}
 			disabled={first <= weekStart(today)}
-			onclick={() => onweek(shiftWeek(first, -1))}>‹</button
+			onclick={() => onweek(shiftWeek(first, -1))}
 		>
+			‹
+		</button>
 		<strong>{t.weekOf(label(first), label(addDays(first, 6)))}</strong>
 		<button type="button" class="arrow" aria-label={t.nextWeek} onclick={() => onweek(shiftWeek(first, 1))}>›</button>
 	</div>

@@ -102,15 +102,13 @@
 				{#each buttons as b (b)}
 					{#if b === 'end'}
 						{#if !ending}
-							<button class="secondary" type="button" disabled={busy} onclick={() => (ending = true)}>{t.endNow}</button>
+							<button class="secondary" type="button" disabled={busy} onclick={() => (ending = true)}>
+								{t.endNow}
+							</button>
 						{/if}
 					{:else}
 						<button class="primary" type="button" disabled={busy} onclick={() => run(b)}>
-							{b === 'start'
-								? t.start(t.slotText(clock.round, clock.wave, waves))
-								: b === 'pause'
-									? t.pause
-									: t.resume}
+							{b === 'start' ? t.start(t.slotText(clock.round, clock.wave, waves)) : b === 'pause' ? t.pause : t.resume}
 						</button>
 					{/if}
 				{/each}

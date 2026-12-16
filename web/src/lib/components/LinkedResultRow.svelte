@@ -47,8 +47,10 @@
 			<a
 				class="final"
 				href="/v/{encodeURIComponent(entry.spectator_token)}"
-				aria-label={t.finalViewLabel(entry.teams.a.join(' / '), entry.teams.b.join(' / '))}>{t.finalView}</a
+				aria-label={t.finalViewLabel(entry.teams.a.join(' / '), entry.teams.b.join(' / '))}
 			>
+				{t.finalView}
+			</a>
 		{/if}
 	</div>
 </li>

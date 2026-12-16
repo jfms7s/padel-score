@@ -54,7 +54,15 @@
 		<form onsubmit={submit}>
 			<label>
 				{t.reset.newPassword}
-				<input type="password" bind:value={password} autocomplete="new-password" minlength="8" maxlength="128" required aria-describedby="pw-hint" />
+				<input
+					type="password"
+					bind:value={password}
+					autocomplete="new-password"
+					minlength="8"
+					maxlength="128"
+					required
+					aria-describedby="pw-hint"
+				/>
 				<span class="hint" id="pw-hint">{t.passwordHint}</span>
 			</label>
 			{#if failure}<p class="error" role="alert">{failure}</p>{/if}

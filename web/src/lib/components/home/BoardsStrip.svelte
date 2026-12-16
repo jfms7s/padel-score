@@ -18,9 +18,9 @@
 				<li>
 					<a class="row" href="/b/{encodeURIComponent(b.token)}">
 						<span class="title">{b.title}</span>
-						<span class="sub"
-							>{dayLabel(b.starts_at, zone)} – {dayLabel(b.ends_at - 1, zone)} · {t.boardGames(b.my_games)}</span
-						>
+						<span class="sub">
+							{dayLabel(b.starts_at, zone)} – {dayLabel(b.ends_at - 1, zone)} · {t.boardGames(b.my_games)}
+						</span>
 					</a>
 				</li>
 			{/each}

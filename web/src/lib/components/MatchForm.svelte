@@ -192,110 +192,125 @@
 		<p class="error" role="alert">{strings.networkError}</p>
 	{/if}
 	{#if $session.status === 'signed_in'}
-	<form onsubmit={start}>
-		<h1>{isLater ? strings.create.choices.later[0] : t.title}</h1>
-		{#if handoffExpired}<p class="hint" role="status">{t.handoffExpired}</p>{/if}
+		<form onsubmit={start}>
+			<h1>{isLater ? strings.create.choices.later[0] : t.title}</h1>
+			{#if handoffExpired}<p class="hint" role="status">{t.handoffExpired}</p>{/if}
 
-		<div class="cols">
-		<div class="col">
-		<div class="field" role="group" aria-labelledby="l-deuce">
-			<span class="label" id="l-deuce">{t.deuce}</span>
-			<div class="seg">
-				{#each DEUCE_RULES as rule (rule)}
-					<button type="button" aria-pressed={setup.deuce === rule} onclick={() => (setup.deuce = rule)}>
-						{t.deuceOptions[rule]}
-					</button>
-				{/each}
-			</div>
-		</div>
-
-		<div class="field" role="group" aria-labelledby="l-sets">
-			<span class="label" id="l-sets">{t.sets}</span>
-			<div class="seg">
-				{#each SETS_FORMATS as sets (sets)}
-					<button type="button" aria-pressed={setup.sets === sets} onclick={() => (setup = setSets(setup, sets))}>
-						{t.setsOptions[sets]}
-					</button>
-				{/each}
-			</div>
-		</div>
-
-		<div class="field" role="group" aria-labelledby="l-deciding" aria-describedby={oneSet ? 'h-deciding' : undefined}>
-			<span class="label" id="l-deciding">{t.deciding}</span>
-			<div class="seg">
-				{#each DECIDING_SETS as deciding (deciding)}
-					<button
-						type="button"
-						disabled={oneSet}
-						aria-pressed={setup.deciding === deciding}
-						onclick={() => (setup.deciding = deciding)}
-					>
-						{t.decidingOptions[deciding]}
-					</button>
-				{/each}
-			</div>
-			{#if oneSet}<p class="hint" id="h-deciding">{t.decidingHint}</p>{/if}
-		</div>
-
-		</div>
-		<div class="col">
-		{#if later.on}<PlayLaterFields bind:draft={later} />{/if}
-
-		<div class="field" role="group" aria-labelledby="l-teams" aria-describedby={later.on ? 'h-open' : 'h-typed'}>
-			<span class="label" id="l-teams">{t.teams}</span>
-			{#if later.on}<p class="hint top" id="h-open">{t.openSlots}</p>{:else}<p class="hint top" id="h-typed">{t.typedNames}</p>{/if}
-			<div class="teams">
-				{#each TEAMS as team (team)}
-					<div class="team-in {team}">
-						{#each slots.filter((s) => s.team === team) as slot (slot.n)}
-							<div class="slot">
-								{#if players}
-									<PlayerPicker
-										bind:value={setup.teams[team][slot.index]}
-										bind:playerId={setup.players[team][slot.index]}
-										{players}
-										taken={takenBesides(team, slot.index)}
-										placeholder={later.on ? t.open : t.player(slot.n)}
-										label={slot.label}
-										pickOnly={later.on}
-										onadd={added}
-									/>
-								{:else}
-									<input bind:value={setup.teams[team][slot.index]} placeholder={later.on ? t.open : t.player(slot.n)} aria-label={slot.label} disabled={later.on && !playersFailed} autocomplete="off" maxlength={MAX_NAME_LENGTH} />
-								{/if}
-							</div>
-						{/each}
+			<div class="cols">
+				<div class="col">
+					<div class="field" role="group" aria-labelledby="l-deuce">
+						<span class="label" id="l-deuce">{t.deuce}</span>
+						<div class="seg">
+							{#each DEUCE_RULES as rule (rule)}
+								<button type="button" aria-pressed={setup.deuce === rule} onclick={() => (setup.deuce = rule)}>
+									{t.deuceOptions[rule]}
+								</button>
+							{/each}
+						</div>
 					</div>
-				{/each}
+
+					<div class="field" role="group" aria-labelledby="l-sets">
+						<span class="label" id="l-sets">{t.sets}</span>
+						<div class="seg">
+							{#each SETS_FORMATS as sets (sets)}
+								<button type="button" aria-pressed={setup.sets === sets} onclick={() => (setup = setSets(setup, sets))}>
+									{t.setsOptions[sets]}
+								</button>
+							{/each}
+						</div>
+					</div>
+
+					<div
+						class="field"
+						role="group"
+						aria-labelledby="l-deciding"
+						aria-describedby={oneSet ? 'h-deciding' : undefined}
+					>
+						<span class="label" id="l-deciding">{t.deciding}</span>
+						<div class="seg">
+							{#each DECIDING_SETS as deciding (deciding)}
+								<button
+									type="button"
+									disabled={oneSet}
+									aria-pressed={setup.deciding === deciding}
+									onclick={() => (setup.deciding = deciding)}
+								>
+									{t.decidingOptions[deciding]}
+								</button>
+							{/each}
+						</div>
+						{#if oneSet}<p class="hint" id="h-deciding">{t.decidingHint}</p>{/if}
+					</div>
+				</div>
+				<div class="col">
+					{#if later.on}<PlayLaterFields bind:draft={later} />{/if}
+
+					<div class="field" role="group" aria-labelledby="l-teams" aria-describedby={later.on ? 'h-open' : 'h-typed'}>
+						<span class="label" id="l-teams">{t.teams}</span>
+						{#if later.on}<p class="hint top" id="h-open">{t.openSlots}</p>{:else}<p class="hint top" id="h-typed">
+								{t.typedNames}
+							</p>{/if}
+						<div class="teams">
+							{#each TEAMS as team (team)}
+								<div class="team-in {team}">
+									{#each slots.filter((s) => s.team === team) as slot (slot.n)}
+										<div class="slot">
+											{#if players}
+												<PlayerPicker
+													bind:value={setup.teams[team][slot.index]}
+													bind:playerId={setup.players[team][slot.index]}
+													{players}
+													taken={takenBesides(team, slot.index)}
+													placeholder={later.on ? t.open : t.player(slot.n)}
+													label={slot.label}
+													pickOnly={later.on}
+													onadd={added}
+												/>
+											{:else}
+												<input
+													bind:value={setup.teams[team][slot.index]}
+													placeholder={later.on ? t.open : t.player(slot.n)}
+													aria-label={slot.label}
+													disabled={later.on && !playersFailed}
+													autocomplete="off"
+													maxlength={MAX_NAME_LENGTH}
+												/>
+											{/if}
+										</div>
+									{/each}
+								</div>
+							{/each}
+						</div>
+						{#if playersFailed}<p class="hint" role="status">{strings.players.listFailed}</p>
+						{:else if later.on && players === null}<p class="hint" role="status">{strings.auth.loading}</p>{/if}
+					</div>
+
+					{#if later.on}
+						<p class="hint">{t.serveLater}</p>
+					{:else}
+						<ServeOrderFields bind:order={setup.serve} teams={setup.teams} />
+					{/if}
+
+					{#if stranded}
+						<p class="ok" role="status">{t.created} <a href={stranded}>{t.openMatch}</a></p>
+					{/if}
+
+					{#if failure}
+						<div class="error" role="alert">
+							<p>{failure ? `${failureLead} ${failure}` : failureLead}</p>
+							<button type="submit" class="retry" disabled={busy}>{t.tryAgain}</button>
+						</div>
+					{/if}
+
+					<!-- Sticky: on a phone the form is taller than the screen, and Start would sit under the tab bar. -->
+					<div class="start">
+						<button class="primary" type="submit" disabled={busy || (later.on && players === null)}>
+							{busy ? (later.on ? t.saving : t.starting) : later.on ? t.saveMatch : t.start}
+						</button>
+					</div>
+				</div>
 			</div>
-			{#if playersFailed}<p class="hint" role="status">{strings.players.listFailed}</p>
-			{:else if later.on && players === null}<p class="hint" role="status">{strings.auth.loading}</p>{/if}
-		</div>
-
-		{#if later.on}
-			<p class="hint">{t.serveLater}</p>
-		{:else}
-			<ServeOrderFields bind:order={setup.serve} teams={setup.teams} />
-		{/if}
-
-		{#if stranded}
-			<p class="ok" role="status">{t.created} <a href={stranded}>{t.openMatch}</a></p>
-		{/if}
-
-		{#if failure}
-			<div class="error" role="alert">
-				<p>{failure ? `${failureLead} ${failure}` : failureLead}</p>
-				<button type="submit" class="retry" disabled={busy}>{t.tryAgain}</button>
-			</div>
-		{/if}
-
-		<!-- Sticky: on a phone the form is taller than the screen, and Start would sit under the tab bar. -->
-		<div class="start">
-			<button class="primary" type="submit" disabled={busy || (later.on && players === null)}>{busy ? (later.on ? t.saving : t.starting) : later.on ? t.saveMatch : t.start}</button>
-		</div>
-		</div>
-		</div>
-	</form>
+		</form>
 	{/if}
 </main>
 

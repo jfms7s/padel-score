@@ -159,7 +159,8 @@
 		bind:this={listEl}
 		class="list"
 		id={listId}
-		role="listbox" aria-label={t.suggestions(label)}
+		role="listbox"
+		aria-label={t.suggestions(label)}
 		hidden={!expanded}
 		onmousedown={keepFocus}
 		onpointerdown={keepFocus}

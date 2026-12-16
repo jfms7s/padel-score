@@ -267,14 +267,18 @@
 									onclick={() => open(m.id)}
 									onkeydown={(e) => rowKey(e, m.id)}
 								>
-									<span class="l">{m.label}{#if court}{' · '}{court}{/if}</span>
+									<span class="l">
+										{m.label}{#if court}{' · '}{court}{/if}
+									</span>
 									<span class="v">{vs}</span>
 									{#if out}<span class="o">{out}</span>{/if}
 									<span class="chip {c.kind}">{c.text}</span>
 								</button>
 							{:else}
 								<div class="row-main">
-									<span class="l">{m.label}{#if court}{' · '}{court}{/if}</span>
+									<span class="l">
+										{m.label}{#if court}{' · '}{court}{/if}
+									</span>
 									<span class="v">{vs}</span>
 									{#if out}<span class="o">{out}</span>{/if}
 									<span class="chip {c.kind}">{c.text}</span>
@@ -285,7 +289,11 @@
 									{#if mode === 'manage' && m.state !== 'finished' && onmove}
 										<label>
 											<span class="visually-hidden">{te.moveLabel(vs)}</span>
-											<select value={m.court_id ?? ''} disabled={busy} onchange={(e) => onmove(m, e.currentTarget.value)}>
+											<select
+												value={m.court_id ?? ''}
+												disabled={busy}
+												onchange={(e) => onmove(m, e.currentTarget.value)}
+											>
 												<option value="">{te.notOnCourt}</option>
 												{#each courts as ct (ct.id)}
 													<option value={ct.id}>{ct.name}</option>
@@ -320,7 +328,13 @@
 								<div class="overtime" role="group" aria-labelledby="{uid}-ot">
 									<p id="{uid}-ot">{te.sheet.overtime}</p>
 									{#each [['a', m.team_a], ['b', m.team_b]] as const as [team, tid] (team)}
-										<button type="button" class={team} disabled={saving || busy} onclick={() => pickOvertime(m, team)} onkeydown={pickerKey}>
+										<button
+											type="button"
+											class={team}
+											disabled={saving || busy}
+											onclick={() => pickOvertime(m, team)}
+											onkeydown={pickerKey}
+										>
 											{te.sheet.overtimeWon(teamName(tid))}
 										</button>
 									{/each}

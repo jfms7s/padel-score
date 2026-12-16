@@ -106,15 +106,19 @@
 									type="button"
 									disabled={busy}
 									aria-label={user.disabled ? a.enableUser(user.display_name) : a.disableUser(user.display_name)}
-									onclick={() => toggle(user)}>{user.disabled ? a.enable : a.disable}</button
+									onclick={() => toggle(user)}
 								>
+									{user.disabled ? a.enable : a.disable}
+								</button>
 								<button
 									class="secondary"
 									type="button"
 									disabled={busy}
 									aria-label={a.resetLinkFor(user.display_name)}
-									onclick={() => makeReset(user)}>{a.resetLink}</button
+									onclick={() => makeReset(user)}
 								>
+									{a.resetLink}
+								</button>
 							</span>
 						{/if}
 					</li>

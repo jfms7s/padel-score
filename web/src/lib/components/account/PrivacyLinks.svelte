@@ -138,12 +138,12 @@
 					{#if confirmingUnlink === link.player_id}
 						<p class="confirm">{t.unlinkConfirm(link.name)}</p>
 						<div class="actions">
-							<button class="danger" type="button" disabled={busy} onclick={() => unlinkEntry(link.player_id)}
-								>{strings.linking.unlinkYes}</button
-							>
-							<button class="secondary" type="button" onclick={() => (confirmingUnlink = null)}
-								>{strings.linking.keep}</button
-							>
+							<button class="danger" type="button" disabled={busy} onclick={() => unlinkEntry(link.player_id)}>
+								{strings.linking.unlinkYes}
+							</button>
+							<button class="secondary" type="button" onclick={() => (confirmingUnlink = null)}>
+								{strings.linking.keep}
+							</button>
 						</div>
 					{:else}
 						<button
@@ -151,8 +151,10 @@
 							type="button"
 							disabled={busy}
 							aria-label={t.unlinkLabel(link.name, link.coordinator_name)}
-							onclick={() => (confirmingUnlink = link.player_id)}>{strings.linking.unlink}</button
+							onclick={() => (confirmingUnlink = link.player_id)}
 						>
+							{strings.linking.unlink}
+						</button>
 					{/if}
 				</li>
 			{/each}
@@ -174,8 +176,10 @@
 							type="button"
 							disabled={busy}
 							aria-label={t.withdrawLabel(claim.preview.name)}
-							onclick={() => withdraw(claim.id)}>{t.withdraw}</button
+							onclick={() => withdraw(claim.id)}
 						>
+							{t.withdraw}
+						</button>
 					{/if}
 				</li>
 			{/each}
@@ -189,9 +193,9 @@
 			{#each VISIBILITIES as v (v)}
 				<label class="option">
 					<input type="radio" name="visibility" value={v} bind:group={picked} onchange={() => choose(v)} />
-					<span class="what"
-						><strong>{t.privacyOptions[v].label}</strong><span class="hint">{t.privacyOptions[v].hint}</span></span
-					>
+					<span class="what">
+						<strong>{t.privacyOptions[v].label}</strong><span class="hint">{t.privacyOptions[v].hint}</span>
+					</span>
 				</label>
 			{/each}
 		</fieldset>
@@ -206,9 +210,9 @@
 					<button class="secondary" type="button" onclick={() => (confirmingRotate = false)}>{t.keepLink}</button>
 				</div>
 			{:else}
-				<button class="secondary rotate" type="button" disabled={busy} onclick={() => (confirmingRotate = true)}
-					>{t.newLink}</button
-				>
+				<button class="secondary rotate" type="button" disabled={busy} onclick={() => (confirmingRotate = true)}>
+					{t.newLink}
+				</button>
 			{/if}
 		{/if}
 	{/if}

@@ -79,13 +79,11 @@
 		if (inv.status === 'fulfilled') {
 			invites = inv.value;
 			invitesLoaded = true;
-		}
-		else inviteFailure = authMessage(inv.reason);
+		} else inviteFailure = authMessage(inv.reason);
 		if (dev.status === 'fulfilled') {
 			devices = dev.value;
 			devicesLoaded = true;
-		}
-		else deviceFailure = authMessage(dev.reason);
+		} else deviceFailure = authMessage(dev.reason);
 		ready = true;
 	}
 
@@ -106,7 +104,8 @@
 			pwBusy = false;
 		}
 		// The change signed every watch out.
-		if (pwDone) void listDevices().then(
+		if (pwDone)
+			void listDevices().then(
 				(list) => {
 					devices = list;
 					devicesLoaded = true;
@@ -231,131 +230,143 @@
 		{/if}
 
 		<div class="secs">
-		<PrivacyLinks />
+			<PrivacyLinks />
 
-		<section>
-		<h2>{a.invites}</h2>
-		<p class="hint">{a.invitesHint}</p>
-		<button class="primary" type="button" onclick={newInvite} disabled={busy}>{a.createInvite}</button>
-		{#if fresh}
-			<LinkCode url={origin + fresh.url} title={a.newInvite} hint={a.newInviteHint} />
-		{/if}
-		{#if inviteFailure}<p class="error" role="alert">{inviteFailure}</p>{/if}
-		{#if !invitesLoaded}
-			<!-- The error above says why. -->
-		{:else if invites.length === 0}
-			<p class="hint">{a.noInvites}</p>
-		{:else}
-			<ul class="list" aria-label={a.invites}>
-				{#each invites as invite (invite.id)}
-					<li class="row">
-						<span class="what">
-							<strong>{a.inviteStatus[invite.status]}</strong>
-							<span class="hint">
-								{invite.used_by_name ? a.usedBy(invite.used_by_name) : a.madeOn(shortDate(invite.created_at))}
-							</span>
-						</span>
-						{#if invite.status === 'active'}
-							<button
-								class="danger"
-								type="button"
-								disabled={busy}
-								aria-label={a.revokeInvite(shortDate(invite.created_at))}
-								onclick={() => dropInvite(invite.id)}>{a.revoke}</button
-							>
-						{/if}
-					</li>
-				{/each}
-			</ul>
-		{/if}
-		</section>
+			<section>
+				<h2>{a.invites}</h2>
+				<p class="hint">{a.invitesHint}</p>
+				<button class="primary" type="button" onclick={newInvite} disabled={busy}>{a.createInvite}</button>
+				{#if fresh}
+					<LinkCode url={origin + fresh.url} title={a.newInvite} hint={a.newInviteHint} />
+				{/if}
+				{#if inviteFailure}<p class="error" role="alert">{inviteFailure}</p>{/if}
+				{#if !invitesLoaded}
+					<!-- The error above says why. -->
+				{:else if invites.length === 0}
+					<p class="hint">{a.noInvites}</p>
+				{:else}
+					<ul class="list" aria-label={a.invites}>
+						{#each invites as invite (invite.id)}
+							<li class="row">
+								<span class="what">
+									<strong>{a.inviteStatus[invite.status]}</strong>
+									<span class="hint">
+										{invite.used_by_name ? a.usedBy(invite.used_by_name) : a.madeOn(shortDate(invite.created_at))}
+									</span>
+								</span>
+								{#if invite.status === 'active'}
+									<button
+										class="danger"
+										type="button"
+										disabled={busy}
+										aria-label={a.revokeInvite(shortDate(invite.created_at))}
+										onclick={() => dropInvite(invite.id)}
+									>
+										{a.revoke}
+									</button>
+								{/if}
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			</section>
 
-		<section>
-		<h2>{a.devices}</h2>
-		<p class="hint">{a.devicesHint}</p>
-		<div class="actions">
-			<a class="secondary" href="/link">{a.link}</a>
-		</div>
-		{#if deviceFailure}<p class="error" role="alert">{deviceFailure}</p>{/if}
-		{#if !devicesLoaded}
-			<!-- The error above says why. -->
-		{:else if devices.length === 0}
-			<p class="hint">{a.noDevices}</p>
-		{:else}
-			<ul class="list" aria-label={a.devices}>
-				{#each devices as device (device.id)}
-					<li class="row">
-						<span class="what">
-							<strong>{device.name}</strong>
-							<span class="hint">
-								{device.prefix}… · {device.last_used_at ? a.lastUsed(shortDate(device.last_used_at)) : a.neverUsed}
-							</span>
-						</span>
-						<button
-							class="danger"
-							type="button"
-							disabled={busy}
-							aria-label={a.revokeDevice(device.name)}
-							onclick={() => dropDevice(device.id)}>{a.revoke}</button
-						>
-					</li>
-				{/each}
-			</ul>
-		{/if}
-		</section>
+			<section>
+				<h2>{a.devices}</h2>
+				<p class="hint">{a.devicesHint}</p>
+				<div class="actions">
+					<a class="secondary" href="/link">{a.link}</a>
+				</div>
+				{#if deviceFailure}<p class="error" role="alert">{deviceFailure}</p>{/if}
+				{#if !devicesLoaded}
+					<!-- The error above says why. -->
+				{:else if devices.length === 0}
+					<p class="hint">{a.noDevices}</p>
+				{:else}
+					<ul class="list" aria-label={a.devices}>
+						{#each devices as device (device.id)}
+							<li class="row">
+								<span class="what">
+									<strong>{device.name}</strong>
+									<span class="hint">
+										{device.prefix}… · {device.last_used_at ? a.lastUsed(shortDate(device.last_used_at)) : a.neverUsed}
+									</span>
+								</span>
+								<button
+									class="danger"
+									type="button"
+									disabled={busy}
+									aria-label={a.revokeDevice(device.name)}
+									onclick={() => dropDevice(device.id)}
+								>
+									{a.revoke}
+								</button>
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			</section>
 
-		<section>
-		<h2>{p.title}</h2>
-		{#if support === 'available'}
-			<label class="switch">
-				<input
-					type="checkbox"
-					role="switch"
-					checked={pushOn}
-					disabled={pushBusy}
-					aria-describedby="push-hint"
-					onchange={(e) => togglePush(e.currentTarget.checked)}
-				/>
-				<span class="name">{pushOn ? p.on : p.off}</span>
-			</label>
-			<p class="hint" id="push-hint">{p.hint}</p>
-			{#if pushOn}
-				<button class="secondary" type="button" onclick={testPush} disabled={pushBusy}>{p.sendTest}</button>
-			{/if}
-			{#if pushFailure}<p class="error" role="alert">{pushFailure}</p>{/if}
-			{#if pushNote}<p class="ok" role="status">{pushNote}</p>{/if}
-			{#if pushDismissed}<p class="hint" role="status">{pushDismissed}</p>{/if}
-		{:else if support === 'ios-needs-home-screen'}
-			<p class="hint">{p.iosNeedsHomeScreen}</p>
-		{:else if support === 'denied'}
-			<p class="hint">{p.denied}</p>
-		{:else}
-			<p class="hint">{p.unsupported}</p>
-		{/if}
-		</section>
+			<section>
+				<h2>{p.title}</h2>
+				{#if support === 'available'}
+					<label class="switch">
+						<input
+							type="checkbox"
+							role="switch"
+							checked={pushOn}
+							disabled={pushBusy}
+							aria-describedby="push-hint"
+							onchange={(e) => togglePush(e.currentTarget.checked)}
+						/>
+						<span class="name">{pushOn ? p.on : p.off}</span>
+					</label>
+					<p class="hint" id="push-hint">{p.hint}</p>
+					{#if pushOn}
+						<button class="secondary" type="button" onclick={testPush} disabled={pushBusy}>{p.sendTest}</button>
+					{/if}
+					{#if pushFailure}<p class="error" role="alert">{pushFailure}</p>{/if}
+					{#if pushNote}<p class="ok" role="status">{pushNote}</p>{/if}
+					{#if pushDismissed}<p class="hint" role="status">{pushDismissed}</p>{/if}
+				{:else if support === 'ios-needs-home-screen'}
+					<p class="hint">{p.iosNeedsHomeScreen}</p>
+				{:else if support === 'denied'}
+					<p class="hint">{p.denied}</p>
+				{:else}
+					<p class="hint">{p.unsupported}</p>
+				{/if}
+			</section>
 
-		<section>
-		<h2>{a.password}</h2>
-		<form onsubmit={submitPassword}>
-			<label>
-				{a.currentPassword}
-				<input type="password" bind:value={current} autocomplete="current-password" required />
-			</label>
-			<label>
-				{a.newPassword}
-				<input type="password" bind:value={next} autocomplete="new-password" minlength="8" maxlength="128" required aria-describedby="pw-hint" />
-				<span class="hint" id="pw-hint">{t.passwordHint}</span>
-			</label>
-			{#if pwFailure}<p class="error" role="alert">{pwFailure}</p>{/if}
-			{#if pwDone}<p class="ok" role="status">{a.passwordChanged}</p>{/if}
-			<button class="primary" type="submit" disabled={pwBusy}>{pwBusy ? t.saving : a.password}</button>
-		</form>
-		</section>
+			<section>
+				<h2>{a.password}</h2>
+				<form onsubmit={submitPassword}>
+					<label>
+						{a.currentPassword}
+						<input type="password" bind:value={current} autocomplete="current-password" required />
+					</label>
+					<label>
+						{a.newPassword}
+						<input
+							type="password"
+							bind:value={next}
+							autocomplete="new-password"
+							minlength="8"
+							maxlength="128"
+							required
+							aria-describedby="pw-hint"
+						/>
+						<span class="hint" id="pw-hint">{t.passwordHint}</span>
+					</label>
+					{#if pwFailure}<p class="error" role="alert">{pwFailure}</p>{/if}
+					{#if pwDone}<p class="ok" role="status">{a.passwordChanged}</p>{/if}
+					<button class="primary" type="submit" disabled={pwBusy}>{pwBusy ? t.saving : a.password}</button>
+				</form>
+			</section>
 
-		<section>
-		<h2>{t.signOut}</h2>
-		<button class="danger" type="button" onclick={signOut} disabled={busy}>{t.signOut}</button>
-		</section>
+			<section>
+				<h2>{t.signOut}</h2>
+				<button class="danger" type="button" onclick={signOut} disabled={busy}>{t.signOut}</button>
+			</section>
 		</div>
 	{:else if !loadFailure}
 		<p class="hint">{t.loading}</p>

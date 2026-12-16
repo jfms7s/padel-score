@@ -145,7 +145,9 @@
 {/if}
 
 {#if error}<p class="error" role="alert">{error}</p>{/if}
-<div aria-live="polite">{#if note}<p class="ok">{note}</p>{/if}</div>
+<div aria-live="polite">
+	{#if note}<p class="ok">{note}</p>{/if}
+</div>
 
 {#if me}
 	<section class="card" aria-labelledby="h-me">
@@ -162,11 +164,21 @@
 		{#if confirmLeave}
 			<p tabindex="-1" bind:this={leaveConfirmEl}>{t.leaveConfirm}</p>
 			<div class="actions">
-				<button class="danger" type="button" disabled={working} onclick={onleave}>{working ? t.leaving : t.leave}</button>
+				<button class="danger" type="button" disabled={working} onclick={onleave}>
+					{working ? t.leaving : t.leave}
+				</button>
 				<button class="secondary" type="button" onclick={closeLeaveConfirm}>{t.keepEvent}</button>
 			</div>
 		{:else if !cancelled && !started}
-			<button class="danger" type="button" bind:this={leaveButton} disabled={working} onclick={() => (confirmLeave = true)}>{t.leave}</button>
+			<button
+				class="danger"
+				type="button"
+				bind:this={leaveButton}
+				disabled={working}
+				onclick={() => (confirmLeave = true)}
+			>
+				{t.leave}
+			</button>
 		{/if}
 	</section>
 {:else if open && !sessionLoading && !inviteGone && !inviteFailed && !invite}
@@ -181,7 +193,9 @@
 				</label>
 				<p class="hint">{t.partnerNameHint}</p>
 				<div class="actions">
-					<button class="primary" type="submit" disabled={working}>{working ? t.joining : t.continueWithPartner}</button>
+					<button class="primary" type="submit" disabled={working}>
+						{working ? t.joining : t.continueWithPartner}
+					</button>
 					<button class="secondary" type="button" onclick={() => (withPartner = false)}>{strings.events.cancel}</button>
 				</div>
 			</form>

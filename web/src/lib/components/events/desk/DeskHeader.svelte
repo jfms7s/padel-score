@@ -57,7 +57,9 @@
 		<p class="hint">{rulesText(ev.format)}</p>
 	</div>
 	<div class="acts">
-		<button class="secondary" type="button" onclick={oncopy}>{copied === 'spectator' ? t.copied : d.spectatorLink}</button>
+		<button class="secondary" type="button" onclick={oncopy}>
+			{copied === 'spectator' ? t.copied : d.spectatorLink}
+		</button>
 		{#if status === 'setup'}
 			<button
 				class="primary"
@@ -65,7 +67,9 @@
 				disabled={busy || blocker !== null}
 				aria-describedby="start-hint"
 				onclick={onstart}
-			>{t.start}</button>
+			>
+				{t.start}
+			</button>
 		{:else if status === 'running'}
 			<a class="secondary" href="?tab=finish" onclick={finishClick}>{t.finish}</a>
 		{/if}

@@ -29,7 +29,9 @@
 	const all = $derived(data ? organiseRows(data, now) : []);
 	const seg = $derived(segmentFromQuery(new URLSearchParams(page.url.search)));
 	const rows = $derived(bySegment(all, seg));
-	const counts = $derived(Object.fromEntries(SEGMENTS.map((s) => [s, bySegment(all, s).length])) as Record<Segment, number>);
+	const counts = $derived(
+		Object.fromEntries(SEGMENTS.map((s) => [s, bySegment(all, s).length])) as Record<Segment, number>
+	);
 	const selected = $derived(rows.find((r) => r.key === page.url.searchParams.get('item')) ?? rows[0] ?? null);
 	const selectedData = $derived.by(() => {
 		if (!data || !selected) return null;

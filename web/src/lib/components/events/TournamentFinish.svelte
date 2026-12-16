@@ -46,7 +46,9 @@
 	<p class="warn" role="status">{tt.finishedBlocker[blocker ?? 'unfinished']}</p>
 {/if}
 <div class="actions">
-	<button class="primary" type="button" disabled={busy || blocker !== null} onclick={() => onfinish()}>{busy ? t.finishing : t.finish}</button>
+	<button class="primary" type="button" disabled={busy || blocker !== null} onclick={() => onfinish()}>
+		{busy ? t.finishing : t.finish}
+	</button>
 	<button class="secondary" type="button" onclick={oncancel}>{t.cancel}</button>
 </div>
 

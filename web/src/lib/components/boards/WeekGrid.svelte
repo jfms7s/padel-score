@@ -173,12 +173,20 @@
 		return out;
 	}
 
-	const mineSegments = $derived(mine.flatMap((range) => segments(range).map((s, i) => ({ range, ...s, first: i === 0 }))));
+	const mineSegments = $derived(
+		mine.flatMap((range) => segments(range).map((s, i) => ({ range, ...s, first: i === 0 })))
+	);
 	// Games at the same time sit side by side, the viewer's own first.
 	const gameSegments = $derived.by(() => {
 		const lanes = new Map(layoutGames(view.games, me).map((l) => [l.id, l]));
 		return view.games.flatMap((game) =>
-			segments(game).map((s, i) => ({ game, ...s, first: i === 0, lane: lanes.get(game.id)?.lane ?? 0, lanes: lanes.get(game.id)?.lanes ?? 1 }))
+			segments(game).map((s, i) => ({
+				game,
+				...s,
+				first: i === 0,
+				lane: lanes.get(game.id)?.lane ?? 0,
+				lanes: lanes.get(game.id)?.lanes ?? 1
+			}))
 		);
 	});
 
@@ -249,7 +257,9 @@
 	let press: Press | null = null;
 
 	const defaultFocus = $derived(
-		shownCells.find((c) => c.di === 0 && c.row === Math.max(firstShownRow(paintedRows), base))?.t ?? shownCells[0]?.t ?? 0
+		shownCells.find((c) => c.di === 0 && c.row === Math.max(firstShownRow(paintedRows), base))?.t ??
+			shownCells[0]?.t ??
+			0
 	);
 	const focusAt = $derived(focusT !== null && (model.byTime.get(focusT)?.row ?? -1) >= base ? focusT : defaultFocus);
 
@@ -264,7 +274,9 @@
 	function cellAt(x: number, y: number): GridCell | undefined {
 		return document
 			.elementsFromPoint(x, y)
-			.map((el) => (el instanceof HTMLElement && el.dataset.t !== undefined ? model.byTime.get(Number(el.dataset.t)) : undefined))
+			.map((el) =>
+				el instanceof HTMLElement && el.dataset.t !== undefined ? model.byTime.get(Number(el.dataset.t)) : undefined
+			)
 			.find((c) => c !== undefined);
 	}
 
@@ -349,7 +361,11 @@
 		let di = cell.di;
 		let row = cell.row;
 		if (e.key === along[0] || e.key === along[1]) {
-			const stepped = steppedRow(new Set([...(model.rowsOfDay[di] ?? [])].filter((r) => r >= base)), row, e.key === along[0] ? -1 : 1);
+			const stepped = steppedRow(
+				new Set([...(model.rowsOfDay[di] ?? [])].filter((r) => r >= base)),
+				row,
+				e.key === along[0] ? -1 : 1
+			);
 			if (stepped === null) return void e.preventDefault();
 			row = stepped;
 		} else if (e.key === across[0]) di -= 1;
@@ -386,9 +402,16 @@
 	let from = $state(0);
 	let to = $state(0);
 
-	const slotsOf = (r: Range) => Array.from({ length: (r.end - r.start) / SLOT_SECS }, (_, i) => r.start + i * SLOT_SECS);
+	const slotsOf = (r: Range) =>
+		Array.from({ length: (r.end - r.start) / SLOT_SECS }, (_, i) => r.start + i * SLOT_SECS);
 	const fromOptions = $derived(trim ? slotsOf(trim) : []);
-	const toOptions = $derived(trim ? slotsOf(trim).map((s) => s + SLOT_SECS).filter((e) => e > from) : []);
+	const toOptions = $derived(
+		trim
+			? slotsOf(trim)
+					.map((s) => s + SLOT_SECS)
+					.filter((e) => e > from)
+			: []
+	);
 
 	function openTrim(range: Range) {
 		trim = range;
@@ -447,13 +470,18 @@
 			onclick={() => {
 				showEarly = !showEarly;
 				if (!vertical && scroller) scroller.scrollLeft = 0;
-			}}>{showEarly ? t.hideEarlierHours : t.earlierHours}</button
+			}}
 		>
+			{showEarly ? t.hideEarlierHours : t.earlierHours}
+		</button>
 		<div class="grid" class:cols={vertical} style={gridStyle} role="group" aria-label={t.grid}>
 			<span class="corner" style="grid-row: 1; grid-column: 1;"></span>
 
 			{#each model.days as day, di (day.date)}
-				<span class="daylab" style={vertical ? `grid-row: 1; grid-column: ${di + 2};` : `grid-column: 1; grid-row: ${di + 2};`}>
+				<span
+					class="daylab"
+					style={vertical ? `grid-row: 1; grid-column: ${di + 2};` : `grid-column: 1; grid-row: ${di + 2};`}
+				>
 					{dayLabel(day.start, zone)}
 				</span>
 			{/each}
@@ -461,8 +489,12 @@
 				<span
 					class="hourlab"
 					class:again={row >= 48}
-					style={vertical ? `grid-column: 1; grid-row: ${row - base + 2};` : `grid-row: 1; grid-column: ${row - base + 2} / span 2;`}>{label}</span
+					style={vertical
+						? `grid-column: 1; grid-row: ${row - base + 2};`
+						: `grid-row: 1; grid-column: ${row - base + 2} / span 2;`}
 				>
+					{label}
+				</span>
 			{/each}
 
 			{#each shownCells as cell (cell.t)}
@@ -487,11 +519,21 @@
 					{#if readonly}
 						<span class="body"><span class="text">{timeRange(seg.range.start, seg.range.end, zone)}</span></span>
 					{:else}
-						<button type="button" class="body" aria-label={t.editRange(rangeText(seg.range))} onclick={() => openTrim(seg.range)}>
+						<button
+							type="button"
+							class="body"
+							aria-label={t.editRange(rangeText(seg.range))}
+							onclick={() => openTrim(seg.range)}
+						>
 							<span class="text">{timeRange(seg.range.start, seg.range.end, zone)}</span>
 						</button>
 						{#if seg.first}
-							<button type="button" class="x" aria-label={t.removeRange(rangeText(seg.range))} onclick={() => onremove(seg.range.start, seg.range.end)}>
+							<button
+								type="button"
+								class="x"
+								aria-label={t.removeRange(rangeText(seg.range))}
+								onclick={() => onremove(seg.range.start, seg.range.end)}
+							>
 								<span aria-hidden="true">✕</span>
 							</button>
 						{/if}
@@ -501,7 +543,11 @@
 
 			{#each gameSegments as seg (`${seg.game.id}:${seg.di}:${seg.r0}`)}
 				<!-- An outline that lets taps through to the range under it; the button opens the game. -->
-				<div class="game" class:shared={seg.lanes > 1} style="{place(seg.di, seg.r0, seg.r1)} --lane: {seg.lane}; --lanes: {seg.lanes};">
+				<div
+					class="game"
+					class:shared={seg.lanes > 1}
+					style="{place(seg.di, seg.r0, seg.r1)} --lane: {seg.lane}; --lanes: {seg.lanes};"
+				>
 					{#if seg.first}
 						<button
 							type="button"
@@ -532,7 +578,13 @@
 			{:else}
 				<ol>
 					{#each freeNow as m (m.user_id)}
-						<li>{m.name}{#if m.guest}<span class="hint"> ({t.guestMark})</span>{/if}{#if m.user_id === me}<span class="you"> ({t.you})</span>{/if}</li>
+						<li>
+							{m.name}{#if m.guest}<span class="hint"> ({t.guestMark})</span>{/if}{#if m.user_id === me}<span
+									class="you"
+								>
+									({t.you})
+								</span>{/if}
+						</li>
 					{/each}
 				</ol>
 			{/if}

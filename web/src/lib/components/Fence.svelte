@@ -342,14 +342,20 @@
 	{#if back && signedIn && tone === 'board'}<HomeTool {tone} />{/if}
 	{@render extraActions?.(tone)}
 	<button type="button" class="tool {tone}" aria-label={f.share} title={f.share} onclick={() => (shareOpen = true)}>
-		<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"
-			><path
+		<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+			<path
 				d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2v2h-2zM18 14h2v2h-2z"
 				fill="currentColor"
-			/></svg
-		>
+			/>
+		</svg>
 	</button>
-	<button type="button" class="tool {tone}" aria-label={f.layout[layoutPref]} title={f.layoutHint} onclick={toggleLayout}>
+	<button
+		type="button"
+		class="tool {tone}"
+		aria-label={f.layout[layoutPref]}
+		title={f.layoutHint}
+		onclick={toggleLayout}
+	>
 		<LayoutGlyph layout={layoutPref} />
 	</button>
 {/snippet}

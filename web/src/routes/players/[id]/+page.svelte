@@ -7,15 +7,7 @@
 	import ResultRow from '#lib/components/ResultRow.svelte';
 	import { ApiError } from '#lib/api.ts';
 	import { dateText } from '#lib/dates.ts';
-	import {
-		codeDeadline,
-		createLinkCode,
-		linkLabel,
-		linkMe,
-		linkMessage,
-		linkedHistory,
-		unlink
-	} from '#lib/linking.ts';
+	import { codeDeadline, createLinkCode, linkLabel, linkMe, linkMessage, linkedHistory, unlink } from '#lib/linking.ts';
 	import { getPlayerPage, playerMessage } from '#lib/players.ts';
 	import { requireSignedIn, session } from '#lib/session.ts';
 	import { strings } from '#lib/strings.ts';
@@ -193,120 +185,138 @@
 
 		{@const label = linkLabel(player)}
 		<div class="cols">
-		<div class="side">
-		<section class="link" aria-label={l.linkToAccount}>
-			{#if label}
-				<p class="label"><strong>{label}</strong></p>
-				{#if player.link?.automatic}
-					<p class="hint">{l.automatic}</p>
-					<div class="actions">
-						<button
-							class="primary"
-							type="button"
-							disabled={busy}
-							onclick={() => (code ? (code = null) : void newCode())}>{code ? l.hideCode : l.linkToAccount}</button
-						>
-					</div>
-					{@render codeBlock(player.name)}
-				{/if}
-				{#if confirmingUnlink}
-					<p>{l.unlinkConfirm(player.name)}</p>
-					<div class="actions">
-						<button class="danger" type="button" disabled={busy} onclick={() => relink(() => unlink(id), l.unlinked)}
-							>{l.unlinkYes}</button
-						>
-						<button class="secondary" type="button" onclick={() => (confirmingUnlink = false)}>{l.keep}</button>
-					</div>
-				{:else}
-					<button class="secondary" type="button" disabled={busy} onclick={() => (confirmingUnlink = true)}
-						>{l.unlink}</button
-					>
-				{/if}
-			{:else if !player.archived || code}
-				<div class="actions">
-					<button
-						class="primary"
-						type="button"
-						disabled={busy}
-						onclick={() => (code ? (code = null) : void newCode())}>{code ? l.hideCode : l.linkToAccount}</button
-					>
-					<button class="secondary" type="button" disabled={busy} onclick={() => relink(() => linkMe(id), l.linkedMe)}
-						>{l.thisIsMe}</button
-					>
-				</div>
-				{@render codeBlock(player.name)}
-			{/if}
-			{#if linkFailure}<p class="error" role="alert">{linkFailure}</p>{/if}
-			{#if linkDone}<p class="ok" role="status">{linkDone}</p>{/if}
-		</section>
+			<div class="side">
+				<section class="link" aria-label={l.linkToAccount}>
+					{#if label}
+						<p class="label"><strong>{label}</strong></p>
+						{#if player.link?.automatic}
+							<p class="hint">{l.automatic}</p>
+							<div class="actions">
+								<button
+									class="primary"
+									type="button"
+									disabled={busy}
+									onclick={() => (code ? (code = null) : void newCode())}
+								>
+									{code ? l.hideCode : l.linkToAccount}
+								</button>
+							</div>
+							{@render codeBlock(player.name)}
+						{/if}
+						{#if confirmingUnlink}
+							<p>{l.unlinkConfirm(player.name)}</p>
+							<div class="actions">
+								<button
+									class="danger"
+									type="button"
+									disabled={busy}
+									onclick={() => relink(() => unlink(id), l.unlinked)}
+								>
+									{l.unlinkYes}
+								</button>
+								<button class="secondary" type="button" onclick={() => (confirmingUnlink = false)}>{l.keep}</button>
+							</div>
+						{:else}
+							<button class="secondary" type="button" disabled={busy} onclick={() => (confirmingUnlink = true)}>
+								{l.unlink}
+							</button>
+						{/if}
+					{:else if !player.archived || code}
+						<div class="actions">
+							<button
+								class="primary"
+								type="button"
+								disabled={busy}
+								onclick={() => (code ? (code = null) : void newCode())}
+							>
+								{code ? l.hideCode : l.linkToAccount}
+							</button>
+							<button
+								class="secondary"
+								type="button"
+								disabled={busy}
+								onclick={() => relink(() => linkMe(id), l.linkedMe)}
+							>
+								{l.thisIsMe}
+							</button>
+						</div>
+						{@render codeBlock(player.name)}
+					{/if}
+					{#if linkFailure}<p class="error" role="alert">{linkFailure}</p>{/if}
+					{#if linkDone}<p class="ok" role="status">{linkDone}</p>{/if}
+				</section>
 
-		<dl class="record" aria-label={t.record}>
-			{#each t.recordParts as part (part.key)}
-				<div>
-					<dt>{part.label}</dt>
-					<dd>{player.record[part.key]}</dd>
-				</div>
-			{/each}
-		</dl>
+				<dl class="record" aria-label={t.record}>
+					{#each t.recordParts as part (part.key)}
+						<div>
+							<dt>{part.label}</dt>
+							<dd>{player.record[part.key]}</dd>
+						</div>
+					{/each}
+				</dl>
 
-		{#if placings.length > 0}
-			<h2>{t.placings}</h2>
-			<ul class="list" aria-label={t.placings}>
-				{#each placings as p (p.event_id)}
-					<li class="row">
-						<span>{t.placingIn(p.event_name, t.placing(p.place, p.place_to, p.field_size, p.event_kind))}</span>
-						<time class="hint" datetime={new Date(p.finished_at * 1000).toISOString()}
-							>{dateText(p.finished_at)}</time
-						>
-					</li>
-				{/each}
-			</ul>
-		{/if}
-
-		</div>
-		<div class="main">
-		<h2 class="first">{t.matches}</h2>
-		{#if items.length === 0}
-			<p class="hint">{t.noMatches}</p>
-		{:else}
-			<ul class="list" aria-label={t.matches}>
-				{#each items as entry (entry.match_id)}
-					<ResultRow {entry} outcome={entry.outcome} />
-				{/each}
-			</ul>
-			{#if moreFailure}<p class="error more-error" role="alert">{moreFailure}</p>{/if}
-			{#if next}
-				<button class="secondary more" type="button" disabled={busy} onclick={more}>{t.loadMore}</button>
-			{/if}
-		{/if}
-
-		{#if player.link && !player.link.automatic}
-			<h2>{l.allMatches}</h2>
-			{#if widerPhase === 'private'}
-				<p class="hint">{l.private}</p>
-			{:else if widerPhase === 'failed'}
-				<p class="error" role="alert">{l.loadFailed}</p>
-			{:else if widerPhase === 'loaded'}
-				<p class="hint">{l.allMatchesHint}</p>
-				{#if wider.length === 0}
-					<p class="hint">{l.noAllMatches}</p>
-				{:else}
-					<ul class="list" aria-label={l.allMatches}>
-						{#each wider as entry (entry.match_id)}
-							<LinkedResultRow {entry} />
+				{#if placings.length > 0}
+					<h2>{t.placings}</h2>
+					<ul class="list" aria-label={t.placings}>
+						{#each placings as p (p.event_id)}
+							<li class="row">
+								<span>{t.placingIn(p.event_name, t.placing(p.place, p.place_to, p.field_size, p.event_kind))}</span>
+								<time class="hint" datetime={new Date(p.finished_at * 1000).toISOString()}>
+									{dateText(p.finished_at)}
+								</time>
+							</li>
 						{/each}
 					</ul>
-					{#if widerNext}
-						<button class="secondary more" type="button" disabled={widerBusy} onclick={() => loadWider(id, widerNext!)}
-							>{t.loadMore}</button
-						>
+				{/if}
+			</div>
+			<div class="main">
+				<h2 class="first">{t.matches}</h2>
+				{#if items.length === 0}
+					<p class="hint">{t.noMatches}</p>
+				{:else}
+					<ul class="list" aria-label={t.matches}>
+						{#each items as entry (entry.match_id)}
+							<ResultRow {entry} outcome={entry.outcome} />
+						{/each}
+					</ul>
+					{#if moreFailure}<p class="error more-error" role="alert">{moreFailure}</p>{/if}
+					{#if next}
+						<button class="secondary more" type="button" disabled={busy} onclick={more}>{t.loadMore}</button>
 					{/if}
 				{/if}
-			{:else}
-				<p class="hint">{strings.auth.loading}</p>
-			{/if}
-		{/if}
-		</div>
+
+				{#if player.link && !player.link.automatic}
+					<h2>{l.allMatches}</h2>
+					{#if widerPhase === 'private'}
+						<p class="hint">{l.private}</p>
+					{:else if widerPhase === 'failed'}
+						<p class="error" role="alert">{l.loadFailed}</p>
+					{:else if widerPhase === 'loaded'}
+						<p class="hint">{l.allMatchesHint}</p>
+						{#if wider.length === 0}
+							<p class="hint">{l.noAllMatches}</p>
+						{:else}
+							<ul class="list" aria-label={l.allMatches}>
+								{#each wider as entry (entry.match_id)}
+									<LinkedResultRow {entry} />
+								{/each}
+							</ul>
+							{#if widerNext}
+								<button
+									class="secondary more"
+									type="button"
+									disabled={widerBusy}
+									onclick={() => loadWider(id, widerNext!)}
+								>
+									{t.loadMore}
+								</button>
+							{/if}
+						{/if}
+					{:else}
+						<p class="hint">{strings.auth.loading}</p>
+					{/if}
+				{/if}
+			</div>
 		</div>
 	{:else}
 		<p class="hint">{strings.auth.loading}</p>

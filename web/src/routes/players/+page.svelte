@@ -187,9 +187,9 @@
 						{#if declining === claim.id}
 							<p class="confirm">{l.declineConfirm(claim.claimant.display_name, claim.player.name)}</p>
 							<div class="actions">
-								<button class="danger" type="button" disabled={busy} onclick={() => decide(claim, false)}
-									>{l.declineYes}</button
-								>
+								<button class="danger" type="button" disabled={busy} onclick={() => decide(claim, false)}>
+									{l.declineYes}
+								</button>
 								<button class="secondary" type="button" onclick={() => (declining = null)}>{t.cancel}</button>
 							</div>
 						{:else}
@@ -199,15 +199,19 @@
 									type="button"
 									disabled={busy}
 									aria-label={l.approveLabel(claim.claimant.display_name, claim.player.name)}
-									onclick={() => decide(claim, true)}>{l.approve}</button
+									onclick={() => decide(claim, true)}
 								>
+									{l.approve}
+								</button>
 								<button
 									class="secondary"
 									type="button"
 									disabled={busy}
 									aria-label={l.declineLabel(claim.claimant.display_name, claim.player.name)}
-									onclick={() => (declining = claim.id)}>{l.decline}</button
+									onclick={() => (declining = claim.id)}
 								>
+									{l.decline}
+								</button>
 							</div>
 						{/if}
 					</li>
@@ -250,15 +254,19 @@
 									type="button"
 									disabled={busy}
 									aria-label={t.renameLabel(player.name)}
-									onclick={() => startRename(player)}>{t.rename}</button
+									onclick={() => startRename(player)}
 								>
+									{t.rename}
+								</button>
 								<button
 									class="secondary small"
 									type="button"
 									disabled={busy}
 									aria-label={t.archiveLabel(player.name)}
-									onclick={() => change(player, { archived: true })}>{t.archive}</button
+									onclick={() => change(player, { archived: true })}
 								>
+									{t.archive}
+								</button>
 							</div>
 						{/if}
 					</li>
@@ -282,8 +290,10 @@
 							type="button"
 							disabled={busy}
 							aria-label={t.restoreLabel(player.name)}
-							onclick={() => change(player, { archived: false }, t.restored)}>{t.restore}</button
+							onclick={() => change(player, { archived: false }, t.restored)}
 						>
+							{t.restore}
+						</button>
 					</li>
 				{/each}
 			</ul>

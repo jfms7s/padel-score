@@ -166,7 +166,13 @@
 
 {#snippet tools(tone: 'court' | 'board')}
 	{#if back && signedIn && tone === 'board'}<HomeTool {tone} />{/if}
-	<button type="button" class="tool {tone}" aria-label={f.layout[layoutPref]} title={f.layoutHint} onclick={toggleLayout}>
+	<button
+		type="button"
+		class="tool {tone}"
+		aria-label={f.layout[layoutPref]}
+		title={f.layoutHint}
+		onclick={toggleLayout}
+	>
 		<LayoutGlyph layout={layoutPref} />
 	</button>
 {/snippet}
@@ -222,9 +228,13 @@
 				<li>
 					<span class="who">{slot.name}</span>
 					{#if slot.state === 'claimable'}
-						<button type="button" aria-label={strings.linking.thatsMeLabel(slot.name)} onclick={() => (claiming = slot)}
-							>{strings.linking.thatsMe}</button
+						<button
+							type="button"
+							aria-label={strings.linking.thatsMeLabel(slot.name)}
+							onclick={() => (claiming = slot)}
 						>
+							{strings.linking.thatsMe}
+						</button>
 					{:else if slot.state === 'pending'}
 						<span class="state">{strings.linking.claimSentShort}</span>
 					{:else if slot.state === 'yours'}
@@ -238,9 +248,9 @@
 
 {#if open.length > 0}
 	<div class="bar">
-		<button type="button" onclick={barAction}
-			>{open.length === 1 ? strings.linking.thatsMeLabel(open[0]!.name) : strings.linking.barMany}</button
-		>
+		<button type="button" onclick={barAction}>
+			{open.length === 1 ? strings.linking.thatsMeLabel(open[0]!.name) : strings.linking.barMany}
+		</button>
 	</div>
 {/if}
 

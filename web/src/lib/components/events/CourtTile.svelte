@@ -30,7 +30,14 @@
 	const phones = $derived('phones' in court ? court.phones : null);
 </script>
 
-<article class="court" class:done={tile.state === 'finished'} class:idle={tile.state === 'idle'} class:compact role="group" aria-label={court.name}>
+<article
+	class="court"
+	class:done={tile.state === 'finished'}
+	class:idle={tile.state === 'idle'}
+	class:compact
+	role="group"
+	aria-label={court.name}
+>
 	<div class="head">
 		<b>{court.name}</b>
 		{#if tile.state === 'live'}<span class="chip live">{t.live}</span>{/if}
@@ -53,7 +60,8 @@
 					<span class="who">{s.names}</span>
 					<span class="pts num">{s.point}</span>
 					<span class="gm">
-						{#if s.sets !== null}{t.sets}<b>{s.sets}</b> · {/if}{t.games}<b>{s.games}</b>
+						{#if s.sets !== null}{t.sets}<b>{s.sets}</b> ·
+						{/if}{t.games}<b>{s.games}</b>
 					</span>
 					{#if tile.server === team}
 						<span class="ball"><span class="visually-hidden">{t.serving(tile.serverName)}</span></span>

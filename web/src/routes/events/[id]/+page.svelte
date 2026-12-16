@@ -39,14 +39,7 @@
 	import { listPlayers } from '#lib/players.ts';
 	import { requireSignedIn, session } from '#lib/session.ts';
 	import { shareLink } from '#lib/share.ts';
-	import {
-		getSignups,
-		pairSignups,
-		removeSignup,
-		signupMessage,
-		splitSignup,
-		takeTeams
-	} from '#lib/signups.ts';
+	import { getSignups, pairSignups, removeSignup, signupMessage, splitSignup, takeTeams } from '#lib/signups.ts';
 	import { openSseStream, type StreamStatus } from '#lib/stream.ts';
 	import { strings } from '#lib/strings.ts';
 	import type {
@@ -441,7 +434,14 @@
 					onsave={saveResult}
 				/>
 			{:else if active === 'finish'}
-				<FinishTab {detail} {matches} {busy} failure={failures.lifecycle} onopen={() => fail('lifecycle', null)} onfinish={finish} />
+				<FinishTab
+					{detail}
+					{matches}
+					{busy}
+					failure={failures.lifecycle}
+					onopen={() => fail('lifecycle', null)}
+					onfinish={finish}
+				/>
 			{:else if active === 'kind'}
 				<KindPanel event={detail} audience="coordinator" parts={ev.kind === 'non_stop' ? 'tables' : 'all'} />
 			{:else}

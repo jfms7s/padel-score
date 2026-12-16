@@ -21,7 +21,9 @@
 			<p class="note">{item.board_title}</p>
 			<ul>
 				{#each item.players as player, i (i)}
-					<li>{#if i === item.me}<b>{player}</b>{:else}{player}{/if}</li>
+					<li>
+						{#if i === item.me}<b>{player}</b>{:else}{player}{/if}
+					</li>
 				{/each}
 			</ul>
 			<a class="primary" href={itemHref(item)}>{strings.home.openBoard}</a>

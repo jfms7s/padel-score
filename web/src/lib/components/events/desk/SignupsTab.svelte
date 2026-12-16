@@ -7,13 +7,7 @@
 <script lang="ts">
 	import ScheduleFields from '#lib/components/events/ScheduleFields.svelte';
 	import { browserTimeZone } from '#lib/dates.ts';
-	import {
-		draftErrorText,
-		draftFromSchedule,
-		joinLink,
-		scheduleInput,
-		type ScheduleDraft
-	} from '#lib/signups.ts';
+	import { draftErrorText, draftFromSchedule, joinLink, scheduleInput, type ScheduleDraft } from '#lib/signups.ts';
 	import { strings } from '#lib/strings.ts';
 	import type { EventDetail, ScheduleInput, SignupList, SignupTeam, TakeReport } from '#lib/types.ts';
 
@@ -70,9 +64,7 @@
 		return () => clearInterval(timer);
 	});
 	const closed = $derived(
-		setup &&
-			schedule.signups !== 'off' &&
-			(ev.signups_closed_at !== null || (schedule.deadline_at ?? Infinity) <= now)
+		setup && schedule.signups !== 'off' && (ev.signups_closed_at !== null || (schedule.deadline_at ?? Infinity) <= now)
 	);
 
 	// ---- the schedule form ---------------------------------------------------------------
@@ -207,7 +199,13 @@
 				{#if setup && solos.length >= 2}
 					<div class="pairing">
 						<p class="hint" id="h-pair">{t.pairHint} {t.pairPicked(pickedSolos.length)}</p>
-						<button class="secondary" type="button" disabled={busy || pickedSolos.length !== 2} aria-describedby="h-pair" onclick={pair}>
+						<button
+							class="secondary"
+							type="button"
+							disabled={busy || pickedSolos.length !== 2}
+							aria-describedby="h-pair"
+							onclick={pair}
+						>
 							{t.pair}
 						</button>
 					</div>
@@ -223,12 +221,20 @@
 						<div class="confirm" role="alertdialog" tabindex="-1" bind:this={takeConfirmEl} aria-label={t.takeTeams}>
 							<p>{t.takeConfirm}</p>
 							<div class="actions">
-								<button class="primary" type="button" disabled={busy} onclick={take}>{busy ? t.taking : t.takeTeams}</button>
+								<button class="primary" type="button" disabled={busy} onclick={take}>
+									{busy ? t.taking : t.takeTeams}
+								</button>
 								<button class="secondary" type="button" onclick={closeTakeConfirm}>{t.keepOpen}</button>
 							</div>
 						</div>
 					{:else}
-						<button class="primary" type="button" disabled={busy} bind:this={takeButton} onclick={() => (confirmingTake = true)}>
+						<button
+							class="primary"
+							type="button"
+							disabled={busy}
+							bind:this={takeButton}
+							onclick={() => (confirmingTake = true)}
+						>
 							{busy ? t.taking : t.takeTeams}
 						</button>
 						<p class="hint">{t.takeHint}</p>
@@ -253,12 +259,20 @@
 						<div class="confirm" role="alertdialog" tabindex="-1" bind:this={confirmEl} aria-label={t.cancelEvent}>
 							<p>{t.cancelConfirm}</p>
 							<div class="actions">
-								<button class="danger" type="button" disabled={busy} onclick={oncancel}>{busy ? t.cancelling : t.cancelEvent}</button>
+								<button class="danger" type="button" disabled={busy} onclick={oncancel}>
+									{busy ? t.cancelling : t.cancelEvent}
+								</button>
 								<button class="secondary" type="button" onclick={closeConfirm}>{t.keepEvent}</button>
 							</div>
 						</div>
 					{:else}
-						<button class="danger" type="button" disabled={busy} bind:this={cancelButton} onclick={() => (confirming = true)}>
+						<button
+							class="danger"
+							type="button"
+							disabled={busy}
+							bind:this={cancelButton}
+							onclick={() => (confirming = true)}
+						>
 							{t.cancelEvent}
 						</button>
 					{/if}
@@ -293,11 +307,23 @@
 								</label>
 							{/if}
 							{#if entry.auto_paired}
-								<button class="secondary" type="button" disabled={busy} aria-label={t.splitLabel(names(entry))} onclick={() => onsplit(entry)}>
+								<button
+									class="secondary"
+									type="button"
+									disabled={busy}
+									aria-label={t.splitLabel(names(entry))}
+									onclick={() => onsplit(entry)}
+								>
 									{t.split}
 								</button>
 							{/if}
-							<button class="danger" type="button" disabled={busy} aria-label={t.removeLabel(names(entry))} onclick={() => onremove(entry)}>
+							<button
+								class="danger"
+								type="button"
+								disabled={busy}
+								aria-label={t.removeLabel(names(entry))}
+								onclick={() => onremove(entry)}
+							>
 								{t.remove}
 							</button>
 						</div>

@@ -46,7 +46,11 @@
 		{#if i > 0}
 			<li class="tie">
 				<label>
-					<input type="checkbox" bind:checked={tied[i - 1]} aria-label={t.tiedLabel(nameOf(order[i - 1] ?? ''), nameOf(tid))} />
+					<input
+						type="checkbox"
+						bind:checked={tied[i - 1]}
+						aria-label={t.tiedLabel(nameOf(order[i - 1] ?? ''), nameOf(tid))}
+					/>
 					<span aria-hidden="true">{t.tied}</span>
 				</label>
 			</li>
@@ -55,14 +59,32 @@
 			<span class="pos">{place ? t.place(place.place, place.place_to) : ''}</span>
 			<span class="what"><strong>{nameOf(tid)}</strong></span>
 			<div class="actions">
-				<button class="secondary" type="button" disabled={i === 0} aria-label={t.moveUp(nameOf(tid))} onclick={() => shift(i, -1)}>{t.up}</button>
-				<button class="secondary" type="button" disabled={i === order.length - 1} aria-label={t.moveDown(nameOf(tid))} onclick={() => shift(i, 1)}>{t.down}</button>
+				<button
+					class="secondary"
+					type="button"
+					disabled={i === 0}
+					aria-label={t.moveUp(nameOf(tid))}
+					onclick={() => shift(i, -1)}
+				>
+					{t.up}
+				</button>
+				<button
+					class="secondary"
+					type="button"
+					disabled={i === order.length - 1}
+					aria-label={t.moveDown(nameOf(tid))}
+					onclick={() => shift(i, 1)}
+				>
+					{t.down}
+				</button>
 			</div>
 		</li>
 	{/each}
 </ol>
 <div class="actions">
-	<button class="primary" type="button" disabled={busy} onclick={() => onfinish(preview)}>{busy ? t.finishing : t.finishConfirm}</button>
+	<button class="primary" type="button" disabled={busy} onclick={() => onfinish(preview)}>
+		{busy ? t.finishing : t.finishConfirm}
+	</button>
 	<button class="secondary" type="button" onclick={oncancel}>{t.cancel}</button>
 </div>
 

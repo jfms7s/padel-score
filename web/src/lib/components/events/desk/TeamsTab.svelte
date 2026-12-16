@@ -117,11 +117,23 @@
 								</span>
 								{#if status !== 'finished'}
 									<div class="actions">
-										<button class="secondary" type="button" disabled={busy} aria-label={t.renameLabel(teamText(team))} onclick={() => startRename(team)}>
+										<button
+											class="secondary"
+											type="button"
+											disabled={busy}
+											aria-label={t.renameLabel(teamText(team))}
+											onclick={() => startRename(team)}
+										>
 											{t.rename}
 										</button>
 										{#if status === 'setup'}
-											<button class="danger" type="button" disabled={busy} aria-label={t.removeLabel(teamText(team))} onclick={() => onremove(team)}>
+											<button
+												class="danger"
+												type="button"
+												disabled={busy}
+												aria-label={t.removeLabel(teamText(team))}
+												onclick={() => onremove(team)}
+											>
 												{t.remove}
 											</button>
 										{/if}

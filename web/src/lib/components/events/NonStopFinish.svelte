@@ -31,7 +31,9 @@
 {/if}
 <p class="hint">{strings.nonStop.computedPlacesHint}</p>
 <div class="actions">
-	<button class="primary" type="button" disabled={busy} onclick={() => onfinish()}>{busy ? t.finishing : t.finish}</button>
+	<button class="primary" type="button" disabled={busy} onclick={() => onfinish()}>
+		{busy ? t.finishing : t.finish}
+	</button>
 	<button class="secondary" type="button" onclick={oncancel}>{t.cancel}</button>
 </div>
 
