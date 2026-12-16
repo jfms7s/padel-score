@@ -40,8 +40,7 @@ function noPlayers(): PlayerSlots {
 
 export interface RecentMatch {
 	scorer_token: string;
-	/** Missing on entries saved before the share sheet needed it. */
-	spectator_token?: string;
+	spectator_token: string;
 	label: string;
 	created_at: number;
 }
@@ -170,7 +169,7 @@ const MAX_TIME = 8.64e15; // the largest time a Date can hold
 const isRecent = (v: unknown): v is RecentMatch =>
 	isObject(v) &&
 	typeof v.scorer_token === 'string' &&
-	(v.spectator_token === undefined || typeof v.spectator_token === 'string') &&
+	typeof v.spectator_token === 'string' &&
 	typeof v.label === 'string' &&
 	typeof v.created_at === 'number' &&
 	Number.isFinite(v.created_at) &&

@@ -183,18 +183,19 @@ describe('setup', () => {
 describe('recent matches', () => {
 	it('adds newest first, caps at 10, dedupes by token', () => {
 		const st = fakeStorage();
-		for (let i = 0; i < 12; i++) addRecent(st, { scorer_token: `t${i}`, label: `m${i}`, created_at: i });
+		for (let i = 0; i < 12; i++)
+			addRecent(st, { scorer_token: `t${i}`, spectator_token: 'v', label: `m${i}`, created_at: i });
 		const list = listRecent(st);
 		expect(list).toHaveLength(10);
 		expect(list[0].scorer_token).toBe('t11');
-		addRecent(st, { scorer_token: 't5', label: 'again', created_at: 99 });
+		addRecent(st, { scorer_token: 't5', spectator_token: 'v', label: 'again', created_at: 99 });
 		expect(listRecent(st)[0].label).toBe('again');
 		expect(listRecent(st).filter((r) => r.scorer_token === 't5')).toHaveLength(1);
 	});
 
 	it('removes one match by its scorer token', () => {
 		const st = fakeStorage();
-		for (const t of ['a', 'b', 'c']) addRecent(st, { scorer_token: t, label: t, created_at: 1 });
+		for (const t of ['a', 'b', 'c']) addRecent(st, { scorer_token: t, spectator_token: 'v', label: t, created_at: 1 });
 		removeRecent(st, 'b');
 		expect(listRecent(st).map((r) => r.scorer_token)).toEqual(['c', 'a']);
 		removeRecent(st, 'missing');
@@ -205,20 +206,26 @@ describe('recent matches', () => {
 	it('survives corrupt or unavailable storage', () => {
 		expect(listRecent(fakeStorage({ [RECENT_KEY]: '{x' }))).toEqual([]);
 		expect(
-			listRecent(fakeStorage({ [RECENT_KEY]: '[{"bad":1},{"scorer_token":"a","label":"l","created_at":1}]' }))
+			listRecent(
+				fakeStorage({
+					[RECENT_KEY]: '[{"bad":1},{"scorer_token":"a","spectator_token":"v","label":"l","created_at":1}]'
+				})
+			)
 		).toHaveLength(1);
 		expect(listRecent(throwing)).toEqual([]);
-		expect(() => addRecent(throwing, { scorer_token: 'a', label: 'l', created_at: 1 })).not.toThrow();
+		expect(() =>
+			addRecent(throwing, { scorer_token: 'a', spectator_token: 'v', label: 'l', created_at: 1 })
+		).not.toThrow();
 	});
 
-	it('keeps the spectator token, and entries saved before it existed', () => {
+	it('keeps the spectator token, and drops entries without one', () => {
 		const raw = JSON.stringify([
 			{ scorer_token: 'a', label: 'l', created_at: 1, spectator_token: 'v' },
 			{ scorer_token: 'b', label: 'l', created_at: 1 },
 			{ scorer_token: 'c', label: 'l', created_at: 1, spectator_token: 7 }
 		]);
 		const st = fakeStorage({ [RECENT_KEY]: raw });
-		expect(listRecent(st).map((r) => r.scorer_token)).toEqual(['a', 'b']);
+		expect(listRecent(st).map((r) => r.scorer_token)).toEqual(['a']);
 		expect(recentSpectator(st, 'a')).toBe('v');
 		expect(recentSpectator(st, 'b')).toBeNull();
 		expect(recentSpectator(throwing, 'a')).toBeNull();
@@ -284,7 +291,7 @@ describe('option sweep', () => {
 
 describe('recent entries', () => {
 	it('drops entries with a non-finite or out-of-range created_at', () => {
-		const e = (created_at: unknown) => ({ scorer_token: 't', label: 'l', created_at });
+		const e = (created_at: unknown) => ({ scorer_token: 't', spectator_token: 'v', label: 'l', created_at });
 		const raw = JSON.stringify([e(1), e(1e300), e(-1e300), e('x'), e(null)]);
 		expect(listRecent(fakeStorage({ [RECENT_KEY]: raw })).map((r) => r.created_at)).toEqual([1]);
 	});

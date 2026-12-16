@@ -148,11 +148,11 @@ describe('offlineRows', () => {
 	it('maps recent matches, whose created_at is in milliseconds', () => {
 		const recent: RecentMatch[] = [
 			{ scorer_token: 'a', spectator_token: 'v', label: 'One', created_at: NOW * 1000 },
-			{ scorer_token: 'b', label: 'Two', created_at: (NOW + 86_400) * 1000 }
+			{ scorer_token: 'b', spectator_token: 'w', label: 'Two', created_at: (NOW + 86_400) * 1000 }
 		];
 		expect(offlineRows(recent, 'UTC')).toEqual([
 			{ label: 'One', href: '/s/a#v=v', scorerToken: 'a', score: null, when: 'Wed 28 Oct', deletable: true },
-			{ label: 'Two', href: '/s/b', scorerToken: 'b', score: null, when: 'Thu 29 Oct', deletable: true }
+			{ label: 'Two', href: '/s/b#v=w', scorerToken: 'b', score: null, when: 'Thu 29 Oct', deletable: true }
 		]);
 	});
 });
