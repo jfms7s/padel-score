@@ -11,10 +11,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use support::seed::{memory_store, one_set};
 
-use padel_score_server::commands::{
-    Authority, Command, CommandOutcome, CommandRequest, FinalRequest, MatchView, apply_command,
-    record_final,
-};
 use padel_score_server::competitions::courts::{Court, courts_in, event_matches_in};
 use padel_score_server::competitions::tournament::bracket::{Layout, Plan, Pos, Side};
 use padel_score_server::competitions::tournament::store::{
@@ -22,7 +18,11 @@ use padel_score_server::competitions::tournament::store::{
 };
 use padel_score_server::competitions::view::court_state_by_token;
 use padel_score_server::competitions::{Competition, Kind, NewCompetition, Status};
-use padel_score_server::store::{EventState, Store, StoreError};
+use padel_score_server::matches::commands::{
+    Authority, Command, CommandOutcome, CommandRequest, FinalRequest, MatchView, apply_command,
+    record_final,
+};
+use padel_score_server::matches::store::{EventState, Store, StoreError};
 use padel_scoring::{FinalScore, SetScore, Team};
 use serde_json::{Value, json};
 use sqlx::{Row, SqlitePool};

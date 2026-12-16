@@ -14,10 +14,12 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{HeaderMap, HeaderValue, Request, StatusCode, header};
 use axum::middleware::map_request;
-use padel_score_server::accounts_store::NewUser;
+use padel_score_server::accounts::store::NewUser;
 use padel_score_server::api::now;
-use padel_score_server::commands::{Authority, FinalRequest, record_final};
-use padel_score_server::{AppState, Config, Store, db, router};
+use padel_score_server::config::Config;
+use padel_score_server::matches::commands::{Authority, FinalRequest, record_final};
+use padel_score_server::matches::store::Store;
+use padel_score_server::{AppState, db, router};
 use padel_scoring::{Player, Start, Team};
 use serde_json::{Value, json};
 use support::seed::one_set;
@@ -467,7 +469,7 @@ async fn lagged_stream_rereads_view() {
     // The fakes below never reach the store: they only fill the channel past its capacity so
     // the receiver lags. Their revisions (100+) are above anything stored, so if the stream
     // skipped the lag silently, the next frame would be a fake rather than the stored view.
-    let view: padel_score_server::commands::MatchView =
+    let view: padel_score_server::matches::commands::MatchView =
         serde_json::from_value(first.clone()).unwrap();
     // Overflow the channel (capacity 16) with fake views the store never had.
     for i in 0..20 {

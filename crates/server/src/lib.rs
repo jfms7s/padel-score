@@ -35,15 +35,9 @@ use tokio_util::sync::CancellationToken;
 use tower_http::classify::{ServerErrorsAsFailures, SharedClassifier};
 use tower_http::trace::{MakeSpan, TraceLayer};
 
-// These keep the old crate-root paths for the integration tests and main.rs.
-pub use accounts::store as accounts_store;
-pub use accounts::{auth, device, privacy};
-pub use agenda::{calendar, starting};
-pub use config::Config;
-pub use hub::Hub;
-pub use matches::store::Store;
-pub use matches::{commands, owned, results, store};
-pub use players::linking;
+use crate::config::Config;
+use crate::hub::Hub;
+use crate::matches::store::Store;
 
 #[derive(Clone)]
 pub struct AppState {

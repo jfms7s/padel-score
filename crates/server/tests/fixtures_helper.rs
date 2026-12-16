@@ -7,11 +7,11 @@
 
 mod support;
 
-use padel_score_server::commands::{
+use padel_score_server::db;
+use padel_score_server::matches::commands::{
     Authority, Command, CommandOutcome, CommandRequest, apply_command,
 };
-use padel_score_server::db;
-use padel_score_server::store::{NewMatch, Store, Teams};
+use padel_score_server::matches::store::{NewMatch, Store, Teams};
 use padel_scoring::{DecidingSet, DeuceRule, Format, Player, SetRules, SetsFormat, Start, Team};
 use serde_json::{Value, json};
 use support::fixtures::{check_text, normalise, normalise_clock, pin_int, pretty};

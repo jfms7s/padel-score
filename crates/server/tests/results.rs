@@ -7,12 +7,12 @@
 
 mod support;
 
-use padel_score_server::commands::{
+use padel_score_server::matches::commands::{
     Authority, Command, CommandOutcome, CommandRequest, MatchView, ReplaceRequest, apply_command,
     replace_from,
 };
-use padel_score_server::results::{self, FinalScore};
-use padel_score_server::store::{NewMatch, Store, StoredMatch};
+use padel_score_server::matches::results::{self, FinalScore};
+use padel_score_server::matches::store::{NewMatch, Store, StoredMatch};
 use padel_scoring::{DeuceRule, ErrorKind, Format, SetScore, Team};
 use sqlx::{Row, SqlitePool};
 use support::seed::{match_of, memory_store, one_set};
@@ -360,8 +360,8 @@ async fn backfill_follows_a_retracted_result() {
 
 // ---- history and records ----
 
+use padel_score_server::matches::results::{Cursor, Outcome, Record};
 use padel_score_server::players::{PlayerChange, PlayerSlots};
-use padel_score_server::results::{Cursor, Outcome, Record};
 
 fn timed() -> Format {
     Format::Timed {

@@ -8,12 +8,12 @@
 mod support;
 
 use axum::http::{Method, StatusCode};
-use padel_score_server::accounts_store::NewUser;
+use padel_score_server::accounts::store::NewUser;
 use padel_score_server::competitions::{Kind, NewCompetition, TeamChange};
 use padel_score_server::db;
-use padel_score_server::linking::{ClaimPreview, preview_in};
+use padel_score_server::matches::store::{NewMatch, Store, StoreError, Teams};
 use padel_score_server::players::PlayerSlots;
-use padel_score_server::store::{NewMatch, Store, StoreError, Teams};
+use padel_score_server::players::linking::{ClaimPreview, preview_in};
 use padel_scoring::{DecidingSet, DeuceRule, Format, Player, SetRules, SetsFormat, Start, Team};
 use serde_json::json;
 use sqlx::SqlitePool;
@@ -178,10 +178,10 @@ async fn my_links_are_newest_first_across_coordinators() {
     let old = player(&s, &ana, "Rui").await;
     let new = player(&s, &bia, "Rui C.").await;
     let mut tx = s.begin().await.unwrap();
-    padel_score_server::linking::link_in(&mut tx, &old, &rui, 10)
+    padel_score_server::players::linking::link_in(&mut tx, &old, &rui, 10)
         .await
         .unwrap();
-    padel_score_server::linking::link_in(&mut tx, &new, &rui, 20)
+    padel_score_server::players::linking::link_in(&mut tx, &new, &rui, 20)
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -202,13 +202,13 @@ async fn link_to_other_user_is_conflict() {
     let rui = player(&s, &ana, "Rui").await;
 
     let mut tx = s.begin().await.unwrap();
-    padel_score_server::linking::link_in(&mut tx, &rui, &u1, 10)
+    padel_score_server::players::linking::link_in(&mut tx, &rui, &u1, 10)
         .await
         .unwrap();
     tx.commit().await.unwrap();
 
     let mut tx = s.begin().await.unwrap();
-    let err = padel_score_server::linking::link_in(&mut tx, &rui, &u2, 20)
+    let err = padel_score_server::players::linking::link_in(&mut tx, &rui, &u2, 20)
         .await
         .unwrap_err();
     assert!(
@@ -219,7 +219,7 @@ async fn link_to_other_user_is_conflict() {
 
     // The same user again is a no-op, and keeps the first link time.
     let mut tx = s.begin().await.unwrap();
-    padel_score_server::linking::link_in(&mut tx, &rui, &u1, 30)
+    padel_score_server::players::linking::link_in(&mut tx, &rui, &u1, 30)
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -240,10 +240,10 @@ async fn overlapping_entries_cannot_both_link() {
     play(&s, &ana, [Some(&marta), None], [Some(&joao), None]).await;
 
     let mut tx = s.begin().await.unwrap();
-    padel_score_server::linking::link_in(&mut tx, &rui, &u, 10)
+    padel_score_server::players::linking::link_in(&mut tx, &rui, &u, 10)
         .await
         .unwrap();
-    let err = padel_score_server::linking::link_in(&mut tx, &rui_s, &u, 11)
+    let err = padel_score_server::players::linking::link_in(&mut tx, &rui_s, &u, 11)
         .await
         .unwrap_err();
     assert!(
@@ -251,7 +251,7 @@ async fn overlapping_entries_cannot_both_link() {
         "{err:?}"
     );
     // Entries with no shared match both link.
-    padel_score_server::linking::link_in(&mut tx, &marta, &u, 12)
+    padel_score_server::players::linking::link_in(&mut tx, &marta, &u, 12)
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -270,17 +270,17 @@ async fn overlapping_through_an_event_cannot_both_link() {
     placing(&pool, &rui_s, "ev1", 5).await;
     placing(&pool, &other, "ev2", 5).await;
     let mut tx = s.begin().await.unwrap();
-    padel_score_server::linking::link_in(&mut tx, &rui, &u, 10)
+    padel_score_server::players::linking::link_in(&mut tx, &rui, &u, 10)
         .await
         .unwrap();
-    let err = padel_score_server::linking::link_in(&mut tx, &rui_s, &u, 11)
+    let err = padel_score_server::players::linking::link_in(&mut tx, &rui_s, &u, 11)
         .await
         .unwrap_err();
     assert!(
         matches!(err, StoreError::Conflict("link_overlaps")),
         "{err:?}"
     );
-    padel_score_server::linking::link_in(&mut tx, &other, &u, 12)
+    padel_score_server::players::linking::link_in(&mut tx, &other, &u, 12)
         .await
         .unwrap();
 }
@@ -328,27 +328,27 @@ async fn overlapping_through_an_event_team_cannot_both_link() {
     // A team of a third event shares nothing with the others.
     event_with_teams(&s, &ana, &[[&solo, &x]]).await;
     let mut tx = s.begin().await.unwrap();
-    padel_score_server::linking::link_in(&mut tx, &rui, &u, 10)
+    padel_score_server::players::linking::link_in(&mut tx, &rui, &u, 10)
         .await
         .unwrap();
-    let err = padel_score_server::linking::link_in(&mut tx, &rui_s, &u, 11)
+    let err = padel_score_server::players::linking::link_in(&mut tx, &rui_s, &u, 11)
         .await
         .unwrap_err();
     assert!(
         matches!(err, StoreError::Conflict("link_overlaps")),
         "{err:?}"
     );
-    padel_score_server::linking::link_in(&mut tx, &marta, &u, 12)
+    padel_score_server::players::linking::link_in(&mut tx, &marta, &u, 12)
         .await
         .unwrap();
-    let err = padel_score_server::linking::link_in(&mut tx, &marta_s, &u, 13)
+    let err = padel_score_server::players::linking::link_in(&mut tx, &marta_s, &u, 13)
         .await
         .unwrap_err();
     assert!(
         matches!(err, StoreError::Conflict("link_overlaps")),
         "{err:?}"
     );
-    padel_score_server::linking::link_in(&mut tx, &solo, &u, 14)
+    padel_score_server::players::linking::link_in(&mut tx, &solo, &u, 14)
         .await
         .unwrap();
 }
@@ -367,7 +367,7 @@ async fn linked_entries_cannot_share_an_event() {
     let z = player(&s, &ana, "Z").await;
     let mut tx = s.begin().await.unwrap();
     for (p, who) in [(&rui, &u), (&rui_s, &u), (&vic, &v)] {
-        padel_score_server::linking::link_in(&mut tx, p, who, 10)
+        padel_score_server::players::linking::link_in(&mut tx, p, who, 10)
             .await
             .unwrap();
     }
@@ -469,10 +469,10 @@ async fn two_entries_of_one_account_in_one_match_is_422() {
     let rui = player(&s, &ana, "Rui").await;
     let rui_s = player(&s, &ana, "Rui S.").await;
     let mut tx = s.begin().await.unwrap();
-    padel_score_server::linking::link_in(&mut tx, &rui, &u, 10)
+    padel_score_server::players::linking::link_in(&mut tx, &rui, &u, 10)
         .await
         .unwrap();
-    padel_score_server::linking::link_in(&mut tx, &rui_s, &u, 11)
+    padel_score_server::players::linking::link_in(&mut tx, &rui_s, &u, 11)
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -574,7 +574,7 @@ async fn unlink_self_needs_own_link() {
         StoreError::NotFound
     ));
     let mut tx = s.begin().await.unwrap();
-    padel_score_server::linking::link_in(&mut tx, &rui, &u1, 10)
+    padel_score_server::players::linking::link_in(&mut tx, &rui, &u1, 10)
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -589,7 +589,7 @@ async fn unlink_self_needs_own_link() {
 // Link codes.
 
 use padel_score_server::AppState;
-use padel_score_server::linking::LINK_CODE_TTL_SECS;
+use padel_score_server::players::linking::LINK_CODE_TTL_SECS;
 
 /// Ana (admin, with a player "Rui") and Rui's own account.
 struct Qr {

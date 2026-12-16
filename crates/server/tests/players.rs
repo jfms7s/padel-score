@@ -1,8 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use padel_score_server::db;
+use padel_score_server::matches::store::{Store, StoreError};
 use padel_score_server::players::PlayerChange;
-use padel_score_server::store::{Store, StoreError};
 
 async fn store() -> Store {
     Store::new(db::connect("sqlite::memory:").await.unwrap())

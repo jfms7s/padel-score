@@ -10,12 +10,12 @@ mod support;
 #[path = "support/temp_db.rs"]
 mod temp_db;
 
-use padel_score_server::commands::{
+use padel_score_server::db;
+use padel_score_server::matches::commands::{
     Authority, Command, CommandOutcome, CommandRequest, FinalRequest, MAX_COMMANDS, MatchView,
     ReplaceRequest, apply_command, call_time_up, record_final, replace_from, set_start, view_of,
 };
-use padel_score_server::db;
-use padel_score_server::store::{EventState, NewMatch, Store, StoredEvent, StoredMatch};
+use padel_score_server::matches::store::{EventState, NewMatch, Store, StoredEvent, StoredMatch};
 use padel_scoring::{
     Current, DeuceRule, ErrorKind, Event, FinalScore, Format, Player, PointCall, SetScore, Start,
     Status, Team,
@@ -986,7 +986,7 @@ async fn typed_impossible_score_is_an_invalid_score_error() {
     .unwrap_err();
     assert!(matches!(
         err,
-        padel_score_server::store::StoreError::InvalidScore(
+        padel_score_server::matches::store::StoreError::InvalidScore(
             padel_scoring::InvalidScore::ImpossibleSet { index: 0 }
         )
     ));
@@ -1068,7 +1068,9 @@ async fn locked_match_refuses_scorer_commands() {
     };
     assert!(matches!(
         set_start(&s, &m, start, Authority::Scorer, NOW + 3).await,
-        Err(padel_score_server::store::StoreError::Conflict("locked"))
+        Err(padel_score_server::matches::store::StoreError::Conflict(
+            "locked"
+        ))
     ));
     for client_id in ["p1", "u1", "b1", "r1", "f2"] {
         assert!(s.find_result(&m.id, client_id).await.unwrap().is_none());
@@ -1124,12 +1126,12 @@ async fn set_start_changes_the_server_before_the_first_point() {
     };
     assert!(matches!(
         set_start(&s, &m, bad, Authority::Scorer, NOW + 1).await,
-        Err(padel_score_server::store::StoreError::InvalidRules(_))
+        Err(padel_score_server::matches::store::StoreError::InvalidRules(_))
     ));
     applied(run(&s, &m, live("c1", vec![point(Team::A)])).await);
     assert!(matches!(
         set_start(&s, &m, start, Authority::Owner, NOW + 2).await,
-        Err(padel_score_server::store::StoreError::Conflict(
+        Err(padel_score_server::matches::store::StoreError::Conflict(
             "already_started"
         ))
     ));
@@ -1137,7 +1139,7 @@ async fn set_start_changes_the_server_before_the_first_point() {
     applied(run(&s, &m, live("c2", vec![undo(1)])).await);
     assert!(matches!(
         set_start(&s, &m, start, Authority::Scorer, NOW + 2).await,
-        Err(padel_score_server::store::StoreError::Conflict(
+        Err(padel_score_server::matches::store::StoreError::Conflict(
             "already_started"
         ))
     ));

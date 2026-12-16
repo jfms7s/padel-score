@@ -10,7 +10,7 @@
 mod support;
 
 use axum::http::{Method, StatusCode, header};
-use padel_score_server::accounts_store::{INVITE_TTL_SECS, MAX_ACTIVE_INVITES};
+use padel_score_server::accounts::store::{INVITE_TTL_SECS, MAX_ACTIVE_INVITES};
 use padel_score_server::api::now;
 use serde_json::{Value, json};
 use support::*;

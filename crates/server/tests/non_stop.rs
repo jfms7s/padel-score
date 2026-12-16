@@ -7,9 +7,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use padel_score_server::commands::{
-    Authority, Command, CommandOutcome, CommandRequest, FinalRequest, apply_command, record_final,
-};
 use padel_score_server::competitions::courts::{EventMatchRow, event_matches_in};
 use padel_score_server::competitions::non_stop::clock::{
     COUNT_IN_MS, ClockAction, any_running_non_stop_in, clear_time_up_in, due_go_in, due_slots_in,
@@ -21,7 +18,10 @@ use padel_score_server::competitions::{
     Audience, Competition, Kind, NewCompetition, kinds, teams_in,
 };
 use padel_score_server::db;
-use padel_score_server::store::{Store, StoreError};
+use padel_score_server::matches::commands::{
+    Authority, Command, CommandOutcome, CommandRequest, FinalRequest, apply_command, record_final,
+};
+use padel_score_server::matches::store::{Store, StoreError};
 use padel_scoring::{DecidingSet, DeuceRule, FinalScore, Format, SetRules, SetsFormat, Team};
 use serde_json::{Value, json};
 use sqlx::{Row, SqlitePool};

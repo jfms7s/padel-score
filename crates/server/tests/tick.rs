@@ -163,7 +163,7 @@ async fn tick_runs_deadlines() {
     let rui = state
         .store
         .create_user(
-            padel_score_server::accounts_store::NewUser {
+            padel_score_server::accounts::store::NewUser {
                 email: "rui@x.test".into(),
                 display_name: "Rui".into(),
                 password_hash: "x".into(),

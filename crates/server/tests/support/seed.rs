@@ -1,11 +1,11 @@
 //! Store-level seeds shared by the tests that drive the `Store` directly: an in-memory store, the
 //! one-set format, a user with a placeholder hash (no argon2) and a board with the usual fields.
 
-use padel_score_server::accounts_store::NewUser;
+use padel_score_server::accounts::store::NewUser;
 use padel_score_server::boards::{NewBoard, WEEK_SECS};
 use padel_score_server::db;
+use padel_score_server::matches::store::{NewMatch, Store, Teams};
 use padel_score_server::scheduled::{Listing, NewScheduled};
-use padel_score_server::store::{NewMatch, Store, Teams};
 use padel_scoring::{DecidingSet, DeuceRule, Format, Player, SetRules, SetsFormat, Start, Team};
 use serde_json::Value;
 use sqlx::SqlitePool;

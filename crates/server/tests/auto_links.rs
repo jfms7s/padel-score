@@ -8,12 +8,12 @@
 mod support;
 
 use axum::http::{Method, StatusCode};
-use padel_score_server::accounts_store::NewUser;
+use padel_score_server::accounts::privacy::{Viewer, Visibility, viewer_of};
+use padel_score_server::accounts::store::NewUser;
 use padel_score_server::db;
-use padel_score_server::linking::auto_entry_in;
+use padel_score_server::matches::store::{NewMatch, Store, StoreError, Teams};
 use padel_score_server::players::PlayerSlots;
-use padel_score_server::privacy::{Viewer, Visibility, viewer_of};
-use padel_score_server::store::{NewMatch, Store, StoreError, Teams};
+use padel_score_server::players::linking::auto_entry_in;
 use padel_scoring::{DecidingSet, DeuceRule, Format, Player, SetRules, SetsFormat, Start, Team};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;

@@ -9,7 +9,7 @@
 mod temp_db;
 
 use padel_score_server::db;
-use padel_score_server::store::Store;
+use padel_score_server::matches::store::Store;
 use temp_db::TempDb;
 
 /// SQLite can roll a transaction back by itself (an I/O error, say). sqlx-sqlite 0.9.0 then failed

@@ -7,16 +7,16 @@
 
 mod support;
 
-use padel_score_server::commands::{
-    Authority, Command, CommandOutcome, CommandRequest, FinalRequest, apply_command, record_final,
-};
 use padel_score_server::competitions::courts::event_matches_in;
 use padel_score_server::competitions::places::{Place, places, validate_places};
 use padel_score_server::competitions::{
     Competition, Kind, MAX_TEAMS, NewCompetition, Status, TeamChange,
 };
+use padel_score_server::matches::commands::{
+    Authority, Command, CommandOutcome, CommandRequest, FinalRequest, apply_command, record_final,
+};
+use padel_score_server::matches::store::{Store, StoreError};
 use padel_score_server::players::PlayerChange;
-use padel_score_server::store::{Store, StoreError};
 use padel_scoring::{DeuceRule, FinalScore, Format, SetRules, Team};
 use serde_json::json;
 use sqlx::SqlitePool;
@@ -1013,7 +1013,7 @@ async fn event_match_in_history_has_event_context() {
     win_for_a(&s, &m.match_id).await;
     let quick = s
         .create_match(
-            padel_score_server::store::NewMatch {
+            padel_score_server::matches::store::NewMatch {
                 owner_user_id: Some(A.to_owned()),
                 ..match_of(one_set(), ["Ana", "Rui"], ["Eva", "Tiago"])
             },

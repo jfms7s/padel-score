@@ -18,10 +18,14 @@ use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use axum::response::{IntoResponse, Json};
 use axum::routing::get;
 use http_body_util::BodyExt;
-use padel_score_server::accounts_store::{NewUser, PollOutcome, SESSION_TTL_SECS};
+use padel_score_server::accounts::auth::{
+    AdminUser, AuthVia, CurrentUser, OptionalUser, SessionUser,
+};
+use padel_score_server::accounts::store::{NewUser, PollOutcome, SESSION_TTL_SECS};
 use padel_score_server::api::{ApiError, now};
-use padel_score_server::auth::{AdminUser, AuthVia, CurrentUser, OptionalUser, SessionUser};
-use padel_score_server::{AppState, Config, Store, db, router};
+use padel_score_server::config::Config;
+use padel_score_server::matches::store::Store;
+use padel_score_server::{AppState, db, router};
 use padel_scoring::{DecidingSet, DeuceRule, Format, Player, SetRules, SetsFormat, Start, Team};
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -108,7 +112,7 @@ async fn device_token(s: &Store, user_id: &str) -> String {
 fn cookie(state: &AppState, raw: &str) -> String {
     format!(
         "{}={raw}",
-        padel_score_server::auth::cookie_name(&state.config)
+        padel_score_server::accounts::auth::cookie_name(&state.config)
     )
 }
 

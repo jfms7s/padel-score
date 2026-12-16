@@ -10,7 +10,7 @@ mod support;
 use std::collections::HashSet;
 
 use padel_score_server::db;
-use padel_score_server::store::{
+use padel_score_server::matches::store::{
     EventState, NewMatch, Store, StoreError, Teams, append, mark, save_result, touch,
 };
 use padel_score_server::tokens::new_token;

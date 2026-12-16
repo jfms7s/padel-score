@@ -5,12 +5,12 @@
     clippy::panic
 )]
 
-use padel_score_server::accounts_store::{
+use padel_score_server::accounts::store::{
     DEVICE_CODE_TTL_SECS, DEVICE_POLL_INTERVAL_SECS, InviteStatus, MAX_ACTIVE_INVITES, NewUser,
     PollOutcome, SESSION_TTL_SECS, normalize_user_code,
 };
 use padel_score_server::db;
-use padel_score_server::store::{NewMatch, Store, StoreError, Teams};
+use padel_score_server::matches::store::{NewMatch, Store, StoreError, Teams};
 use padel_scoring::{DecidingSet, DeuceRule, Format, Player, SetRules, SetsFormat, Start, Team};
 use sqlx::{AssertSqlSafe, Row, SqlitePool};
 

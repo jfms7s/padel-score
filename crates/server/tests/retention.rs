@@ -10,9 +10,10 @@ mod support;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use padel_score_server::AppState;
+use padel_score_server::config::Config;
+use padel_score_server::matches::store::{EventState, NewMatch, Store, append};
 use padel_score_server::retention::{RETENTION_SECS, purge_inactive, purge_once};
-use padel_score_server::store::{EventState, NewMatch, Store, append};
-use padel_score_server::{AppState, Config};
 use padel_scoring::{Event, Team};
 use sqlx::SqlitePool;
 use support::seed::{best_of_3, match_of, memory_store};
@@ -25,7 +26,7 @@ fn new_match() -> NewMatch {
 }
 
 /// A match whose last activity was `idle` seconds before `NOW`, with one event and one result.
-async fn idle_match(store: &Store, idle: i64) -> padel_score_server::store::StoredMatch {
+async fn idle_match(store: &Store, idle: i64) -> padel_score_server::matches::store::StoredMatch {
     let m = store.create_match(new_match(), NOW - idle).await.unwrap();
     let mut tx = store.begin().await.unwrap();
     append(&mut tx, &m.id, 1, Event::Point(Team::A), "c1", NOW - idle)
@@ -35,7 +36,7 @@ async fn idle_match(store: &Store, idle: i64) -> padel_score_server::store::Stor
     m
 }
 
-async fn exists(store: &Store, m: &padel_score_server::store::StoredMatch) -> bool {
+async fn exists(store: &Store, m: &padel_score_server::matches::store::StoredMatch) -> bool {
     store
         .by_scorer_token(&m.scorer_token)
         .await

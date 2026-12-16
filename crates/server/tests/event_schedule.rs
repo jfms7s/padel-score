@@ -16,7 +16,7 @@ use padel_score_server::api::now;
 use padel_score_server::competitions::non_stop::clock::ClockAction;
 use padel_score_server::competitions::tournament::store::Choice;
 use padel_score_server::competitions::{Competition, CompetitionChange, NewCompetition, Status};
-use padel_score_server::store::StoreError;
+use padel_score_server::matches::store::StoreError;
 use padel_scoring::{DeuceRule, Format};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;

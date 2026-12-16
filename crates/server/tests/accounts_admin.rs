@@ -16,9 +16,9 @@ use std::sync::{Arc, Mutex};
 use axum::Router;
 use axum::extract::connect_info::MockConnectInfo;
 use axum::http::{Method, StatusCode};
-use padel_score_server::accounts_store::RESET_TTL_SECS;
+use padel_score_server::accounts::store::RESET_TTL_SECS;
 use padel_score_server::api::now;
-use padel_score_server::store::Teams;
+use padel_score_server::matches::store::Teams;
 use padel_score_server::{AppState, router, trace_layer};
 use padel_scoring::{DecidingSet, DeuceRule, Format, Player, SetRules, SetsFormat, Start, Team};
 use serde_json::{Value, json};
@@ -406,7 +406,7 @@ async fn reset_with_invalid_code_skips_the_hash() {
     // Hold every hash permit: a reset that hashed would wait for one.
     let permits = state.password_permits.clone();
     let _held = permits
-        .acquire_many_owned(padel_score_server::auth::HASH_PERMITS as u32)
+        .acquire_many_owned(padel_score_server::accounts::auth::HASH_PERMITS as u32)
         .await
         .unwrap();
     let res = tokio::time::timeout(
@@ -433,7 +433,7 @@ async fn reset_with_used_code_skips_the_hash() {
     );
     let permits = state.password_permits.clone();
     let _held = permits
-        .acquire_many_owned(padel_score_server::auth::HASH_PERMITS as u32)
+        .acquire_many_owned(padel_score_server::accounts::auth::HASH_PERMITS as u32)
         .await
         .unwrap();
     let res = tokio::time::timeout(
@@ -557,7 +557,7 @@ async fn codes_never_appear_in_logs() {
     let m = state
         .store
         .create_match(
-            padel_score_server::store::NewMatch {
+            padel_score_server::matches::store::NewMatch {
                 format: Format::Sets(SetRules {
                     deuce: DeuceRule::Advantage,
                     sets: SetsFormat::One,

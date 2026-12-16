@@ -11,13 +11,13 @@
 mod support;
 
 use axum::http::{Method, StatusCode};
+use padel_score_server::agenda::starting::{StartedFrom, create_match_from};
 use padel_score_server::api::now;
 use padel_score_server::db;
+use padel_score_server::matches::store::{NewMatch, Store, StoreError};
 use padel_score_server::scheduled::{
     Listing, NewScheduled, ScheduledChange, ScheduledState, ScheduledView,
 };
-use padel_score_server::starting::{StartedFrom, create_match_from};
-use padel_score_server::store::{NewMatch, Store, StoreError};
 use padel_scoring::{Player, Start, Team};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
@@ -467,7 +467,10 @@ async fn start_needs_four_and_the_window() {
     assert!(matches!(players.from, StartedFrom::Scheduled { .. }));
 }
 
-fn new_match(owner: &str, players: &padel_score_server::starting::StartPlayers) -> NewMatch {
+fn new_match(
+    owner: &str,
+    players: &padel_score_server::agenda::starting::StartPlayers,
+) -> NewMatch {
     let id = |i: usize| Some(players.players[i].player_id.clone());
     NewMatch {
         owner_user_id: Some(owner.to_owned()),
@@ -916,7 +919,7 @@ async fn with_linked_entry() -> (Store, SqlitePool, String, ScheduledView, Strin
 async fn calendar_match_players(s: &Store, user: &str) -> Option<Vec<Option<String>>> {
     let cal = s.calendar(user, 0, T0).await.unwrap();
     cal.items.into_iter().find_map(|i| match i {
-        padel_score_server::calendar::CalendarItem::Match { players, .. } => Some(players),
+        padel_score_server::agenda::calendar::CalendarItem::Match { players, .. } => Some(players),
         _ => None,
     })
 }

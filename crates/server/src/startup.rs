@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use tracing_subscriber::EnvFilter;
 
-use crate::{AppState, Config, Store, db};
+use crate::config::Config;
+use crate::matches::store::Store;
+use crate::{AppState, db};
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -84,13 +86,13 @@ pub async fn prepare_state(config: Config) -> Result<AppState, BoxError> {
     crate::accounts::init_setup_code(&state).await?;
     // Hash the dummy now, so the first unknown-email login is not a timing outlier. A server
     // that cannot hash fails closed instead of serving logins.
-    if let Err(error) = crate::auth::warm_dummy(&state.password_permits).await {
+    if let Err(error) = crate::accounts::auth::warm_dummy(&state.password_permits).await {
         tracing::error!(%error, "cannot start");
         std::process::exit(1);
     }
     // History reads `match_results`; fill it for matches finished before it existed. A failure
     // only leaves those old matches out of history until the next boot.
-    match crate::results::backfill(&state.store).await {
+    match crate::matches::results::backfill(&state.store).await {
         Ok(inserted) => tracing::info!(inserted, "match results backfilled"),
         Err(error) => tracing::error!(%error, "match results backfill failed"),
     }

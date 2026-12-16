@@ -7,12 +7,12 @@
 
 mod support;
 
-use padel_score_server::commands::{
-    Authority, Command, CommandOutcome, CommandRequest, apply_command,
-};
 use padel_score_server::competitions::courts::{EventMatchRow, MAX_COURTS, courts_in};
 use padel_score_server::competitions::{Competition, Kind, NewCompetition};
-use padel_score_server::store::{NewMatch, Store, StoreError, Teams};
+use padel_score_server::matches::commands::{
+    Authority, Command, CommandOutcome, CommandRequest, apply_command,
+};
+use padel_score_server::matches::store::{NewMatch, Store, StoreError, Teams};
 use padel_scoring::{Player, Start, Team};
 use sqlx::{Row, SqlitePool};
 use support::seed::{match_of, memory_store, one_set};

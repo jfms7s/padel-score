@@ -12,11 +12,11 @@
 
 mod support;
 
-use padel_score_server::commands::{
+use padel_score_server::db;
+use padel_score_server::matches::commands::{
     Authority, Command, CommandOutcome, CommandRequest, MatchView, apply_command, view_of,
 };
-use padel_score_server::db;
-use padel_score_server::store::{NewMatch, Store, Teams};
+use padel_score_server::matches::store::{NewMatch, Store, Teams};
 use padel_scoring::{DecidingSet, DeuceRule, Format, Player, SetRules, SetsFormat, Start, Team};
 use support::fixtures::check_json;
 

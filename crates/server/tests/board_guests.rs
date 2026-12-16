@@ -7,12 +7,12 @@
 
 mod support;
 
+use padel_score_server::agenda::starting::{StartedFrom, create_match_from};
 use padel_score_server::boards::{
     BoardChange, BoardView, MAX_BOARD_MEMBERS, MAX_PIECES_PER_MEMBER, NewBoard, WEEK_SECS,
 };
 use padel_score_server::db;
-use padel_score_server::starting::{StartedFrom, create_match_from};
-use padel_score_server::store::{NewMatch, Store, StoreError};
+use padel_score_server::matches::store::{NewMatch, Store, StoreError};
 use sqlx::SqlitePool;
 use support::seed::{match_of, one_set, user};
 

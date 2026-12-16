@@ -14,14 +14,14 @@ use std::time::Duration;
 
 use axum::http::{Method, StatusCode, header};
 use padel_score_server::clock::now_ms;
-use padel_score_server::commands::{
-    Authority, Command, CommandOutcome, CommandRequest, FinalRequest, MatchView, ReplaceRequest,
-    apply_command, record_final, replace_from, view_of,
-};
 use padel_score_server::competitions::non_stop::clock::{COUNT_IN_MS, ClockAction};
 use padel_score_server::competitions::non_stop::runner::{end_slot, fire_due, go_slot, run_clock};
 use padel_score_server::competitions::{Audience, Kind, NewCompetition, competition_in, kinds};
-use padel_score_server::store::{Store, events_in, match_by_id_in};
+use padel_score_server::matches::commands::{
+    Authority, Command, CommandOutcome, CommandRequest, FinalRequest, MatchView, ReplaceRequest,
+    apply_command, record_final, replace_from, view_of,
+};
+use padel_score_server::matches::store::{Store, events_in, match_by_id_in};
 use padel_score_server::{AppState, hub::Subscription};
 use padel_scoring::{DeuceRule, Event, FinalScore, Format, Status, Team};
 use serde_json::{Value, json};

@@ -16,11 +16,13 @@ use axum::body::Body;
 use axum::extract::connect_info::MockConnectInfo;
 use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use http_body_util::BodyExt;
+use padel_score_server::accounts::auth::cookie_name;
 use padel_score_server::accounts::init_setup_code;
-use padel_score_server::accounts_store::{NewUser, PollOutcome};
+use padel_score_server::accounts::store::{NewUser, PollOutcome};
 use padel_score_server::api::now;
-use padel_score_server::auth::cookie_name;
-use padel_score_server::{AppState, Config, Store, db, router};
+use padel_score_server::config::Config;
+use padel_score_server::matches::store::Store;
+use padel_score_server::{AppState, db, router};
 use padel_scoring::{DecidingSet, DeuceRule, Format, Player, SetRules, SetsFormat, Start, Team};
 use serde_json::{Value, json};
 use tower::ServiceExt;
@@ -340,7 +342,7 @@ async fn login_replaces_presented_session() {
 #[tokio::test]
 async fn unknown_email_wrong_password_and_disabled_user_look_identical() {
     let (state, app, _) = with_admin().await;
-    let hash = padel_score_server::auth::hash_password(&state.password_permits, PASSWORD)
+    let hash = padel_score_server::accounts::auth::hash_password(&state.password_permits, PASSWORD)
         .await
         .unwrap();
     let user = state

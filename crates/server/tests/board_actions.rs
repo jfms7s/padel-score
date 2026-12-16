@@ -11,7 +11,7 @@ mod support;
 
 use axum::http::{Method, StatusCode};
 use padel_score_server::boards::{BoardView, GameState, NewBoard, RequestKind, WEEK_SECS};
-use padel_score_server::store::{Store, StoreError};
+use padel_score_server::matches::store::{Store, StoreError};
 use padel_scoring::{DecidingSet, DeuceRule, Format, Player, SetRules, SetsFormat, Start, Team};
 use serde_json::Value;
 use sqlx::SqlitePool;

@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use padel_score_server::Config;
+use padel_score_server::config::Config;
 use padel_score_server::startup::{
     config_warnings, ensure_db_dir, healthcheck, healthcheck_within, log_config_warnings,
     prepare_state, run_healthcheck,

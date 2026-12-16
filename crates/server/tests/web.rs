@@ -6,7 +6,9 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use http_body_util::BodyExt;
-use padel_score_server::{AppState, Config, Store, db, router};
+use padel_score_server::config::Config;
+use padel_score_server::matches::store::Store;
+use padel_score_server::{AppState, db, router};
 use tower::ServiceExt;
 
 async fn app() -> axum::Router {

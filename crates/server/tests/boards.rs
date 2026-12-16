@@ -12,7 +12,7 @@ use padel_score_server::boards::{
     WEEK_SECS,
 };
 use padel_score_server::db;
-use padel_score_server::store::{Store, StoreError};
+use padel_score_server::matches::store::{Store, StoreError};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 use support::seed::user;
