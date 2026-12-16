@@ -172,15 +172,6 @@ describe('setup', () => {
 		expect(loadLastSetup(st).serve).toEqual({ team: 'b', first: { a: 0, b: 1 } });
 	});
 
-	it('loads the old firstServer + otherFirstServer shape losslessly', () => {
-		const { serve: _s, ...rest } = named();
-		const old = (firstServer: object, otherFirstServer: number) =>
-			fakeStorage({ [LAST_SETUP_KEY]: JSON.stringify({ ...rest, firstServer, otherFirstServer }) });
-		expect(loadLastSetup(old({ team: 'a', index: 0 }, 0)).serve).toEqual({ team: 'a', first: { a: 0, b: 0 } });
-		expect(loadLastSetup(old({ team: 'b', index: 0 }, 1)).serve).toEqual({ team: 'b', first: { a: 1, b: 0 } });
-		expect(loadLastSetup(old({ team: 'b', index: 1 }, 0)).serve).toEqual({ team: 'b', first: { a: 0, b: 1 } });
-	});
-
 	it('a stored setup with no serve fields keeps its rules and defaults the serve', () => {
 		const { serve: _s, ...rest } = named({ deuce: 'star_point' });
 		const loaded = loadLastSetup(fakeStorage({ [LAST_SETUP_KEY]: JSON.stringify(rest) }));
@@ -281,10 +272,6 @@ describe('option sweep', () => {
 	it('a saved bad serve choice falls back to the default', () => {
 		const { serve: _s, ...rest } = named();
 		for (const bad of [
-			{ firstServer: { team: 'a', index: 2 }, otherFirstServer: 0 },
-			{ firstServer: { team: 'c', index: 0 }, otherFirstServer: 0 },
-			{ firstServer: { team: 'a', index: 0 }, otherFirstServer: 5 },
-			{ firstServer: { team: 'a', index: 0 } },
 			{ serveTeam: 'c', serveFirst: { a: 0, b: 0 } },
 			{ serveTeam: 'a', serveFirst: { a: 2, b: 0 } },
 			{ serveTeam: 'a' }

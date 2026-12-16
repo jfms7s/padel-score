@@ -122,26 +122,11 @@ function parseTeamServe(serveTeam: unknown, serveFirst: unknown): ServeOrder | n
 	return { team: serveTeam as Team, first: { a: serveFirst.a as 0 | 1, b: serveFirst.b as 0 | 1 } };
 }
 
-/** The serve choice as stored before: the engine's start, `firstServer` and `otherFirstServer`. Null if invalid. */
-function parseStartServe(firstServer: unknown, otherFirstServer: unknown): ServeOrder | null {
-	if (!isObject(firstServer) || !oneOf(['a', 'b'], firstServer.team) || !oneOf([0, 1], firstServer.index)) return null;
-	if (!oneOf([0, 1], otherFirstServer)) return null;
-	return fromStart({
-		first_server: { team: firstServer.team as Team, index: firstServer.index as number },
-		other_first_server: otherFirstServer as number
-	});
-}
-
-/**
- * The remembered serve choice: `serveTeam` + `serveFirst` today, `firstServer` +
- * `otherFirstServer` (the engine's start) before. Null if what is there is invalid; a setup
- * with neither shape gets the default.
- */
+/** The remembered serve choice: `serveTeam` + `serveFirst`. Null if invalid; a setup without them gets the default. */
 function parseServe(raw: Record<string, unknown>): ServeOrder | null {
-	const { serveTeam, serveFirst, firstServer, otherFirstServer } = raw;
-	if (serveTeam !== undefined || serveFirst !== undefined) return parseTeamServe(serveTeam, serveFirst);
-	if (firstServer === undefined && otherFirstServer === undefined) return defaultServeOrder();
-	return parseStartServe(firstServer, otherFirstServer);
+	const { serveTeam, serveFirst } = raw;
+	if (serveTeam === undefined && serveFirst === undefined) return defaultServeOrder();
+	return parseTeamServe(serveTeam, serveFirst);
 }
 
 function parseSetup(raw: unknown): Setup | null {
