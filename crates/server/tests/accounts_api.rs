@@ -22,6 +22,7 @@ use padel_score_server::accounts::store::{NewUser, PollOutcome};
 use padel_score_server::api::now;
 use padel_score_server::config::Config;
 use padel_score_server::matches::store::Store;
+use padel_score_server::ratelimit::{Limits, RateLimiter};
 use padel_score_server::{AppState, db, router};
 use padel_scoring::{DecidingSet, DeuceRule, Format, Player, SetRules, SetsFormat, Start, Team};
 use serde_json::{Value, json};
@@ -161,6 +162,23 @@ async fn with_admin() -> (AppState, Router, String) {
     assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
     let raw = res.session(&state).unwrap();
     (state, app, raw)
+}
+
+/// Per-address login budget and window the rate-limit tests run with: a small budget keeps the
+/// debug-build argon2 work short, and a one-hour window cannot expire mid-test however slow the
+/// machine is (the production 60 a minute would let early attempts age out).
+const TEST_IP_LIMIT: u32 = 8;
+const TEST_WINDOW_SECS: i64 = 3600;
+
+/// `with_admin`, with login limiters whose window outlasts any test run.
+async fn with_admin_long_windows() -> AppState {
+    let (mut state, _, _) = with_admin().await;
+    state.limits = Arc::new(Limits {
+        login_ip: RateLimiter::new(TEST_IP_LIMIT, TEST_WINDOW_SECS),
+        login_email: RateLimiter::new(5, TEST_WINDOW_SECS),
+        ..Limits::new()
+    });
+    state
 }
 
 async fn device_token(s: &Store, user_id: &str) -> String {
@@ -386,7 +404,7 @@ async fn unknown_email_wrong_password_and_disabled_user_look_identical() {
 
 #[tokio::test]
 async fn login_is_rate_limited_per_email_and_ip() {
-    let (state, _, _) = with_admin().await;
+    let state = with_admin_long_windows().await;
     // Per email: 5 failures a minute, from any address.
     for i in 0..5u8 {
         let res = login(&app_from(&state, 10 + i), ADMIN, "wrong password").await;
@@ -400,10 +418,13 @@ async fn login_is_rate_limited_per_email_and_ip() {
         .unwrap()
         .parse()
         .unwrap();
-    assert!((1..=60).contains(&retry), "{retry}");
-    // Per address: 60 failures a minute, across emails.
+    assert!(
+        (1..=TEST_WINDOW_SECS.cast_unsigned()).contains(&retry),
+        "{retry}"
+    );
+    // Per address: `TEST_IP_LIMIT` failures a window, across emails.
     let app = app_from(&state, 99);
-    for i in 0..60 {
+    for i in 0..TEST_IP_LIMIT {
         let res = login(&app, &format!("n{i}@x.test"), "wrong password").await;
         assert_eq!(res.status, StatusCode::UNAUTHORIZED, "attempt {i}");
     }
@@ -790,14 +811,14 @@ async fn successful_password_change_refunds_limits() {
 
 #[tokio::test]
 async fn ip_refusal_does_not_create_email_windows() {
-    let (state, _, _) = with_admin().await;
+    let state = with_admin_long_windows().await;
     let app = app_from(&state, 77);
-    for i in 0..60 {
+    for i in 0..TEST_IP_LIMIT {
         let res = login(&app, &format!("n{i}@x.test"), "wrong password").await;
         assert_eq!(res.status, StatusCode::UNAUTHORIZED, "attempt {i}");
     }
     let before = state.limits.login_email.len();
-    assert_eq!(before, 60);
+    assert_eq!(before, TEST_IP_LIMIT as usize);
     for i in 0..5 {
         let res = login(&app, &format!("fresh{i}@x.test"), "wrong password").await;
         assert_eq!(res.status, StatusCode::TOO_MANY_REQUESTS);
