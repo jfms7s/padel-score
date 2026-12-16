@@ -1,4 +1,4 @@
-//! The tournament kind. Owned by phase 7: phase 8 never edits this file.
+//! The tournament kind.
 
 pub mod bracket;
 pub mod store;
@@ -63,7 +63,7 @@ pub async fn on_start(tx: &mut Tx<'_>, ev: &Competition, now: i64) -> Result<(),
 /// A bracket match's result changed (a point, an undo or a typed result): move its winner and
 /// loser on. While the event runs, the bracket's plan is carried out as it is. After Finish no
 /// match can be made or taken off a court, so a plan that would create or withdraw one becomes
-/// a hold on the match instead (decision 8); any other plan is carried out and, if the bracket
+/// a hold on the match instead; any other plan is carried out and, if the bracket
 /// is then complete and its places are valid, the placings are written again with the event's
 /// `finished_at` (invalid places leave the placings as they were).
 ///

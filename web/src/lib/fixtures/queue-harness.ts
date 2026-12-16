@@ -118,7 +118,7 @@ export function harness(answers: Answer<CommandRequest>[], opts: HarnessOptions 
 	});
 	return {
 		queue,
-		/** The Task 9 tests' name for it. */
+		/** The name the live-sending tests use for it. */
 		sender: queue,
 		storage,
 		sent,

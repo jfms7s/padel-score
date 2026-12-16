@@ -107,7 +107,7 @@ export function saveLayout(storage: StorageLike, layout: Layout): void {
 	try {
 		storage.setItem(LAYOUT_KEY, layout);
 	} catch {
-		// A convenience.
+		// Not remembered: storage may be blocked, and the layout is only a preference.
 	}
 }
 

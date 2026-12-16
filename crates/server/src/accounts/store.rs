@@ -599,8 +599,6 @@ async fn device_code_by_user_code_in(
 }
 
 impl Store {
-    // Users.
-
     pub async fn user_count(&self) -> Result<i64, StoreError> {
         Ok(sqlx::query_scalar("SELECT COUNT(*) FROM users")
             .fetch_one(self.pool())
@@ -735,8 +733,6 @@ impl Store {
         Ok(())
     }
 
-    // Sessions.
-
     /// A new 30-day session; returns the raw cookie value.
     pub async fn create_session(&self, user_id: &str, now: i64) -> Result<String, StoreError> {
         let raw = new_token();
@@ -799,8 +795,6 @@ impl Store {
             .await?;
         Ok(done.rows_affected())
     }
-
-    // Invites.
 
     /// A new 7-day invite. A user may hold [`MAX_ACTIVE_INVITES`] active ones
     /// (`Conflict("too_many_invites")` past that); used, revoked and expired ones do not count.
@@ -944,8 +938,6 @@ impl Store {
         Ok(user)
     }
 
-    // Password resets.
-
     /// A 24-hour, single-use reset code for `user_id`, made by the admin `created_by`. Returns
     /// the raw code. An unknown user is `NotFound`.
     pub async fn create_reset(
@@ -1027,8 +1019,6 @@ impl Store {
         tx.commit().await?;
         Ok(user_id)
     }
-
-    // The device-code flow.
 
     /// Start a 10-minute device flow for a device called `name`. A user code that collides with
     /// a live one is drawn again.
@@ -1172,8 +1162,6 @@ impl Store {
         Ok(outcome)
     }
 
-    // Device tokens.
-
     /// The user behind a device token, with the token's id; `None` when it is unknown or
     /// revoked, or the user is disabled. Records `last_used_at`, at most once per
     /// [`LAST_USED_RESOLUTION_SECS`].
@@ -1251,8 +1239,6 @@ impl Store {
         Ok(())
     }
 
-    // Owned matches.
-
     /// The candidates for the user's live matches: their newest [`OWNED_MATCH_CANDIDATES`]
     /// matches by last activity, newest first, leaving out those with a `match_results` row
     /// (every finished owned match has one) and event matches not on a court now (a queued event
@@ -1293,8 +1279,6 @@ impl Store {
             .await?;
         Ok(row.as_ref().map(match_from_row).transpose()?)
     }
-
-    // Retention.
 
     /// Delete expired sessions, invites, device codes, reset codes and link codes, in one transaction.
     pub async fn purge_expired_auth(&self, now: i64) -> Result<PurgedAuth, StoreError> {

@@ -68,8 +68,6 @@ export function playerMessage(e: unknown): string {
 	return authMessage(e);
 }
 
-// ---- pure helpers --------------------------------------------------------------------------
-
 /** At most this many suggestions under a name field. */
 const MAX_SUGGESTIONS = 6;
 

@@ -798,7 +798,7 @@ fn command_wire_shape() {
     assert_eq!(req.commands, vec![point(Team::B)]);
 }
 
-// Typed results, the coordinator lock and choosing the server (phase 6).
+// Typed results, the coordinator lock and choosing the server.
 
 const OWNER: &str = "user-ana";
 

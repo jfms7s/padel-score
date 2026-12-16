@@ -1,9 +1,8 @@
 <!--
-	Owned by phase 6 (the events foundation). The body of the coordinator's Finish screen. When
+	The body of the coordinator's Finish screen. When
 	the kind leaves the places to the coordinator (`places_computed` is false) it shows the
 	hand-ordering editor; when the kind computes them, it hands over to the kind's own component,
-	which finishes with no places. Phases 7 and 8 fill in their own component and flip their
-	`computes_places`; this file stays as it is.
+	which finishes with no places.
 -->
 <script lang="ts">
 	import type { EventDetail, Place } from '#lib/types.ts';

@@ -1,5 +1,5 @@
 //! The calendar: one list over my games, events and matches, what waits for my answer, and what
-//! is open to join (Task 18). Store tests use an explicit clock from `T0`; the route test the
+//! is open to join. Store tests use an explicit clock from `T0`; the route test the
 //! real one.
 
 #![allow(

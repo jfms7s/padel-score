@@ -1,5 +1,5 @@
 <!--
-	Owned by phase 7 (the tournament). The tournament's own settings on the new-event form: one switch,
+	The tournament's own settings on the new-event form: one switch,
 	"Losers keep playing" (off unless the settings say otherwise), and the team counts that work.
 -->
 <script lang="ts">

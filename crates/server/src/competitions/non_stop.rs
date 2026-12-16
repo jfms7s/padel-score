@@ -1,4 +1,4 @@
-//! The non-stop kind. Owned by phase 8: phase 7 never edits this file. Every match is made at
+//! The non-stop kind. Every match is made at
 //! start (`schedule`), the clock runs one slot at a time (`clock`), and the standings are
 //! worked out on read from `match_results` (`standings`).
 
@@ -268,7 +268,7 @@ pub async fn computed_places(
     Ok(Some(places_of(&standings_in(conn, &ev.id, &teams).await?)))
 }
 
-/// Whether the event has a schedule. A non-stop started under v0.5.0 (before phase 8) has none:
+/// Whether the event has a schedule. A non-stop started under v0.5.0 has none:
 /// its matches were made by hand and its places typed at Finish.
 async fn has_slots_in(conn: &mut SqliteConnection, event_id: &str) -> Result<bool, StoreError> {
     let found: Option<i64> =
@@ -331,7 +331,7 @@ async fn shape_in(conn: &mut SqliteConnection, event_id: &str) -> Result<(i64, i
     .await?)
 }
 
-/// The non-stop's part of the event view: see the plan's wire shapes. The coordinator and
+/// The non-stop's part of the event view. The coordinator and
 /// spectators get the same (it holds no token); a court gets the clock of its match.
 pub async fn kind_data(
     conn: &mut SqliteConnection,

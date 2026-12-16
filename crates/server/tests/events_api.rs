@@ -1,4 +1,4 @@
-//! The coordinator's event routes and the live event stream (phase 6, Task 6).
+//! The coordinator's event routes and the live event stream.
 
 #![allow(
     clippy::unwrap_used,
@@ -819,9 +819,9 @@ async fn rotate_ends_old_fence_stream() {
     assert_eq!(res.status, StatusCode::NOT_FOUND);
 }
 
-/// Phase 6 finished with places the coordinator typed. No kind takes typed places now: a
+/// Finish used to take places the coordinator typed. No kind takes typed places now: a
 /// non-stop's Finish works them out from its standings and ignores any it is sent (here, one
-/// place that would not tile the field, which phase 6 refused with 422).
+/// place that would not tile the field, which used to be refused with 422).
 #[tokio::test]
 async fn finish_via_api_writes_placings() {
     let (state, pool, app, _admin, raw) = with_admin().await;

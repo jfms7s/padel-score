@@ -1,6 +1,6 @@
-// The tournament's bracket (phase 7): the shapes of the server's `kind_data`, the pure helpers
+// The tournament's bracket: the shapes of the server's `kind_data`, the pure helpers
 // the bracket screens share (sections, slot and court texts, scores), and the coordinator's
-// three bracket calls. Kept apart from `types.ts`, which phase 6 owns.
+// three bracket calls.
 
 import { accountRequest } from './api';
 import { teamText } from './events';

@@ -1193,7 +1193,7 @@ async fn early_correction_after_finish_is_held() {
 #[tokio::test]
 async fn finished_event_never_withdraws() {
     // After Finish no match can be made or taken off a court, so a plan that would withdraw a
-    // match becomes a hold (decision 8). Every bracket match has a result by then, so this
+    // match becomes a hold. Every bracket match has a result by then, so this
     // state is forced: SF1's log and result are removed by hand to make it "not started".
     let (s, pool) = memory_store().await;
     let (ev, _) = event(&s, full(), 8, 2).await;

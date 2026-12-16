@@ -1,7 +1,7 @@
 <!--
-	Owned by phase 6 (the events foundation). The part of the event screen that belongs to its
+	The part of the event screen that belongs to its
 	kind (the bracket, the standings), for the coordinator or a spectator: it hands the event to
-	the kind's own component. Phases 7 and 8 fill those in. `parts` (the coordinator desk) asks a
+	the kind's own component. `parts` (the coordinator desk) asks a
 	non-stop for only its clock or only its tables, and `clockVariant` for the clock's layout; a
 	tournament has no clock to show.
 -->

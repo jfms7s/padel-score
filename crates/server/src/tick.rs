@@ -47,7 +47,7 @@ pub async fn tick_once(state: &AppState, now: i64) -> TickReport {
         Err(error) => tracing::error!(%error, "24h reminder job failed"),
     }
     if report.closed_signups + report.reminders > 0 {
-        // A cancelled event or a reminder queued notices.
+        // Closing sign-ups and queued reminders both queue notices.
         state.push.wake();
     }
     report

@@ -21,8 +21,6 @@ export const START_WINDOW_SECS = 1800;
 /** A match that was not started is past this long after its start (server `MATCH_SECS`). */
 export const MATCH_SECS = 5400;
 
-// ---- calls -------------------------------------------------------------------------------
-
 /** 409 `too_many_scheduled`; 422 `starts_at` for a start that is not in the future. */
 export function createScheduled(req: NewScheduled): Promise<ScheduledView> {
 	return accountRequest('/api/scheduled', { ...signedIn, method: 'POST', body: req, ok: 201 });
@@ -69,8 +67,6 @@ export function scheduledMessage(e: unknown): string {
 	return signupMessage(e);
 }
 
-// ---- Play later --------------------------------------------------------------------------
-
 /** The Play later fields of New match: the date and time are the browser's date and time inputs. */
 export interface LaterDraft {
 	on: boolean;
@@ -110,8 +106,6 @@ export function toNewScheduled(
 	if (place !== '') req.place = place;
 	return req;
 }
-
-// ---- the match page ----------------------------------------------------------------------
 
 interface MatchActions {
 	join: boolean;

@@ -242,7 +242,6 @@ export function layoutGames(
 		.sort((a, b) => Number(b.mine) - Number(a.mine) || a.g.start - b.g.start || a.i - b.i)
 		.map(({ g }) => g);
 	const lane = assignLanes(ordered);
-	// A cluster's games share one width.
 	const cluster = clusterGames(ordered);
 	const lanesOf = new Map<number, number>();
 	for (const g of ordered) {

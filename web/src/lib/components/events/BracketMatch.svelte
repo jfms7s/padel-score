@@ -1,5 +1,5 @@
 <!--
-	Owned by phase 7 (the tournament). One match of the bracket: two rows (team and games), and under
+	One match of the bracket: two rows (team and games), and under
 	them where it plays. A finished match links to its match view.
 -->
 <script lang="ts">

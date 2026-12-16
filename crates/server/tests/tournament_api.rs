@@ -1,5 +1,4 @@
-//! The tournament routes (redraw, decisions, fill courts) and the bracket in the event views
-//! (phase 7, Task 4).
+//! The tournament routes (redraw, decisions, fill courts) and the bracket in the event views.
 
 #![allow(
     clippy::unwrap_used,
@@ -104,7 +103,7 @@ async fn point(app: &Router, scorer_token: &str) {
     .await;
 }
 
-/// Task 3's held bracket over the API: full placement, QF1 and QF2 won by side A, one point
+/// A held bracket over the API: full placement, QF1 and QF2 won by side A, one point
 /// on SF1, then QF1's winner flipped to side B.
 async fn held(state: &AppState, app: &Router, raw: &str) -> String {
     let id = running(state, app, raw, true).await;

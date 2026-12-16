@@ -1,5 +1,5 @@
 <!--
-	Owned by phase 8 (the non-stop). The standings table: the place shown once per shared range,
+	The standings table: the place shown once per shared range,
 	level teams highlighted. Headers are the short W D L so it fits 390 px.
 -->
 <script lang="ts">

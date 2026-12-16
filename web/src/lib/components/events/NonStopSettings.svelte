@@ -1,5 +1,5 @@
 <!--
-	Owned by phase 8 (the non-stop). The non-stop's own settings on the new-event form: minutes per
+	The non-stop's own settings on the new-event form: minutes per
 	match, legs and the order of matches. Sends all three, with defaults for any the form hasn't set.
 -->
 <script lang="ts">

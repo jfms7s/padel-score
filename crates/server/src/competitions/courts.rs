@@ -3,9 +3,9 @@
 //! event and teams it belongs to and which court queue it sits in.
 //!
 //! A court holds one current match and a queue (`court_seq` order) behind it. A match that
-//! leaves a court gets a fresh scorer token, so the court phone's old link stops working
-//! (decision 3); the functions that do that report the match id, so the route layer can close
-//! that match's open streams.
+//! leaves a court gets a fresh scorer token, so the court phone's old link stops working;
+//! the functions that do that report the match id, so the route layer can close that match's
+//! open streams.
 //!
 //! The `*_in` functions run inside the caller's transaction and never begin or commit one, so
 //! the kind modules can call them from their own hooks.

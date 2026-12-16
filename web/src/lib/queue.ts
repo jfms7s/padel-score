@@ -142,8 +142,6 @@ const MAX_CONFLICTS = 3;
 
 export const queueKey = (token: string) => `padel-score:queue:${token}`;
 
-// ---- pure helpers ------------------------------------------------------------------------
-
 interface Simulated {
 	events: ViewEvent[];
 	commands: Command[];
@@ -190,8 +188,8 @@ function scored(view: MatchView, events: ViewEvent[], replay: Replay): MatchView
 }
 
 /**
- * What to show: the server's view with the taps not in it yet laid over. Live taps as Task 9
- * decided (see `overlayTaps`); the queued ones replayed on top. The taps of a batch on its way
+ * What to show: the server's view with the taps not in it yet laid over. Live taps as
+ * `overlayTaps` decides; the queued ones replayed on top. The taps of a batch on its way
  * are left out once a view newer than their base is in, since it holds them (or the conflict
  * choice is coming), and all of them while that choice is open. Falls back to the server's view when the engine can't score.
  */
@@ -241,8 +239,6 @@ function replacePlan(
 		.map((e): Command => (e.event === 'time_up' ? { kind: 'time_up' } : { kind: 'point', team: e.event.point }));
 	return { base_seq: k === 0 ? 0 : wanted[k - 1]!.seq, commands };
 }
-
-// ---- stored shape ------------------------------------------------------------------------
 
 interface Base {
 	revision: number;
@@ -369,8 +365,6 @@ export function takeAbandoned(storage: StorageLike, token: string): number {
 	}
 	return loaded.kind === 'ok' ? loaded.value.jobs.length + loaded.value.queued.length : 0;
 }
-
-// ---- the queue ---------------------------------------------------------------------------
 
 interface Job {
 	id: number;
@@ -543,8 +537,6 @@ export function createQueue(token: string, storage: StorageLike, api: QueueApi, 
 		}
 	}
 
-	// ---- taps ----
-
 	function enqueueLive(intent: Intent, after: Job | null = null) {
 		jobs.push({
 			id: nextId++,
@@ -640,7 +632,7 @@ export function createQueue(token: string, storage: StorageLike, api: QueueApi, 
 	}
 
 	/**
-	 * Online undo (Task 9): a tap still waiting to be sent is simply taken back here and never
+	 * Online undo: a tap still waiting to be sent is simply taken back here and never
 	 * sent; otherwise the undo waits behind whatever is queued and names the latest event when
 	 * its turn comes.
 	 */
@@ -668,8 +660,6 @@ export function createQueue(token: string, storage: StorageLike, api: QueueApi, 
 		settle();
 		changed();
 	}
-
-	// ---- sending ----
 
 	function scheduleRetry() {
 		retry = host.setTimeout(() => {

@@ -1,4 +1,4 @@
-//! Event date, place and sign-up settings, and cancelling an event (Task 12).
+//! Event date, place and sign-up settings, and cancelling an event.
 
 #![allow(
     clippy::unwrap_used,
@@ -93,7 +93,7 @@ impl World {
         s.add_court(&self.owner, id, None).await.unwrap();
     }
 
-    /// A signed-up user on `id`: a row in `event_signups` (the sign-up flow is Task 13).
+    /// A signed-up user on `id`: a row in `event_signups` (set directly, not through the sign-up flow).
     async fn sign_up(&self, id: &str, email: &str) -> String {
         let (user, _) = fast_user(&self.state, email, "Joana").await;
         sqlx::query(
@@ -367,7 +367,7 @@ async fn cancel_and_changes_tell_the_signed_up_users() {
     assert_eq!(got[1]["start"], json!(start));
 }
 
-/// P93: every write on an event refuses a cancelled one, the courts and teams included.
+/// Every write on an event refuses a cancelled one, the courts and teams included.
 #[tokio::test]
 async fn cancelled_event_refuses_every_write() {
     let w = world().await;

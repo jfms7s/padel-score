@@ -1,5 +1,5 @@
-//! Event sign-ups: solo and partner sign-ups, automatic pairing, the line, and the join page
-//! (Task 13). Store tests use an explicit clock from `T0`; the API tests the real one.
+//! Event sign-ups: solo and partner sign-ups, automatic pairing, the line, and the join page.
+//! Store tests use an explicit clock from `T0`; the API tests the real one.
 
 #![allow(
     clippy::unwrap_used,
@@ -992,7 +992,7 @@ async fn another_owner_cannot_read_the_list_over_http() {
     assert_eq!(res.status, StatusCode::UNAUTHORIZED);
 }
 
-// ---- Task 14: the deadline job and "Take teams from sign-ups" ----
+// ---- the deadline job and "Take teams from sign-ups" ----
 
 /// A non-stop event with room for `max` teams, made at `T0`, starting in three days.
 async fn non_stop_world(max: u32) -> World {
@@ -1394,7 +1394,7 @@ async fn take_teams_over_http() {
     assert_eq!(res.status, StatusCode::NOT_FOUND);
 }
 
-// ---- D4 fix wave ----
+// ---- taking teams, linked entries and the notices at the deadline ----
 
 #[tokio::test]
 async fn taken_entry_stays_a_team_after_a_hand_added_team() {

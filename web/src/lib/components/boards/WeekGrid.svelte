@@ -2,8 +2,8 @@
 	// The board's week: free time painted in half hours. Tablet and PC have days down the side and
 	// hours across; a phone turns it, days across and hours down. The hours before 07:00 are folded
 	// away behind an "Earlier hours" button unless someone's free time or a game uses them. The view
-	// opens at the earliest painted hour (18:00 when nothing is painted) and the rest scrolls. Drag to add a range, or tap one half hour and then another on the same
-	// day. Tap a half hour to see who is free then; tap one of your ranges to trim it.
+	// opens at the earliest painted hour (18:00 when nothing is painted) and the rest scrolls. Drag to
+	// add a range, or tap one half hour and then another on the same day. Tap a half hour to see who is free then; tap one of your ranges to trim it.
 	import { tick, untrack } from 'svelte';
 	import { browserTimeZone, dayLabel, timeText, timeRange, weekDays } from '#lib/dates.ts';
 	import {

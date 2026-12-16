@@ -1,4 +1,4 @@
-//! A knockout tournament run end to end over HTTP only (phase 7's "done when"): the
+//! A knockout tournament run end to end over HTTP only: the
 //! coordinator sets up the event, the court phones score the matches, the coordinator corrects
 //! results, and the spectator link shows the bracket and the final places.
 //!

@@ -416,7 +416,7 @@ struct BracketOut<'a> {
     can_redraw: Option<bool>,
 }
 
-/// The bracket as `kind_data` (see the plan's wire shapes): `None` with no bracket and for a
+/// The bracket as `kind_data`: `None` with no bracket and for a
 /// court. `replay_discards` (on held nodes) and `can_redraw` are for the coordinator only. No
 /// token of any kind is in it.
 pub async fn kind_json(
@@ -587,7 +587,7 @@ pub async fn apply_plan_in(
     Ok(plan.withdraw.clone())
 }
 
-/// Take a match out of the tournament: off its court the phase 6 way (an unfinished match is
+/// Take a match out of the tournament: off its court the usual way (an unfinished match is
 /// unassigned; the finished current match advances its court), then delete its `matches` row.
 /// The cascade removes its log, players, result and event link, and the bracket row's
 /// `match_id` goes back to `NULL`. A match that is not this event's is `NotFound` and nothing

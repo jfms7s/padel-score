@@ -18,7 +18,7 @@ import {
 import onePoint from './fixtures/view-one-point.json';
 import newMatch from './fixtures/view-new.json';
 
-// Task 9's live sending, now inside the queue: online, each tap is its own live command.
+// Live sending, inside the queue: online, each tap is its own live command.
 
 const start = asView(newMatch);
 const after = asView(onePoint);

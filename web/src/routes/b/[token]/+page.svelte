@@ -85,8 +85,6 @@
 			: ''
 	);
 
-	// ---- reading ------------------------------------------------------------------------
-
 	// A response only counts if nothing newer was asked for since.
 	let latest = 0;
 
@@ -140,8 +138,6 @@
 			window.removeEventListener('focus', again);
 		};
 	});
-
-	// ---- the user's own actions ---------------------------------------------------------
 
 	// One at a time, in the order they were made: a trim is two removals.
 	let chain: Promise<void> = Promise.resolve();

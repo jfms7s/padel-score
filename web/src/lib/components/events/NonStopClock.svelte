@@ -1,5 +1,5 @@
 <!--
-	Owned by phase 8 (the non-stop). The big countdown, the round it belongs to and (for the
+	The big countdown, the round it belongs to and (for the
 	coordinator) the one button that fits. The count-in shows its digit while it runs. No sound
 	here: the horn is the court phone's. `strip` lays it out as one row (the coordinator desk's
 	header, on every tab): round, time, state, then the buttons.

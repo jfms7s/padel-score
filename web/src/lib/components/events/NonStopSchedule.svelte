@@ -1,5 +1,5 @@
 <!--
-	Owned by phase 8 (the non-stop). The slots grouped by round: each match with its teams, its
+	The slots grouped by round: each match with its teams, its
 	court and the live score or the result. The current round is open, finished ones collapsed.
 -->
 <script lang="ts">

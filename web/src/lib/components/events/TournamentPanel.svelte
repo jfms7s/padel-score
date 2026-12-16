@@ -1,5 +1,5 @@
 <!--
-	Owned by phase 7 (the tournament). The tournament's part of the event screen, for the coordinator or
+	The tournament's part of the event screen, for the coordinator or
 	a spectator: in setup the "Losers keep playing" switch and the team counts; once running, the live
 	bracket, and for the coordinator the redraw, fill-courts and held-result controls.
 -->

@@ -1,11 +1,6 @@
 // The live score stream: the server's SSE `state` events (each a MatchView) for one match.
 //
-// Why fetch and not EventSource: the server sends a keep-alive comment (`:`) every 10 s, and
-// that comment is the only sign of life while nobody scores. EventSource swallows comments, so
-// a silent but healthy stream and a dead one (a phone that slept, a proxy holding a dead TCP
-// connection) look the same to it. Reading the body with fetch and parsing the frames here sees
-// every line, so a watchdog can declare the stream offline after 20 s of silence, drop the
-// connection and reconnect with backoff.
+// Uses fetch, not EventSource: EventSource hides the keep-alive comments the watchdog relies on.
 
 import { isMatchView } from './guards';
 import type { MatchView } from './types';

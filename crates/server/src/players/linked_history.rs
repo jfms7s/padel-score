@@ -1,4 +1,4 @@
-//! A player's combined history across every coordinator: phase 5's history join with
+//! A player's combined history across every coordinator: the per-player history join with
 //! `players.linked_user_id = ?` in place of `players.id = ?`. Nothing is copied or moved; an
 //! unlink drops the entry from the next read. An automatic link (`players.link_auto = 1`) is left
 //! out until the person approves it, so a match or placing on such an entry stays out of their
@@ -41,7 +41,7 @@ pub struct LinkedEntry {
     pub owner_user_id: String,
 }
 
-/// A linked entry's event: phase 6's [`EventContext`] in full form, the kind alone when
+/// A linked entry's event: the [`EventContext`] in full form, the kind alone when
 /// redacted (no id, name or label).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LinkedEvent {
@@ -77,7 +77,7 @@ impl LinkedEvent {
     }
 }
 
-/// A placing in a combined history: phase 5's `Placing`, with the event's name only for a
+/// A placing in a combined history: a `Placing`, with the event's name only for a
 /// viewer allowed to see it ([`crate::accounts::privacy::redact_placing`] clears it).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LinkedPlacing {

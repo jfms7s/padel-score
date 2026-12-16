@@ -526,7 +526,7 @@ async fn closing_a_hub_entry_ends_its_stream() {
     while stream.frame().await.is_some() {}
 }
 
-// Typed results, the coordinator lock and choosing the server (phase 6).
+// Typed results, the coordinator lock and choosing the server.
 
 async fn put(app: &Router, path: &str, body: &Value) -> (StatusCode, HeaderMap, Value) {
     send(
@@ -552,7 +552,7 @@ fn start_body(team: &str, index: u8, other: u8) -> Value {
     json!({ "start": { "first_server": { "team": team, "index": index }, "other_first_server": other } })
 }
 
-/// Lock the match the way the coordinator's typed result does (its route is Task 6's).
+/// Lock the match the way the coordinator's typed result does.
 async fn lock(state: &AppState, scorer: &str) -> Value {
     let m = state.store.by_scorer_token(scorer).await.unwrap().unwrap();
     let req = FinalRequest {

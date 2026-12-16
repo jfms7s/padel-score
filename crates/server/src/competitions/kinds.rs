@@ -1,6 +1,5 @@
 //! The seam between the shared event code and the two kinds. Every function matches on [`Kind`]
-//! and calls the same-named function in `tournament.rs` (phase 7) or `non_stop.rs` (phase 8),
-//! so neither phase edits the other's file, and this one only when the seam itself changes.
+//! and calls the same-named function in `tournament.rs` or `non_stop.rs`.
 
 use sqlx::SqliteConnection;
 

@@ -97,7 +97,7 @@ fn point(client_id: &str, team: &str, n: usize) -> Value {
     json!({ "client_id": client_id, "batch": false, "base_revision": 0, "commands": commands })
 }
 
-/// Score through the phase 2 scorer-token route.
+/// Score through the scorer-token route.
 async fn score_by_token(app: &Router, scorer: &str, body: Value) -> Res {
     let path = format!("/api/score/{scorer}/commands");
     send(app, req(Method::POST, &path, Some(body), &[])).await
@@ -703,7 +703,7 @@ async fn stalled_reread_does_not_hold_pool_connection() {
     drop(stream);
 }
 
-/// The same for the phase 2 per-match stream's re-read after it lags.
+/// The same for the per-match stream's re-read after it lags.
 #[tokio::test]
 async fn stalled_lag_reread_does_not_hold_pool_connection() {
     let (state, pool, app, _, _) = with_admin().await;

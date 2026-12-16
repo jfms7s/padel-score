@@ -1,9 +1,4 @@
 // Client ids for commands: a UUID per request, which makes a resend idempotent on the server.
-//
-// `crypto.randomUUID` only exists in a secure context (HTTPS or localhost). On plain HTTP it is
-// missing and calling it throws, so the id is built from `crypto.getRandomValues`, which works
-// everywhere, as an RFC 4122 version 4 UUID. Ids need to be unique, not secret, so with no
-// crypto at all (never seen in a browser) Math.random stands in rather than throwing.
 
 type CryptoLike = Partial<Pick<Crypto, 'randomUUID' | 'getRandomValues'>>;
 

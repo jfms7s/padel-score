@@ -1,5 +1,5 @@
 <!--
-	Owned by phase 7 (the tournament). The Finish screen: the final positions worked out from the
+	The Finish screen: the final positions worked out from the
 	results, or why they can't be yet. It finishes with no places: the server computes them.
 -->
 <script lang="ts">

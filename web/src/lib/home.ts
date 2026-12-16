@@ -203,7 +203,6 @@ function placeInLanes(blocks: { start: number; end: number }[], cluster: number[
 export function laneLayout(blocks: { start: number; end: number }[]): { lane: number; lanes: number }[] {
 	const out: { lane: number; lanes: number }[] = blocks.map(() => ({ lane: 0, lanes: 1 }));
 	const order = blocks.map((_, i) => i).sort((a, b) => (blocks[a]?.start ?? 0) - (blocks[b]?.start ?? 0));
-	// A cluster's lanes share the width.
 	for (const cluster of overlapClusters(blocks, order)) {
 		const lanes = placeInLanes(blocks, cluster, out);
 		for (const i of cluster) {

@@ -1,4 +1,4 @@
-// Non-stop events (phase 8): the wire types, the calls, the shared server-time clock, and the
+// Non-stop events: the wire types, the calls, the shared server-time clock, and the
 // pure countdown, beep and horn maths the court phone, the coordinator and the viewers share.
 //
 // The server owns the clock. A page only measures its offset to server time (`GET /api/time`)

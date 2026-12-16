@@ -412,7 +412,7 @@ async fn two_legs_double_the_matches() {
     assert!(legs.contains(&1) && legs.contains(&2));
 }
 
-// ---- Task 4: the clock, views, standings and places ----
+// ---- the clock, views, standings and places ----
 
 /// Clock time (unix ms) for the clock tests.
 const T: i64 = 1_800_000_000_000;
@@ -1302,7 +1302,7 @@ async fn runner_helpers_find_due_work() {
     assert!(!any_running_non_stop_in(&mut conn).await.unwrap());
 }
 
-/// A non-stop as v0.5.0 (phase 6) left it: settings `{}`, running without `on_start`, so it has
+/// A non-stop as v0.5.0 left it: settings `{}`, running without `on_start`, so it has
 /// no slots and no scheduled matches. Its matches were made by hand.
 async fn legacy_running(s: &Store, pool: &SqlitePool) -> (Competition, Vec<String>, Vec<String>) {
     let (ev, teams, courts) = event_with(s, None, 4, 1).await;

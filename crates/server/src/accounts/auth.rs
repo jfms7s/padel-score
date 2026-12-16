@@ -13,7 +13,7 @@
 //! - The CSRF guard runs inside the extractors, because only they know how a request
 //!   authenticated: an unsafe method authenticated by the cookie must come from our own origin.
 //!   Bearer requests carry no ambient credential and are exempt; routes without an identity
-//!   extractor (the phase 2 match routes) never see the guard.
+//!   extractor (the scorer-token match routes) never see the guard.
 
 use std::sync::{Arc, OnceLock};
 
@@ -43,8 +43,6 @@ pub const MAX_PASSWORD_BYTES: usize = 128;
 pub const SECURE_COOKIE_NAME: &str = "__Host-padel_session";
 /// The session cookie's name with `SECURE_COOKIES` off (plain-HTTP development).
 pub const PLAIN_COOKIE_NAME: &str = "padel_session";
-
-// Passwords.
 
 /// The password policy: 8–128 bytes. A failure is `Validation { field: "password" }`.
 pub fn check_password(pw: &str) -> Result<(), ApiError> {
@@ -146,8 +144,6 @@ where
     .map_err(internal)
 }
 
-// The session cookie.
-
 /// The session cookie's name under this config.
 pub fn cookie_name(config: &Config) -> &'static str {
     if config.secure_cookies {
@@ -203,8 +199,6 @@ fn bearer_device_token(value: &HeaderValue) -> Option<&str> {
         .then_some(token)
 }
 
-// The CSRF guard.
-
 /// Refuse an unsafe request that is not from our own origin. Called only for requests
 /// authenticated by the session cookie.
 ///
@@ -247,8 +241,6 @@ fn origin_authority(origin: &str) -> Option<&str> {
     let web = scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http");
     (web && !rest.is_empty() && !rest.contains(['/', '?', '#', '@'])).then_some(rest)
 }
-
-// Extractors.
 
 /// How a request proved who it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -433,7 +425,6 @@ mod tests {
         let phc = hash_password(&p, "correct horse").await.unwrap();
         assert!(phc.starts_with("$argon2id$"), "{phc}");
         assert!(verify_password(&p, "correct horse", &phc).await);
-        // A fresh salt every time.
         assert_ne!(phc, hash_password(&p, "correct horse").await.unwrap());
     }
 

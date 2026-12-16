@@ -1,7 +1,8 @@
 //! The match store: matches, the append-only event log, and stored command results.
 //!
 //! The store keeps events, never engine state. Undo, replace and discard mark rows; they never
-//! delete them. Only deleting a whole match ([`delete_match_in`]) or the retention purge does. The clock is never read here: callers pass `now` in unix seconds.
+//! delete them. Only deleting a whole match ([`delete_match_in`]) or the retention purge does.
+//! The clock is never read here: callers pass `now` in unix seconds.
 //!
 //! Commands run inside a transaction from [`Store::begin`], which takes SQLite's write lock up
 //! front so two commands on one match cannot interleave. Reads that belong to a command (the
@@ -434,7 +435,6 @@ pub async fn lock_result(tx: &mut Tx<'_>, match_id: &str, now: i64) -> Result<()
     Ok(())
 }
 
-/// Replace the match's `start`. The caller checks that the log is empty.
 /// Whether the match belongs to an event (the coordinator's, not the scorer's to delete).
 pub async fn is_event_match_in(tx: &mut Tx<'_>, match_id: &str) -> Result<bool, StoreError> {
     let found: Option<i64> =
@@ -458,6 +458,7 @@ pub async fn delete_match_in(tx: &mut Tx<'_>, match_id: &str) -> Result<(), Stor
     Ok(())
 }
 
+/// Replace the match's `start`. The caller checks that the log is empty.
 pub async fn set_start_in(
     tx: &mut Tx<'_>,
     match_id: &str,

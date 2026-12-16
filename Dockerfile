@@ -1,16 +1,9 @@
 # One image: the Rust server with the SvelteKit app (and its WASM scoring engine) embedded in it.
 #
-# The wasm, web and server stages run on the build machine's own platform and the server is
-# cross-compiled to static musl binaries with cargo-zigbuild, so a multi-arch build
-# (linux/amd64 + linux/arm64) needs no emulation: only the final COPY is per-platform.
-#
 #   docker buildx build --platform linux/amd64,linux/arm64 -t padel-score .
 #
-# Base images are fully qualified (docker.io/...) so podman/buildkit never ask.
-# Each base image carries its index (manifest-list) digest after the tag, so both platforms resolve;
-# Dependabot (docker ecosystem) refreshes them. The node major must match web/.nvmrc.
-# rust-toolchain.toml is deliberately not copied: the rust:1.97 image already is that toolchain,
-# and the file would make rustup fetch components the build doesn't need.
+# The node major must match web/.nvmrc.
+# rust-toolchain.toml is deliberately not copied: the rust image already is that toolchain.
 
 # The scoring engine compiled to WASM, with its JS glue (scripts/build-wasm.sh).
 FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.97-bookworm@sha256:0e2bcaef56d041a486784e54104a81aebe0da44bd03019bd70bc0401e42e4a97 AS wasm

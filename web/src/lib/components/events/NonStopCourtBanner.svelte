@@ -1,5 +1,5 @@
 <!--
-	Owned by phase 8 (the non-stop). What the court page shows of the clock: the round and court,
+	What the court page shows of the clock: the round and court,
 	the countdown (red in the last minute), the count-in digit with its beeps, "Paused", "Waiting
 	for the clock" and, once the slot is done, "Time's up". The court phone also sounds the horn
 	(`viewer` pages don't), and says so while sound is locked until a tap. Overtime is not shown

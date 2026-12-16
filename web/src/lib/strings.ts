@@ -777,7 +777,7 @@ export const strings = {
 		eventGone: 'This event link doesn’t work any more.'
 	},
 
-	// The tournament's bracket (phase 7).
+	// The tournament's bracket.
 	tournament: {
 		fullPlacement: 'Losers keep playing',
 		fullPlacementOn: 'Every place is decided. First-round losers play for the lower places.',
@@ -846,7 +846,7 @@ export const strings = {
 		}
 	},
 
-	// Non-stop events (phase 8).
+	// Non-stop events.
 	nonStop: {
 		countIn: 'Starting in',
 		practiceNote: 'Practice points are cleared when the clock starts',
@@ -1242,7 +1242,6 @@ export const strings = {
 		ready: 'Updated — tap to reload'
 	},
 
-	// The coordinator desk and the spectator page: the court tile and the match list.
 	// Event dates and sign-ups: the schedule fields, the desk's Sign-ups tab, the join page and the
 	// partner link page (/j/{token}).
 	signups: {

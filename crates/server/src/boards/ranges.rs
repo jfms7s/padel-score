@@ -151,7 +151,6 @@ mod tests {
         let mut mine = vec![piece("p1", 10 * H, 12 * H, 100)];
         let parts = uncovered_parts(&mine, 9 * H, 13 * H);
         assert_eq!(parts, vec![(9 * H, 10 * H), (12 * H, 13 * H)]);
-        // The caller turns each part into a new piece created now.
         for (i, (s, e)) in parts.into_iter().enumerate() {
             mine.push(piece(&format!("n{i}"), s, e, 200));
         }

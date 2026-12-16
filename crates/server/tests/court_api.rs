@@ -1,5 +1,5 @@
 //! The court phone's routes (court state, its stream with the phone count, advance) and the
-//! event spectator routes (phase 6, Task 7).
+//! event spectator routes.
 
 #![allow(
     clippy::unwrap_used,
@@ -387,7 +387,7 @@ async fn rotated_court_token_is_404_and_stream_ends() {
 #[tokio::test]
 async fn finished_event_court_scorer_is_410_viewer_ok() {
     let (state, pool, app, _admin, raw) = with_admin().await;
-    // Phase 6 finished this with typed places; a non-stop works its own out, so Finish sends
+    // This used to finish with typed places; a non-stop works its own out, so Finish sends
     // none. What this test is about is the court links once the event is finished.
     let ev = running_event_of(&state, &pool, &app, &raw, non_stop()).await;
     let d = detail(&state, &app, &raw, &ev.id).await;

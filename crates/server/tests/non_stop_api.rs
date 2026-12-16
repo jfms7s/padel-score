@@ -1,5 +1,5 @@
 //! The non-stop clock routes (`GET /api/time`, `POST /api/events/{id}/clock`) and the runner
-//! that clears practice points at the go and calls time at the end (phase 8, Task 5).
+//! that clears practice points at the go and calls time at the end.
 
 #![allow(
     clippy::unwrap_used,

@@ -1,5 +1,5 @@
 <!--
-	Owned by phase 8 (the non-stop). The Finish screen once the non-stop computes its own places
+	The Finish screen once the non-stop computes its own places
 	(`places_computed` is true): it previews the standings and finishes with no places.
 -->
 <script lang="ts">

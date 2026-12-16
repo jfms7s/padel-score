@@ -25,7 +25,6 @@
 	const navved = $derived(chrome === 'app' && $session.status === 'signed_in');
 	const onLogin = $derived(page.url.pathname === '/login');
 
-	// The ＋ New sheet.
 	let choosing = $state(false);
 
 	// A new deploy: SvelteKit notices it (on focus, on return and every minute); switch to it

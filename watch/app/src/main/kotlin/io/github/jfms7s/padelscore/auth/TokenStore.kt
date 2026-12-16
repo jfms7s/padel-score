@@ -95,8 +95,7 @@ class DataStoreTokenStore(
     private val cipher: TokenCipher,
     private val origin: String,
 ) : TokenStore {
-    // Every API call and stream reconnect reads the token, so after the first read it comes from memory
-    // instead of a KeyStore load and a GCM decrypt. Only the ciphertext ever reaches disk.
+    // Only the ciphertext ever reaches disk.
     @Volatile private var cached: String? = null
     private val lock = Mutex()
 

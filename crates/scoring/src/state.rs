@@ -66,7 +66,7 @@ pub struct Score {
     /// Once the match is over it shows the final set's games, so a super tie-break set shows 1-0 or 0-1.
     pub games: [u16; 2],
     /// The games before any overtime game. It equals `games` for a sets match and for a timed
-    /// match with no overtime. Standings count regulation games only (spec §4.3 step 2).
+    /// match with no overtime. Standings count regulation games only.
     pub regulation_games: [u16; 2],
     pub current: Current,
     /// Who serves the next point. Once `status` is `Finished` it carries no meaning.

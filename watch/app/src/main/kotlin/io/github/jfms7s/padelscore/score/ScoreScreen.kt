@@ -78,7 +78,6 @@ private val Scrim = Color.Black.copy(alpha = 0.72f)
 private val PillColor = Color.Black.copy(alpha = 0.45f)
 private val HoldFill = Color.White.copy(alpha = 0.3f)
 
-// A wrist tap near the bottom edge is easy to hit by accident, so undo needs a deliberate hold.
 private const val UNDO_HOLD_MS = 600
 private const val ACCEPTED_FLASH_MS = 400L
 private const val NOTICE_MS = 3_000L
@@ -198,7 +197,6 @@ private fun Half(
             Text(gamesSetsLabel(view.score, team), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
         if (isServing(view.score, team)) {
-            // On the outer edge of the serving half, as in the mockup.
             val side = if (team == Team.A) -0.8f else 0.8f
             Box(
                 Modifier

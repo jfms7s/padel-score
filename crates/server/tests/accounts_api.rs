@@ -749,7 +749,7 @@ async fn scoring_by_token_needs_no_sign_in() {
     )
     .await;
     assert_eq!(res.body["revision"], json!(1));
-    // Phase 2 responses are untouched by the auth headers (the global no-referrer policy aside).
+    // Scorer-token match responses are untouched by the auth headers (the global no-referrer policy aside).
     assert!(!res.headers.contains_key(header::CACHE_CONTROL));
 }
 

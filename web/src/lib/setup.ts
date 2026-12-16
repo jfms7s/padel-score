@@ -1,7 +1,5 @@
 // The quick-match setup: the form's model, the request it becomes, and what this device
-// remembers (the last rules and the recently started matches). Storage is injected so the
-// functions test against a fake, and every access is wrapped because storage can be missing,
-// full or blocked.
+// remembers (the last rules and the recently started matches).
 
 import { defaultServeOrder, fromStart, toStart, type ServeOrder } from './serve';
 import { strings } from './strings';
@@ -209,7 +207,7 @@ export function addRecent(storage: StorageLike, entry: RecentMatch): void {
 		const rest = listRecent(storage).filter((r) => r.scorer_token !== entry.scorer_token);
 		storage.setItem(RECENT_KEY, JSON.stringify([entry, ...rest].slice(0, MAX_RECENT)));
 	} catch {
-		// As above.
+		// Remembering is a convenience.
 	}
 }
 

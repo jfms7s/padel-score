@@ -1,5 +1,5 @@
 <!--
-	Owned by phase 6 (the events foundation). The Finish screen when the coordinator supplies the
+	The Finish screen when the coordinator supplies the
 	places (`places_computed` is false): the teams in finishing order, moved up and down, with
 	ties marked between neighbours. It sends the places it previews.
 -->

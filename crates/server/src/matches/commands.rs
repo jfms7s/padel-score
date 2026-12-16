@@ -43,15 +43,10 @@ pub const MAX_COMMANDS: usize = 1000;
 pub const MAX_CLIENT_ID_BYTES: usize = 128;
 
 /// The most event rows one match may hold, in any state: every command replays the whole log.
-/// A best-of-3 match is at most 39 games plus tie-breaks, a few hundred points even with long
-/// deuces, and a long timed match is similar; undone and replaced rows (mistaken taps, a
-/// "keep mine", a retyped final) add some more. 5,000 is about ten times the longest real
-/// match. An undo adds no row, so a match at the cap can still take its last point back.
+/// An undo adds no row, so a match at the cap can still take its last point back.
 ///
-/// The cap never stops what ends a match, so a scorer link that filled the log cannot lock
-/// the match open: the owner's typed final (bounded by [`MAX_COMMANDS`], and it locks the
-/// scorer out) and the clock runner's time-up ([`call_time_up`], one row, made by the server)
-/// are exempt.
+/// The cap never stops what ends a match: the owner's typed final (bounded by
+/// [`MAX_COMMANDS`]) and the clock runner's time-up ([`call_time_up`]) are exempt.
 pub const MAX_EVENT_ROWS: usize = 5000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -639,10 +634,8 @@ fn decide(
     let Some(plan) = plan(effective, head_seq, commands) else {
         return refuse(view_of(m, events), CommandOutcome::Conflict);
     };
-    // Counted on events read inside the caller's write transaction, so two requests cannot both
-    // pass it; after the
-    // saved-result lookup, so a resend of a saved command still answers as before. What ends a
-    // match is exempt (see `MAX_EVENT_ROWS`): the owner's final and the server's time-up.
+    // Counted on events read inside the write transaction, so two requests cannot both pass it.
+    // What ends a match is exempt (see `MAX_EVENT_ROWS`).
     if is_capped(guard, authority) && events.len() + plan.appended.len() > MAX_EVENT_ROWS {
         return Ok(Verdict::Refuse(CommandOutcome::Invalid(
             "this match has too many events",
@@ -715,8 +708,7 @@ async fn write_plan(
 ) -> Result<Executed, StoreError> {
     write_log(tx, match_id, client_id, plan, replaced, locks, now).await?;
     let (m, view) = reload(tx, match_id).await?;
-    // The results projection follows the log in the same transaction (rejected or conflicting
-    // commands write nothing).
+    // The results projection follows the log in the same transaction.
     results::sync_in(tx, &m, &view.score, now).await?;
     let withdrawn = crate::competitions::after_result_in(tx, &m, now).await?;
     let outcome = CommandOutcome::Applied(view);

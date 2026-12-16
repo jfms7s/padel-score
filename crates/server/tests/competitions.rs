@@ -714,8 +714,8 @@ async fn running_event(s: &Store, pool: &SqlitePool) -> (Competition, Vec<String
 }
 
 /// A non-stop event of the same four teams on one court, started through `start_competition`,
-/// so its whole schedule (six matches) is made. Phase 6 used a non-stop as the kind whose places
-/// the coordinator typed; since phase 8 a non-stop works its places out from its standings, so
+/// so its whole schedule (six matches) is made. A non-stop used to be the kind whose places
+/// the coordinator typed; now it works its places out from its standings, so
 /// the Finish tests below drive the places through results instead.
 async fn non_stop_event(s: &Store) -> (Competition, Vec<String>) {
     let ev = s
@@ -906,7 +906,7 @@ async fn finish_shared_place() {
     }
 }
 
-/// Phase 6 refused a Finish without places (422) for a kind whose places are typed. No kind
+/// A Finish used to be refused without places (422) for a kind whose places are typed. No kind
 /// takes typed places any more: a non-stop finishes without them, and places it is sent (even
 /// ones that do not tile the field) are ignored for the computed ones. Finish still needs a
 /// running event and its owner.

@@ -1,4 +1,4 @@
-// Events (phase 6): the coordinator's API, the court phone's and the event viewing page's calls,
+// Events: the coordinator's API, the court phone's and the event viewing page's calls,
 // and the pure helpers their screens share (typed scores, team and court lines, final places).
 //
 // Coordinator calls go through `accountRequest`, so a 401 sends the browser to sign-in. Court and

@@ -265,7 +265,6 @@
 		background: var(--ball);
 		box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.35);
 	}
-	/* Offsets differ from the mockup's 44%/72%, which put the ball on the Sets/Games line at phone width. */
 	.a .ball {
 		left: 58%;
 		top: 52%;

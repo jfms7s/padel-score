@@ -274,7 +274,6 @@
 {/snippet}
 
 {#snippet typeFinal(tone: 'court' | 'board')}
-	<!-- An icon, like share and layout beside it: a text label would crowd the meta row at 390 px. -->
 	<button type="button" class="type-final {tone}" aria-label={t.typeFinal} title={t.typeFinal} onclick={() => (sheetOpen = true)}>
 		<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"
 			><path d="M4 17.5V20h2.5L17.8 8.7l-2.5-2.5zM19.7 6.8a1 1 0 0 0 0-1.4l-1.1-1.1a1 1 0 0 0-1.4 0l-1 1 2.5 2.5z" fill="currentColor" /></svg

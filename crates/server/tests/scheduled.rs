@@ -1,4 +1,4 @@
-//! Scheduled matches: Play later, the places, the line, the 1h cutoff and Start (Task 16).
+//! Scheduled matches: Play later, the places, the line, the 1h cutoff and Start.
 //! Store tests use an explicit clock from `T0`; the API tests the real one.
 
 #![allow(
@@ -243,7 +243,7 @@ async fn join_refused_when_already_placed_by_linked_entry() {
     // The viewer sees their place through the entry.
     let mine = view(&s, &v.join_token, Some(&u), T0 + 1).await;
     assert_eq!(mine.me.unwrap().slot, Some(0));
-    // An entry linked after the match was made counts too (P122).
+    // An entry linked after the match was made counts too (the already-in check looks at linked entries).
     let w = user(&s, "Wes").await;
     sqlx::query("UPDATE players SET linked_user_id = ? WHERE id = ?")
         .bind(&w)
@@ -743,7 +743,7 @@ async fn other_users_owner_routes_are_404() {
     assert_eq!(anon.status, StatusCode::UNAUTHORIZED);
 }
 
-// ---- D5 fix wave ----
+// ---- linked entries, the line and starting twice ----
 
 async fn link(pool: &SqlitePool, player: &str, user: &str) {
     sqlx::query("UPDATE players SET linked_user_id = ? WHERE id = ?")

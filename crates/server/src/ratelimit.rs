@@ -9,7 +9,7 @@
 //! Memory is bounded: at most [`MAX_KEYS`] keys are remembered, the oldest window is forgotten
 //! first past that, and expired windows are swept on every call and by [`run_sweeper`].
 //!
-//! The trade-off of that bound, accepted by the plan: a flood of over 10,000 distinct keys inside
+//! The trade-off of that bound, accepted: a flood of over 10,000 distinct keys inside
 //! one window (many addresses, or many made-up emails) evicts older windows early, so a key can
 //! get a fresh allowance sooner than its window. Memory stays bounded either way, and an IPv6
 //! client is keyed by its /64, so one subscriber cannot flood on its own.

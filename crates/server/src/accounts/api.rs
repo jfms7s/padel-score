@@ -15,7 +15,7 @@
 //!   new session: 204. Wrong current passwords are limited like logins, on the email's
 //!   `login_email` budget plus a `user:{id}` key.
 //!
-//! Invites (Task 5). Codes travel only in URL fragments (`/invite#<code>`), which browsers never
+//! Invites. Codes travel only in URL fragments (`/invite#<code>`), which browsers never
 //! send, and in request bodies; the PWA reads the fragment and posts the code. A code is never in
 //! an API path, so it cannot reach a log, a proxy's access log or a cache key.
 //!
@@ -33,7 +33,7 @@
 //!   with the session cookie (a session the browser presented ends, as at login). An unusable
 //!   invite is 410 `invite_invalid`, a taken email 409 `email_taken`.
 //!
-//! Admin (Task 6), admins on a session only (a device token is 403):
+//! Admin: admins on a session only (a device token is 403):
 //!
 //! - `GET /api/admin/users` is
 //!   `[{id, email, display_name, is_admin, disabled, invited_by_name?, created_at}]`.
@@ -134,8 +134,6 @@ impl From<&User> for Me {
     }
 }
 
-// The setup code.
-
 /// Make the one-time setup code, store it in `state.setup_code` and log it once at warn level,
 /// when the users table is empty and `SETUP_TOKEN` is unset. Returns the code in force (an
 /// existing one is kept and not logged again); `None` when setup is done or `SETUP_TOKEN` rules.
@@ -193,8 +191,6 @@ fn setup_code_matches(state: &AppState, given: &str) -> bool {
         == 0
 }
 
-// Validation.
-
 struct ValidUser {
     email: String,
     display_name: String,
@@ -220,8 +216,6 @@ fn validate_user(email: &str, display_name: &str, password: &str) -> Result<Vali
         display_name,
     })
 }
-
-// Responses.
 
 /// `status` with `body` and the cookie that stores the new session `raw`.
 fn signed_in(state: &AppState, status: StatusCode, raw: &str, body: Option<Me>) -> Response {
@@ -253,8 +247,6 @@ fn refund_all(attempts: &[(&crate::ratelimit::RateLimiter, &str)], t: i64) {
         limiter.refund(key, t);
     }
 }
-
-// Setup.
 
 async fn setup_status(State(state): State<AppState>) -> Result<Json<serde_json::Value>, ApiError> {
     let needs_setup = state.store.user_count().await? == 0;
@@ -306,8 +298,6 @@ async fn setup(
     tracing::info!(user_id = %user.id, "first admin created");
     sign_in_new_session(&state, StatusCode::CREATED, &user).await
 }
-
-// Sign-in.
 
 #[derive(Deserialize)]
 struct LoginBody {
@@ -440,8 +430,6 @@ async fn change_password(
     tracing::info!(user_id = %user_id, "password changed");
     Ok(signed_in(&state, StatusCode::NO_CONTENT, &raw, None))
 }
-
-// Invites.
 
 /// Where the PWA's invite page lives; the code follows in the fragment.
 const INVITE_PAGE: &str = "/invite";
@@ -610,8 +598,6 @@ fn accept_error(error: StoreError) -> ApiError {
         other => other.into(),
     }
 }
-
-// Admin.
 
 #[derive(Serialize)]
 struct AdminUserItem {

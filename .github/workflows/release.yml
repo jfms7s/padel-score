@@ -10,7 +10,6 @@ on:
 permissions:
   contents: read
 
-# One release per tag at a time; never cancel a publish halfway.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false

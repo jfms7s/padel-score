@@ -1,7 +1,6 @@
 <!--
-	Owned by phase 6 (the events foundation). The settings that belong to an event's kind, on the
-	new-event form: it hands them to the kind's own component. Phases 7 and 8 fill those in;
-	this file stays as it is.
+	The settings that belong to an event's kind, on the
+	new-event form: it hands them to the kind's own component.
 -->
 <script lang="ts">
 	import type { EventKind } from '#lib/types.ts';

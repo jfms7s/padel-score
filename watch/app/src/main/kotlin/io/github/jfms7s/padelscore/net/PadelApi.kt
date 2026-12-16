@@ -143,7 +143,7 @@ class HttpPadelApi(
         } ?: SendResult.NotSent("network error")
     }
 
-    // Suspend (unlike the brief's plain fun) because the bearer token is read through the suspend lookup.
+    // Suspend because the bearer token is read through the suspend lookup.
     override suspend fun listStreamRequest(): Request = streamRequest(url("api", "me", "matches", "stream"))
 
     override suspend fun matchStreamRequest(matchId: String): Request =

@@ -13,8 +13,8 @@
 //!
 //! Every response carries `Cache-Control: no-store` and `Referrer-Policy: no-referrer`
 //! ([`accounts::secret_headers`]). Every route takes [`CurrentUser`], so a revoked device or a
-//! disabled user is 401 on its next request. A match the caller does not own is 404, as is an unknown one, so existence does not
-//! leak. The two streams also re-check their credential every [`AppState::credential_recheck`]
+//! disabled user is 401 on its next request. A match the caller does not own is 404, as is an unknown one, so
+//! existence does not leak. The two streams also re-check their credential every [`AppState::credential_recheck`]
 //! (30 s) and end once it no longer holds; the client's reconnect then gets 401.
 //!
 //! A user may hold at most [`MAX_LIST_STREAMS`] list streams at once; opening another ends

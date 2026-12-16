@@ -2,8 +2,8 @@
 //! board game and the New match page.
 //!
 //! [`Store::start_game`] answers the page: the game's two to four players (a short game has fewer
-//! than four) as the starter's own player entries, in seat order. [`create_match_from`] then makes the match and marks the source
-//! played in the same transaction, so a source starts at most one match.
+//! than four) as the starter's own player entries, in seat order. [`create_match_from`] then makes the match and marks the
+//! source played in the same transaction, so a source starts at most one match.
 
 use sqlx::SqliteConnection;
 
@@ -131,8 +131,8 @@ async fn mark_played_in(
 impl Store {
     /// The two to four players of a board game for `user`, who must be one of them, as `user`'s own
     /// player entries (made, linked automatically, where there is none yet; a guest gets a plain
-    /// unlinked entry). The board must not
-    /// be over, the game not played and `now` in its start window.
+    /// unlinked entry). The board must not be over, the game not played and `now` in its start
+    /// window.
     pub async fn start_game(
         &self,
         token: &str,
