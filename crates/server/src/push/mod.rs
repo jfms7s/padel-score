@@ -180,7 +180,7 @@ fn decode_keys(keys: &PushKeys) -> Option<(p256::PublicKey, Auth)> {
     }
     let secret = <[u8; AUTH_BYTES]>::try_from(secret).ok()?;
     let public = p256::PublicKey::from_sec1_bytes(&point).ok()?;
-    Some((public, secret.into()))
+    Some((public, secret))
 }
 
 impl Store {
