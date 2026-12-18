@@ -502,6 +502,47 @@ async fn empty_or_oversized_request_is_invalid() {
     assert_eq!(revision(&s, &m).await, 0);
 }
 
+/// `time_up:` belongs to the non-stop runner ([`call_time_up`]) whatever the authority: a row a
+/// client saved under the runner's next id would read as "time already called" to the runner.
+#[tokio::test]
+async fn time_up_client_id_is_reserved_for_the_runner() {
+    let s = store().await;
+    let m = new_match(&s).await;
+    let id = format!("time_up:{}:1", m.id);
+    for authority in [Authority::Scorer, Authority::Owner] {
+        assert!(matches!(
+            apply_command(&s, &m, live(&id, vec![point(Team::A)]), authority, NOW + 1)
+                .await
+                .unwrap(),
+            CommandOutcome::Invalid(_)
+        ));
+        let final_req = FinalRequest {
+            client_id: id.clone(),
+            base_revision: None,
+            score: FinalScore::Sets(vec![SetScore {
+                a: 6,
+                b: 4,
+                tiebreak: None,
+            }]),
+        };
+        assert!(matches!(
+            record_final(&s, &m, final_req, authority, NOW + 1)
+                .await
+                .unwrap(),
+            CommandOutcome::Invalid(_)
+        ));
+    }
+    assert!(s.find_result(&m.id, &id).await.unwrap().is_none());
+    assert!(s.events(&m.id).await.unwrap().is_empty());
+    assert_eq!(revision(&s, &m).await, 0);
+
+    // The runner itself still calls time under the prefix.
+    let t = timed_match(&s).await;
+    let runner_id = format!("time_up:{}:0", t.id);
+    let v = applied(call_time_up(&s, &t, &runner_id, NOW + 1).await.unwrap());
+    assert!(v.score.time_up);
+}
+
 #[tokio::test]
 async fn request_over_1000_commands_is_invalid() {
     // A whole match scored offline goes as one batch (or one replace): 1000 fits, 1001 doesn't.
@@ -764,12 +805,10 @@ async fn the_runners_time_up_is_applied_at_the_event_cap() {
     let m = timed_match(&s).await;
     fill(&s, &m, EVENT_ROWS).await;
 
-    // A client's time-up is capped, even under the owner's authority with the runner's id shape:
-    // the exemption is by origin, not by client_id or authority.
-    let forged = live(
-        &format!("time_up:{}:{EVENT_ROWS}", m.id),
-        vec![Command::TimeUp],
-    );
+    // A client's time-up is capped, even under the owner's authority: the exemption is by
+    // origin, not by authority. (The runner's `time_up:` id shape is refused outright, see
+    // `time_up_client_id_is_reserved_for_the_runner`, so a plain id tests the cap here.)
+    let forged = live("owner-time-up", vec![Command::TimeUp]);
     assert!(matches!(
         apply_command(&s, &m, forged, Authority::Owner, NOW + 1)
             .await

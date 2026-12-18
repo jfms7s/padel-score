@@ -612,6 +612,8 @@ impl Store {
     }
 
     /// How many stored command results [`Store::purge_command_results_idle_before`] would delete.
+    /// The `'time_up:'` literal here and in the purge is
+    /// [`crate::matches::commands::TIME_UP_CLIENT_ID_PREFIX`] (8 bytes): change them together.
     pub async fn count_command_results_idle_before(&self, cutoff: i64) -> Result<i64, StoreError> {
         Ok(sqlx::query_scalar(
             "SELECT COUNT(*) FROM command_results WHERE substr(client_id, 1, 8) <> 'time_up:' \
