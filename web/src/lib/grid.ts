@@ -173,9 +173,7 @@ export function freeAt(view: BoardView, t: number): MemberRef[] {
 		if (covers(p, t)) since.set(p.user_id, Math.min(since.get(p.user_id) ?? Infinity, p.created_at));
 	}
 	return view.members
-		.filter(
-			(m) => since.has(m.user_id) && !busy.has(m.user_id) && !isHeld(view.holds, m.user_id, t, t + SLOT_SECS)
-		)
+		.filter((m) => since.has(m.user_id) && !busy.has(m.user_id) && !isHeld(view.holds, m.user_id, t, t + SLOT_SECS))
 		.sort(
 			(a, b) =>
 				(since.get(a.user_id) ?? 0) - (since.get(b.user_id) ?? 0) ||

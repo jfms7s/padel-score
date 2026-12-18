@@ -152,7 +152,7 @@ describe('gameActions', () => {
 		expect(a).toMatchObject({ shown: true, enabled: false, reason: 'You are in another game at that time.' });
 	});
 
-	it('take is disabled where I hold the time a moved game left, but not for my own moved game', () => {
+	it('take is disabled where I hold the time a moved game left, and only there', () => {
 		const short = game('g1', G, ['rui', 'marta', 'joana']);
 		const held = view([short], [], { holds: [hold('g0', 'ana', G - H, G + H)] });
 		expect(gameActions(held, 'g1', 'ana', G - 7200).take).toMatchObject({ shown: true, enabled: false });
