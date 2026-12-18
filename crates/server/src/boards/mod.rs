@@ -119,6 +119,16 @@ pub struct GameOut {
     pub match_spectator_token: Option<String>,
 }
 
+/// A time a moved game left, still blocked for one player (see `BoardState::busy`). Listed only
+/// while the game is not played, as the server counts it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HoldOut {
+    pub game_id: String,
+    pub user_id: String,
+    pub start: i64,
+    pub end: i64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RequestKind {
@@ -154,6 +164,8 @@ pub struct BoardView {
     pub members: Vec<MemberOut>,
     pub pieces: Vec<PieceOut>,
     pub games: Vec<GameOut>,
+    /// The times moved games left that still block their players, sorted by user, start, game.
+    pub holds: Vec<HoldOut>,
     pub requests: Vec<RequestOut>,
 }
 
@@ -776,6 +788,19 @@ pub(crate) async fn view_in(
         })
         .collect();
 
+    let mut holds: Vec<HoldOut> = state
+        .holds
+        .iter()
+        .filter(|h| state.games.iter().any(|g| g.id == h.game_id && !g.played))
+        .map(|h| HoldOut {
+            game_id: h.game_id.clone(),
+            user_id: h.user_id.clone(),
+            start: h.start,
+            end: h.end,
+        })
+        .collect();
+    holds.sort_by(|a, b| (&a.user_id, a.start, &a.game_id).cmp(&(&b.user_id, b.start, &b.game_id)));
+
     Ok(BoardView {
         board: board.out(now),
         me: viewer.map(|user| MeOut {
@@ -803,6 +828,7 @@ pub(crate) async fn view_in(
             })
             .collect(),
         games,
+        holds,
         requests,
     })
 }

@@ -25,6 +25,7 @@ const board = (members: { id: string; guest: boolean }[]): BoardView => ({
 	members: members.map((m, i) => ({ user_id: m.id, name: m.id.toUpperCase(), guest: m.guest, joined_at: i })),
 	pieces: [],
 	games: [],
+	holds: [],
 	requests: []
 });
 

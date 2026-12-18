@@ -33,6 +33,7 @@ const view = (hours: [number, number][]): BoardView => ({
 	members: [{ user_id: 'u1', name: 'Ana', guest: false, joined_at: 0 }],
 	pieces: hours.map(([a, b]) => ({ user_id: 'u1', start: DAY0 + a * H, end: DAY0 + b * H, created_at: 0 })),
 	games: [],
+	holds: [],
 	requests: []
 });
 

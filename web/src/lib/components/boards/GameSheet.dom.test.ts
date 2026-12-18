@@ -63,6 +63,7 @@ function view(over: Partial<BoardView> = {}, g1: Partial<GameOut> = {}): BoardVi
 		members: ids.map((id, i) => ({ ...person(id), joined_at: i })),
 		pieces: [piece('zoe', G, G + 1.5 * H), piece('ana', G + H, G + 2.5 * H)],
 		games,
+		holds: [],
 		requests: [],
 		...over
 	};

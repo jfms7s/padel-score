@@ -3,7 +3,7 @@
 
 import type { Day } from './dates';
 import { timeText } from './dates';
-import type { BoardView, GameOut, MemberRef, PieceOut } from './types';
+import type { BoardView, GameOut, HoldOut, MemberRef, PieceOut } from './types';
 
 export const SLOT_SECS = 1800;
 /** Below this width the grid turns: days become columns and hours run down. */
@@ -107,22 +107,42 @@ function inGame(games: Busy[], userId: string, t: number): boolean {
 	return games.some((g) => g.start < t + SLOT_SECS && t < g.end && g.players.some((p) => p.user_id === userId));
 }
 
+/** Does the user hold time overlapping [start, end): a time a moved game left, other than `except`'s?
+ *  Same overlap rule as the server's `BoardState::busy` (the view lists only holds that count). */
+export function isHeld(holds: HoldOut[], userId: string, start: number, end: number, except?: string): boolean {
+	return holds.some((h) => h.user_id === userId && h.game_id !== except && h.start < end && start < h.end);
+}
+
 /** How many people other than `me` are free at the half hour starting `t`: covered by a piece
- *  and not in a game then (the same people `freeAt` lists). */
-export function othersFreeCount(pieces: PieceOut[], me: string | null, t: number, games: Busy[] = []): number {
+ *  and not in a game or holding time then (the same people `freeAt` lists). */
+export function othersFreeCount(
+	pieces: PieceOut[],
+	me: string | null,
+	t: number,
+	games: Busy[] = [],
+	holds: HoldOut[] = []
+): number {
 	const who = new Set<string>();
-	for (const p of pieces) if (p.user_id !== me && covers(p, t) && !inGame(games, p.user_id, t)) who.add(p.user_id);
+	for (const p of pieces) {
+		if (p.user_id === me || !covers(p, t) || inGame(games, p.user_id, t)) continue;
+		if (!isHeld(holds, p.user_id, t, t + SLOT_SECS)) who.add(p.user_id);
+	}
 	return who.size;
 }
 
 /** `othersFreeCount` for every half hour at once: half hour start -> count (absent means 0). */
-export function heatMap(pieces: PieceOut[], me: string | null, games: Busy[] = []): Map<number, number> {
+export function heatMap(
+	pieces: PieceOut[],
+	me: string | null,
+	games: Busy[] = [],
+	holds: HoldOut[] = []
+): Map<number, number> {
 	const people = new Map<number, Set<string>>();
 	for (const p of pieces) {
 		if (p.user_id === me) continue;
 		// Pieces sit on the board's grid, which is not epoch-aligned in a :15 or :45 zone.
 		for (let t = p.start; t < p.end; t += SLOT_SECS) {
-			if (inGame(games, p.user_id, t)) continue;
+			if (inGame(games, p.user_id, t) || isHeld(holds, p.user_id, t, t + SLOT_SECS)) continue;
 			const set = people.get(t) ?? new Set<string>();
 			set.add(p.user_id);
 			people.set(t, set);
@@ -141,8 +161,8 @@ export function shade(count: number): Shade {
 
 /**
  * Who is free at the half hour starting `t`, first in line first: by the creation time of the
- * piece that covers it, then when they joined, then user id. Someone already in a game then is
- * not free.
+ * piece that covers it, then when they joined, then user id. Someone already in a game then, or
+ * holding the time a moved game left, is not free.
  */
 export function freeAt(view: BoardView, t: number): MemberRef[] {
 	const busy = new Set(
@@ -153,7 +173,7 @@ export function freeAt(view: BoardView, t: number): MemberRef[] {
 		if (covers(p, t)) since.set(p.user_id, Math.min(since.get(p.user_id) ?? Infinity, p.created_at));
 	}
 	return view.members
-		.filter((m) => since.has(m.user_id) && !busy.has(m.user_id))
+		.filter((m) => since.has(m.user_id) && !busy.has(m.user_id) && !isHeld(view.holds, m.user_id, t, t + SLOT_SECS))
 		.sort(
 			(a, b) =>
 				(since.get(a.user_id) ?? 0) - (since.get(b.user_id) ?? 0) ||

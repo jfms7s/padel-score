@@ -2,7 +2,7 @@
 // (crates/server/src/boards/formation.rs, actions.rs) so a button is greyed out with a reason
 // instead of failing; the server stays the judge, and answers 409 when this guess is wrong.
 
-import { mergedRanges, SLOT_SECS } from './grid';
+import { isHeld, mergedRanges, SLOT_SECS } from './grid';
 import { strings } from './strings';
 import type { BoardView, GameOut } from './types';
 
@@ -29,9 +29,13 @@ function covered(view: BoardView, user: string, start: number, end: number): boo
 	return mergedRanges(view.pieces, user).some((r) => r.start <= start && end <= r.end);
 }
 
-/** Is the user in a game that overlaps [start, end), other than `except`? */
+/** Is the user in a game that overlaps [start, end), other than `except`, or holding time there
+ *  (a moved game left it, and `except` is not that game)? */
 function busy(view: BoardView, user: string, start: number, end: number, except?: string): boolean {
-	return view.games.some((g) => g.id !== except && overlaps(g.start, g.end, start, end) && isIn(g, user));
+	return (
+		view.games.some((g) => g.id !== except && overlaps(g.start, g.end, start, end) && isIn(g, user)) ||
+		isHeld(view.holds, user, start, end, except)
+	);
 }
 
 const freeFor = (view: BoardView, user: string, start: number, end: number, except?: string) =>

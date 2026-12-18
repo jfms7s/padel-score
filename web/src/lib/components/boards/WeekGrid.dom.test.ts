@@ -58,6 +58,7 @@ const VIEW: BoardView = {
 		{ user_id: 'g', start: at(0, 19), end: at(0, 20), created_at: 2 }
 	],
 	games: [game],
+	holds: [],
 	requests: []
 };
 

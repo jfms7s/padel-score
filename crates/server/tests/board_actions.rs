@@ -10,12 +10,13 @@
 mod support;
 
 use axum::http::{Method, StatusCode};
+use padel_score_server::agenda::starting::{StartedFrom, create_match_from};
 use padel_score_server::boards::{BoardView, GameState, NewBoard, RequestKind, WEEK_SECS};
-use padel_score_server::matches::store::{Store, StoreError};
+use padel_score_server::matches::store::{NewMatch, Store, StoreError};
 use padel_scoring::{DecidingSet, DeuceRule, Format, Player, SetRules, SetsFormat, Start, Team};
 use serde_json::Value;
 use sqlx::SqlitePool;
-use support::seed::{board_at, memory_store, user};
+use support::seed::{board_at, match_of, memory_store, one_set, user};
 
 const T0: i64 = 1_800_000_000;
 const DAY: i64 = 86_400;
@@ -1010,6 +1011,44 @@ async fn hold_rows(pool: &SqlitePool) -> Vec<(String, String, i64, i64)> {
     .fetch_all(pool)
     .await
     .unwrap()
+}
+
+#[tokio::test]
+async fn the_view_lists_the_holds_of_a_moved_game_until_a_match_starts() {
+    let (s, _pool, token, who) = formed().await;
+    let moved = ask_later(&s, &token, &who, true, T0 + 20).await;
+    let game = moved.games[0].id.clone();
+    // One hold per player over the old time, sorted by user then start.
+    let mut want: Vec<(String, String, i64, i64)> = who
+        .iter()
+        .map(|u| (u.clone(), game.clone(), START, START + HOUR))
+        .collect();
+    want.sort();
+    let listed = |v: &BoardView| -> Vec<(String, String, i64, i64)> {
+        v.holds
+            .iter()
+            .map(|h| (h.user_id.clone(), h.game_id.clone(), h.start, h.end))
+            .collect()
+    };
+    assert_eq!(listed(&moved), want);
+    assert_eq!(listed(&view(&s, &token, &who[0], T0 + 30).await), want);
+    // A game nobody moved holds nothing.
+    let (s2, _p2, token2, who2) = formed().await;
+    assert!(view(&s2, &token2, &who2[0], T0 + 20).await.holds.is_empty());
+    // Once a match is started from the moved game, its holds stop counting and leave the view.
+    let new = NewMatch {
+        owner_user_id: Some(who[0].clone()),
+        ..match_of(one_set(), ["x", "y"], ["z", "w"])
+    };
+    create_match_from(&s, new, &StartedFrom::Game { id: game }, START + 2 * HOUR)
+        .await
+        .unwrap();
+    assert!(
+        view(&s, &token, &who[0], START + 2 * HOUR)
+            .await
+            .holds
+            .is_empty()
+    );
 }
 
 #[tokio::test]
