@@ -8,13 +8,19 @@ import {
 	timeOptions,
 	type GameAction
 } from './gamesheet';
-import type { BoardView, GameOut, PieceOut, RequestOut } from './types';
+import type { BoardView, GameOut, HoldOut, PieceOut, RequestOut } from './types';
 
 const H = 3600;
 const T0 = Date.UTC(2026, 10, 2) / 1000; // Monday 2026-11-02 00:00 UTC
 /** Wednesday 20:00 UTC, the game most tests look at. */
 const G = T0 + 2 * 86400 + 20 * H;
 
+const hold = (game_id: string, user_id: string, start: number, end: number): HoldOut => ({
+	game_id,
+	user_id,
+	start,
+	end
+});
 const person = (id: string) => ({ user_id: id, name: id.toUpperCase(), guest: false });
 const piece = (user_id: string, start: number, end: number, created_at = 0): PieceOut => ({
 	user_id,
@@ -58,6 +64,7 @@ function view(games: GameOut[], pieces: PieceOut[] = [], over: Partial<BoardView
 		members: [...ids].map((id, i) => ({ user_id: id, name: id.toUpperCase(), guest: false, joined_at: i })),
 		pieces,
 		games,
+		holds: [],
 		requests: [],
 		...over
 	};
@@ -145,6 +152,19 @@ describe('gameActions', () => {
 		expect(a).toMatchObject({ shown: true, enabled: false, reason: 'You are in another game at that time.' });
 	});
 
+	it('take is disabled where I hold the time a moved game left, but not for my own moved game', () => {
+		const short = game('g1', G, ['rui', 'marta', 'joana']);
+		const held = view([short], [], { holds: [hold('g0', 'ana', G - H, G + H)] });
+		expect(gameActions(held, 'g1', 'ana', G - 7200).take).toMatchObject({ shown: true, enabled: false });
+		// The hold ends where the game starts: touching does not overlap.
+		const touching = view([short], [], { holds: [hold('g0', 'ana', G - H, G)] });
+		expect(gameActions(touching, 'g1', 'ana', G - 7200).take.enabled).toBe(true);
+		// Someone else's hold, or no hold at all, changes nothing.
+		const other = view([short], [], { holds: [hold('g0', 'zoe', G - H, G + H)] });
+		expect(gameActions(other, 'g1', 'ana', G - 7200).take.enabled).toBe(true);
+		expect(gameActions(view([short]), 'g1', 'ana', G - 7200).take.enabled).toBe(true);
+	});
+
 	it('nothing_on_an_over_board', () => {
 		const v = view([mine()], [], { board: { ...view([]).board, over: true } });
 		expect(shown(v, 'ana', G - 600)).toEqual([]);
@@ -193,6 +213,16 @@ describe('swapTargets', () => {
 		expect(swapTargets(view([mine(), played], free), 'g1', 'ana')).toEqual([]);
 	});
 
+	it('leaves out a partner who holds the time my game has, or who I hold for their game', () => {
+		const holdsMine = view([mine(), other], free, { holds: [hold('g0', 'zoe', G, G + H)] });
+		expect(swapTargets(holdsMine, 'g1', 'ana').map((t) => t.userId)).toEqual(['tom']);
+		const holdsTheirs = view([mine(), other], free, { holds: [hold('g0', 'ana', G + H, G + 2 * H)] });
+		expect(swapTargets(holdsTheirs, 'g1', 'ana')).toEqual([]);
+		// A hold of the game being traded for is ignored.
+		const ownHold = view([mine(), other], free, { holds: [hold('g2', 'zoe', G, G + H)] });
+		expect(swapTargets(ownHold, 'g1', 'ana').map((t) => t.userId)).toEqual(['zoe', 'tom']);
+	});
+
 	it('is empty for a game I am not in', () => {
 		expect(swapTargets(view([mine(), other], free), 'g2', 'ana')).toEqual([]);
 	});
@@ -217,6 +247,19 @@ describe('timeOptions', () => {
 		expect(out).not.toContain(G - 6 * H);
 		expect(out).not.toContain(G - 6 * H + 3600);
 		expect(out).toContain(G - 6 * H + 1.5 * H);
+	});
+
+	it('leaves out starts where a player holds the time a moved game left', () => {
+		const at = G - 6 * H;
+		const held = view([mine()], [], { holds: [hold('g0', 'rui', at, at + H)] });
+		const out = timeOptions(held, 'g1', G - 12 * H, 3600);
+		expect(out).not.toContain(at);
+		expect(out).not.toContain(at - 1800);
+		expect(out).toContain(at + H);
+		// The game's own hold (it moved before) does not block moving it back.
+		const own = view([mine()], [], { holds: [hold('g1', 'rui', at, at + H)] });
+		expect(timeOptions(own, 'g1', G - 12 * H, 3600)).toContain(at);
+		expect(timeOptions(view([mine()]), 'g1', G - 12 * H, 3600)).toContain(at);
 	});
 
 	it('follows the board grid in a quarter-hour zone', () => {

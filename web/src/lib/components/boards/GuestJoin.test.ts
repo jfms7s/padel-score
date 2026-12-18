@@ -28,6 +28,7 @@ const view: BoardView = {
 	],
 	pieces: [],
 	games: [],
+	holds: [],
 	requests: []
 };
 

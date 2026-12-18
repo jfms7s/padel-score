@@ -912,6 +912,14 @@ export interface PieceOut {
 	created_at: number;
 }
 
+/** A time a moved game left, still blocked for one player until a match is started from the game. */
+export interface HoldOut {
+	game_id: string;
+	user_id: string;
+	start: number;
+	end: number;
+}
+
 export interface MemberRef {
 	user_id: string;
 	name: string;
@@ -957,6 +965,8 @@ export interface BoardView {
 	members: MemberOut[];
 	pieces: PieceOut[];
 	games: GameOut[];
+	/** Only holds that still count: the game is not played. */
+	holds: HoldOut[];
 	requests: RequestOut[];
 }
 

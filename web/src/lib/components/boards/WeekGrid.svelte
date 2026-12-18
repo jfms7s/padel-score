@@ -62,7 +62,7 @@
 	}
 
 	const model = $derived.by(() => {
-		const heat = heatMap(view.pieces, me, view.games);
+		const heat = heatMap(view.pieces, me, view.games, view.holds);
 		const days = weekDays(view.board.starts_at, view.board.ends_at, zone);
 		const cells: GridCell[] = [];
 		const byKey = new Map<string, GridCell>();

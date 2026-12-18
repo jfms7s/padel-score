@@ -53,6 +53,7 @@ function view(over: Partial<BoardView> = {}): BoardView {
 		],
 		pieces: [],
 		games: [],
+		holds: [],
 		requests: [],
 		...over
 	};
@@ -291,6 +292,33 @@ describe('mergedRanges', () => {
 			{ start: T0 + 4 * H, end: T0 + 5 * H }
 		]);
 		expect(mergedRanges(pieces, 'nobody')).toEqual([]);
+	});
+});
+
+describe('freeAt with holds', () => {
+	const pieces = [piece('ana', T0, T0 + 4 * H, 1), piece('rui', T0, T0 + 4 * H, 2)];
+	const held = (game_id = 'g0') => [{ game_id, user_id: 'rui', start: T0 + H, end: T0 + 2 * H }];
+	const ids = (v: BoardView, t: number) => freeAt(v, t).map((m) => m.user_id);
+
+	it('leaves out a member who holds the time a moved game left', () => {
+		const v = view({ pieces, holds: held() });
+		expect(ids(v, T0 + H)).toEqual(['ana']);
+		expect(ids(v, T0 + H + 1800)).toEqual(['ana']);
+		// The slot before and the one after the hold stay free for Rui.
+		expect(ids(v, T0 + 1800)).toEqual(['ana', 'rui']);
+		expect(ids(v, T0 + 2 * H)).toEqual(['ana', 'rui']);
+	});
+
+	it('is unchanged with no holds, and the heat map agrees', () => {
+		expect(ids(view({ pieces }), T0 + H)).toEqual(['ana', 'rui']);
+		const v = view({ pieces, holds: held() });
+		const heat = heatMap(pieces, 'ana', [], v.holds);
+		for (let t = T0; t < T0 + 4 * H; t += 1800) {
+			const listed = freeAt(v, t).filter((m) => m.user_id !== 'ana').length;
+			expect(heat.get(t) ?? 0).toBe(listed);
+			expect(othersFreeCount(pieces, 'ana', t, [], v.holds)).toBe(listed);
+		}
+		expect(heatMap(pieces, 'ana').get(T0 + H)).toBe(1);
 	});
 });
 
