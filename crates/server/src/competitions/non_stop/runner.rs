@@ -13,7 +13,9 @@ use crate::competitions::non_stop::clock::{
     next_deadline_in, pending_time_up_in, went_in,
 };
 use crate::hub::Changes;
-use crate::matches::commands::{CommandOutcome, MatchView, call_time_up, view_of};
+use crate::matches::commands::{
+    CommandOutcome, MatchView, call_time_up, time_up_client_id, view_of,
+};
 use crate::matches::results;
 use crate::matches::store::{
     EventState, Store, StoreError, StoredMatch, Tx, events_in, mark, match_by_id_in, touch,
@@ -417,7 +419,7 @@ async fn time_up_match(
         settle(&state.store, match_id).await?;
         return Ok(false);
     };
-    let client_id = format!("time_up:{match_id}:{head_seq}");
+    let client_id = time_up_client_id(match_id, head_seq);
     let outcome = call_time_up(&state.store, &m, &client_id, now_secs).await?;
     follow_up(state, &m, time_up_step(match_id, outcome)).await
 }

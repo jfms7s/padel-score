@@ -42,6 +42,17 @@ pub const MAX_COMMANDS: usize = 1000;
 /// most 64.
 pub const MAX_CLIENT_ID_BYTES: usize = 128;
 
+/// The prefix of the non-stop clock runner's own `client_id`s ([`time_up_client_id`]). The
+/// runner reads `Replayed` under its id as "time already called at this head", so a client
+/// request may never use the prefix: a scorer who saved a row under the runner's next id would
+/// stop the runner calling time on that match. Only [`call_time_up`] may send it.
+pub const TIME_UP_CLIENT_ID_PREFIX: &str = "time_up:";
+
+/// The `client_id` the non-stop runner calls time under, for a match at `head_seq`.
+pub fn time_up_client_id(match_id: &str, head_seq: i64) -> String {
+    format!("{TIME_UP_CLIENT_ID_PREFIX}{match_id}:{head_seq}")
+}
+
 /// The most event rows one match may hold, in any state: every command replays the whole log.
 /// An undo adds no row, so a match at the cap can still take its last point back.
 ///
@@ -496,11 +507,15 @@ fn corrupt(e: ReplayError) -> StoreError {
     StoreError::Corrupt(format!("stored effective events do not replay: {e}"))
 }
 
-fn invalid(client_id: &str, commands: &[Command]) -> Option<&'static str> {
+fn invalid(client_id: &str, guard: &Guard, commands: &[Command]) -> Option<&'static str> {
     if client_id.trim().is_empty() {
         Some("client_id is required")
     } else if client_id.len() > MAX_CLIENT_ID_BYTES {
         Some("client_id is too long")
+    } else if client_id.starts_with(TIME_UP_CLIENT_ID_PREFIX)
+        && !matches!(guard, Guard::ServerTimeUp)
+    {
+        Some("client_id must not start with time_up:")
     } else if commands.is_empty() {
         Some("commands must not be empty")
     } else if commands.len() > MAX_COMMANDS {
@@ -725,7 +740,7 @@ async fn execute(
     authority: Authority,
     now: i64,
 ) -> Result<Executed, StoreError> {
-    if let Some(message) = invalid(client_id, commands) {
+    if let Some(message) = invalid(client_id, &guard, commands) {
         return Ok(CommandOutcome::Invalid(message).into());
     }
     // Dropping `tx` without a commit rolls it back: every early return below writes nothing.

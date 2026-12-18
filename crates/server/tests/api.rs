@@ -188,6 +188,37 @@ async fn malformed_json_is_400() {
     assert_eq!(body, json!({ "error": "bad_request" }));
 }
 
+/// `time_up:` is the non-stop runner's own `client_id` prefix: a scorer who saved a row under
+/// the runner's next id would make the runner see `Replayed` there and never call time.
+#[tokio::test]
+async fn reserved_time_up_client_id_is_400() {
+    let (app, _) = setup().await;
+    let m = create(&app).await;
+    let reserved = format!("time_up:{}:1", m.id);
+    let (status, body) = command(
+        &app,
+        &m.scorer,
+        &live(&reserved, json!([{ "kind": "point", "team": "a" }])),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"], "invalid");
+    let typed = typed_body(&reserved, 0, json!([{ "a": 6, "b": 4, "tiebreak": null }]));
+    let (status, body) = final_score(&app, &m.scorer, &typed).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"], "invalid");
+    let (_, _, view) = get(&app, &format!("/api/score/{}", m.scorer)).await;
+    assert_eq!(view["revision"], 0);
+    // The prefix alone is reserved: an id that merely contains it is a normal id.
+    let (status, body) = command(
+        &app,
+        &m.scorer,
+        &live("c-time_up:1", json!([{ "kind": "point", "team": "a" }])),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
 #[tokio::test]
 async fn oversized_body_is_413() {
     let (app, _) = setup().await;
