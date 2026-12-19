@@ -138,11 +138,14 @@
 		</p>
 
 		<h3>{t.playersLabel}</h3>
+		<!-- Svelte drops whitespace at the start of an element, so a hint's space is the {' '}. -->
 		<ol class="people" aria-label={t.playersLabel}>
 			{#each game.players as p (p.user_id)}
 				<li>
-					{p.name}{#if p.guest}<span class="hint"> ({tb.guestMark})</span>{/if}{#if p.user_id === me}<span class="hint">
-							({t.you})
+					{p.name}{#if p.guest}<span class="hint">{' '}({tb.guestMark})</span>{/if}{#if p.user_id === me}<span
+							class="hint"
+						>
+							{' '}({t.you})
 						</span>{/if}
 				</li>
 			{/each}
@@ -155,7 +158,7 @@
 			<ol class="people" aria-label={t.line}>
 				{#each game.line as id (id)}
 					<li>
-						{names.get(id) ?? ''}{#if guestIds.has(id)}<span class="hint"> ({tb.guestMark})</span>{/if}
+						{names.get(id) ?? ''}{#if guestIds.has(id)}<span class="hint">{' '}({tb.guestMark})</span>{/if}
 					</li>
 				{/each}
 			</ol>
