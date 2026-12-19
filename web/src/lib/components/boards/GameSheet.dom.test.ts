@@ -105,7 +105,6 @@ function server(started?: StartPlayers): Sent[] {
 }
 
 const actionButtons = (root: HTMLElement) => [...root.querySelectorAll('.acts button')].map(textOf);
-// Svelte trims the space at the start of the "(you)" and "(guest)" spans, so the names run on.
 const listed = (root: HTMLElement, label: string) =>
 	[...root.querySelectorAll(`ol[aria-label="${label}"] li`)].map(textOf);
 
@@ -114,8 +113,8 @@ describe('GameSheet', () => {
 		const { root, onclose } = sheet();
 		expect(textOf(root.querySelector('h2')!)).toBe(when(G, G + 1.5 * H));
 		expect(textOf(root.querySelector('p.hint')!)).toBe(tb.gameState.full);
-		expect(listed(root, t.playersLabel)).toEqual([`ANA(${t.you})`, 'RUI', 'MARTA', 'JOANA']);
-		expect(listed(root, t.line)).toEqual(['ZOE', `GUS(${tb.guestMark})`]);
+		expect(listed(root, t.playersLabel)).toEqual([`ANA (${t.you})`, 'RUI', 'MARTA', 'JOANA']);
+		expect(listed(root, t.line)).toEqual(['ZOE', `GUS (${tb.guestMark})`]);
 		expect(actionButtons(root)).toEqual([t.give, t.swap, t.time, t.leave]);
 		expect(textOf(root)).toContain(t.leaveNote);
 		expect(root.querySelector('a.secondary')).toBeNull();
@@ -136,10 +135,21 @@ describe('GameSheet', () => {
 		);
 		const { root } = sheet({ view: v });
 		expect(root.querySelector('.badge.moved')?.getAttribute('title')).toBe(t.movedHint);
-		expect(listed(root, t.playersLabel)).toEqual([`ANA(${t.you})`, 'RUI', `GUS(${tb.guestMark})`]);
+		expect(listed(root, t.playersLabel)).toEqual([`ANA (${t.you})`, 'RUI', `GUS (${tb.guestMark})`]);
 		expect(textOf(root)).toContain(t.lineEmpty);
 		expect([...root.querySelectorAll('[role="status"]')].map(textOf)).toEqual([t.asked.swap, t.asked.accepted]);
 		expect(root.querySelector('a.secondary')?.getAttribute('href')).toBe('/v/sp1');
+	});
+
+	it('puts one space before each hint when a guest sees their own name', () => {
+		const v = view(
+			{ me: { user_id: 'gus', member: true, creator: false, guest: true } },
+			{ players: ['ana', 'gus'].map(person) }
+		);
+		const { root } = sheet({ view: v });
+		const items = [...root.querySelectorAll(`ol[aria-label="${t.playersLabel}"] li`)];
+		// The raw text, not textOf, so a doubled or missing space shows.
+		expect(items.map((li) => li.textContent?.trim())).toEqual(['ANA', `GUS (${tb.guestMark}) (${t.you})`]);
 	});
 
 	it('leaves and gives the place away with the version the player saw', async () => {

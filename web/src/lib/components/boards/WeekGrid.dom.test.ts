@@ -87,8 +87,7 @@ describe('WeekGrid presses', () => {
 		click(cell(root, at(0, 19.5)));
 		expect(cell(root, at(0, 19.5)).getAttribute('aria-pressed')).toBe('true');
 		expect(textOf(root.querySelector('.free h3')!)).toBe(t.freeAt(when(at(0, 19.5))));
-		// Svelte trims the space at the start of the "(you)" and "(guest)" spans.
-		expect(freeList(root)).toEqual([`Ana(${t.you})`, 'Rui', `Gus(${t.guestMark})`]);
+		expect(freeList(root)).toEqual([`Ana (${t.you})`, 'Rui', `Gus (${t.guestMark})`]);
 		expect(textOf(root)).toContain(t.tapAnother);
 		click(cell(root, at(0, 17)));
 		expect(onadd).toHaveBeenCalledWith(at(0, 17), at(0, 20));

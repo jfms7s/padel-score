@@ -577,12 +577,13 @@
 				<p class="hint">{t.nobodyFree}</p>
 			{:else}
 				<ol>
+					<!-- Svelte drops whitespace at the start of an element, so a hint's space is the {' '}. -->
 					{#each freeNow as m (m.user_id)}
 						<li>
-							{m.name}{#if m.guest}<span class="hint"> ({t.guestMark})</span>{/if}{#if m.user_id === me}<span
+							{m.name}{#if m.guest}<span class="hint">{' '}({t.guestMark})</span>{/if}{#if m.user_id === me}<span
 									class="you"
 								>
-									({t.you})
+									{' '}({t.you})
 								</span>{/if}
 						</li>
 					{/each}
