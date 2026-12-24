@@ -58,4 +58,12 @@ class LocalSummaryTest {
     @Test
     fun finished_in_two_sets() =
         assertEquals("6-4 · 6-3", summary(score(bestOf3, firstSet64 + games("bbbaaaaaa"))))
+
+    @Test
+    fun unlimited_shows_its_games_then_the_points() {
+        val unlimited = SetRules(DeuceRule.GOLDEN_POINT, SetsFormat.UNLIMITED, DecidingSet.FULL_SET)
+        val points = (games("aaaaaaab") + "a").map { if (it == 'a') Team.A else Team.B }
+        assertEquals("7-1 · 15-0", summary(checkNotNull(replay(unlimited, start, points))))
+        assertEquals("7-1", summary(checkNotNull(replay(unlimited, start, points, ended = true))))
+    }
 }

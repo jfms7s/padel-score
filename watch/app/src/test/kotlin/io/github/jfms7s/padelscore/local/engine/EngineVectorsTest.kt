@@ -90,7 +90,7 @@ class EngineVectorsTest {
 
     @Test
     fun vectors_cover_every_rule_set_and_start() {
-        assertEquals(10, vectors.map { it.rules }.distinct().size)
+        assertEquals(12, vectors.map { it.rules }.distinct().size)
         assertEquals(8, vectors.map { it.start }.distinct().size)
     }
 }

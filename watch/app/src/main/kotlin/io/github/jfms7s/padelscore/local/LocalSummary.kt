@@ -8,10 +8,11 @@ import io.github.jfms7s.padelscore.score.callLabel
 /**
  * One line for a local match's score, "6-4 · 3-2 · 30-15": each set, then the current points.
  * A super tie-break set shows its points once won, and is left out while in progress (its
- * points are the current ones). A finished match shows only its sets.
+ * points are the current ones). An unlimited match has no sets, so its games stand in for them: "14-11 · 30-15".
+ * A finished match shows no points.
  */
 fun summary(score: EngineScore): String {
-    val sets = score.sets.mapNotNull(::setLabel)
+    val sets = if (score.sets.isEmpty()) listOf(score.games.joinToString("-")) else score.sets.mapNotNull(::setLabel)
     val current = when (val c = score.current) {
         is Current.Game -> "${callLabel(c.score.a)}-${callLabel(c.score.b)}"
         is Current.TieBreak -> "${c.score.a}-${c.score.b}"

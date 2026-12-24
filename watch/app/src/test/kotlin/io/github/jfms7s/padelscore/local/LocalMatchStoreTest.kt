@@ -99,6 +99,22 @@ class LocalMatchStoreTest {
     }
 
     @Test
+    fun a_stored_unlimited_match_still_loads() = runTest {
+        val store = store()
+        val unlimited = LocalSetup(
+            SetRules(DeuceRule.GOLDEN_POINT, SetsFormat.UNLIMITED, DecidingSet.FULL_SET),
+            Start(Player(Team.B, 1), 0),
+        )
+        for (ended in listOf(false, true)) {
+            val json = """{"setup":{"rules":{"deuce":"golden_point","sets":"unlimited","deciding":"full_set"},""" +
+                """"start":{"first_server":{"team":"b","index":1},"other_first_server":0}},""" +
+                """"points":["a","b","a"],"ended":$ended}"""
+            dataStore.edit { it[stringPreferencesKey("local_match")] = json }
+            assertEquals(LocalMatch(unlimited, listOf(Team.A, Team.B, Team.A), ended), store.state.first().match)
+        }
+    }
+
+    @Test
     fun garbage_match_reads_as_none() = runTest {
         val store = store()
         store.save(match)

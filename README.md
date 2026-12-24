@@ -25,7 +25,7 @@ Then open <http://localhost:8080>. With `podman build`, add `--format docker`, o
 
 Starting a match needs an account, as do invites, the admin pages and watch sign-in. Scoring and watching a match by its link need none.
 
-A quick or planned match is one set, best of three or unlimited. An unlimited match goes on set after set until you tap End match: the team with more sets wins, and level is a draw. Tournament matches can't be unlimited.
+A quick or planned match is one set, best of three or unlimited. An unlimited match has no sets or tie-breaks: games add up until you tap End match. The team with more games wins, and level is a draw. Tournament matches can't be unlimited.
 
 **First run.** Set `SETUP_TOKEN` and use that value as the setup code at `/setup`. The setup creates the first admin.
 
@@ -100,7 +100,7 @@ Event matches show in history and on player pages as "Sunday cup · Match 1".
 
 `watch/` is a Wear OS 3+ app (built for a Galaxy Watch) that scores a match from the wrist. Pick a live match, tap a half of the screen to give that side the point, and hold Undo to take one back. An unlimited match also has End, beside Undo: hold it to end the match. It signs in with a code, so no password is typed on the watch.
 
-**Local match.** "Local match" is on the first-run settings, sign-in and match-list screens, and needs no server, sign-in or network. Four quick picks set it up: the deuce rule, the number of sets (one, best of three or unlimited), the deciding set (only for best of three) and which team serves first (the other pair's order is set for you). Then score with the usual taps and hold Undo to take a point back. An unlimited match goes on set after set until you hold End, beside Undo: the team with more sets wins, level is a draw, and Undo reopens it. Swipe away to keep the match; "Resume local match" and "Discard local match" (which asks first) are on the first screen. When it's finished, Play again starts another and Back closes it. The match is kept on the watch through app restarts and reboots until it's closed or discarded, and nothing is kept after.
+**Local match.** "Local match" is on the first-run settings, sign-in and match-list screens, and needs no server, sign-in or network. Four quick picks set it up: the deuce rule, the number of sets (one, best of three or unlimited), the deciding set (only for best of three) and which team serves first (the other pair's order is set for you). Then score with the usual taps and hold Undo to take a point back. An unlimited match has no sets or tie-breaks: games add up until you hold End, beside Undo. The team with more games wins, level is a draw, and Undo reopens it. Swipe away to keep the match; "Resume local match" and "Discard local match" (which asks first) are on the first screen. When it's finished, Play again starts another and Back closes it. The match is kept on the watch through app restarts and reboots until it's closed or discarded, and nothing is kept after.
 
 **Build.** Needs JDK 21 and the Android SDK:
 

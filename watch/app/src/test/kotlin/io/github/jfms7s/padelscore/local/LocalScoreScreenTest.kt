@@ -125,9 +125,18 @@ class LocalScoreScreenTest {
         compose.onNodeWithContentDescription("End match").performSemanticsAction(SemanticsActions.OnLongClick)
         compose.waitForIdle()
         assertEquals(true, storedMatch(store)?.ended)
-        compose.onNodeWithText("Blue win").assertDoesNotExist() // 1-0 in games, no sets: level
-        compose.onNodeWithText("Draw").assertIsDisplayed()
+        compose.onNodeWithText("Blue win").assertIsDisplayed()
+        compose.onNodeWithText("G1", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("G0", useUnmergedTree = true).assertExists()
         compose.onNodeWithContentDescription("End match").assertDoesNotExist()
+    }
+
+    @Test
+    fun ending_with_level_games_shows_a_draw() {
+        show(storedUnlimited(List(4) { Team.A } + List(4) { Team.B }))
+        compose.onNodeWithContentDescription("End match").performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.waitForIdle()
+        compose.onNodeWithText("Draw").assertIsDisplayed()
     }
 
     @Test

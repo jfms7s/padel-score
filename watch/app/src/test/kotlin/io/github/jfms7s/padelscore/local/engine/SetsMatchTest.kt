@@ -22,10 +22,6 @@ class SetsMatchTest {
 
     private val unlimited = SetRules(DeuceRule.GOLDEN_POINT, SetsFormat.UNLIMITED, DecidingSet.FULL_SET)
 
-    /** A set won to love. */
-    private val setToA = "aaaa".repeat(6)
-    private val setToB = "bbbb".repeat(6)
-
     private fun points(s: String): List<Team> = s.map { if (it == 'a') Team.A else Team.B }
 
     private fun match(rules: SetRules, s: String): SetsMatch {
@@ -108,25 +104,29 @@ class SetsMatchTest {
     }
 
     @Test
-    fun unlimited_goes_on_past_any_number_of_sets() {
-        val score = match(unlimited, setToA.repeat(4)).score()
+    fun unlimited_counts_games_past_six_all_with_no_tiebreak() {
+        val m = match(unlimited, "aaaabbbb".repeat(6))
+        assertEquals(Current.Game(GameScore(PointCall.LOVE, PointCall.LOVE, 0, false)), m.score().current)
+        points("aaaa").forEach { assertTrue(m.apply(it)) }
+        val score = m.score()
         assertEquals(Status.InProgress, score.status)
-        assertEquals(listOf(4, 0), score.setsWon)
+        assertEquals(listOf(7, 6), score.games)
+        assertEquals(listOf(7, 6), score.regulationGames)
+        assertTrue(score.sets.isEmpty())
+        assertEquals(listOf(0, 0), score.setsWon)
         assertFalse(score.timeUp)
     }
 
     @Test
-    fun ending_unlimited_gives_the_match_to_more_sets_and_keeps_the_unfinished_one() {
-        val m = match(unlimited, setToA + "bbbb" + "a")
+    fun ending_unlimited_drops_the_game_in_progress_and_gives_the_match_to_more_games() {
+        val m = match(unlimited, "aaaabbbbaaaa" + "bbb")
         assertTrue(m.end())
         val score = m.score()
         assertEquals(Status.Finished(Team.A), score.status)
-        assertEquals(listOf(SetScore(6, 0), SetScore(0, 1)), score.sets)
-        assertEquals(listOf(1, 0), score.setsWon)
-        assertEquals(listOf(0, 1), score.games)
+        assertEquals(listOf(2, 1), score.games)
+        assertTrue(score.sets.isEmpty())
         assertEquals(Current.None, score.current)
         assertTrue(score.timeUp)
-        assertFalse(score.changeEnds)
     }
 
     @Test
@@ -138,13 +138,11 @@ class SetsMatchTest {
     }
 
     @Test
-    fun ending_level_between_sets_is_a_draw_without_an_empty_set() {
-        val m = match(unlimited, setToA + setToB)
+    fun ending_with_level_games_is_a_draw() {
+        val m = match(unlimited, "aaaabbbb")
         assertTrue(m.end())
-        val score = m.score()
-        assertEquals(Status.Finished(null), score.status)
-        assertEquals(listOf(SetScore(6, 0), SetScore(0, 6)), score.sets)
-        assertEquals(listOf(0, 6), score.games)
+        assertEquals(Status.Finished(null), m.score().status)
+        assertEquals(listOf(1, 1), m.score().games)
     }
 
     @Test
@@ -152,7 +150,6 @@ class SetsMatchTest {
         val m = match(unlimited, "a")
         assertTrue(m.end())
         val over = m.score()
-        assertEquals(listOf(SetScore(0, 0)), over.sets)
         assertFalse(m.apply(Team.A))
         assertFalse(m.end())
         assertEquals(over, m.score())
