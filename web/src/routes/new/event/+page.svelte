@@ -7,7 +7,7 @@
 	import { createEvent, rulesText } from '#lib/events.ts';
 	import { browserTimeZone } from '#lib/dates.ts';
 	import { requireSignedIn, session } from '#lib/session.ts';
-	import { DECIDING_SETS, DEUCE_RULES, MAX_NAME_LENGTH, SETS_FORMATS } from '#lib/setup.ts';
+	import { DECIDING_SETS, DEUCE_RULES, EVENT_SETS_FORMATS, MAX_NAME_LENGTH } from '#lib/setup.ts';
 	import { draftErrorText, draftFromSchedule, scheduleInput, signupMessage } from '#lib/signups.ts';
 	import { strings } from '#lib/strings.ts';
 	import type { DecidingSet, DeuceRule, EventKind, Format, SetsFormat } from '#lib/types.ts';
@@ -120,7 +120,7 @@
 				<div role="group" aria-labelledby="l-sets">
 					<span class="label" id="l-sets">{strings.setup.sets}</span>
 					<div class="seg">
-						{#each SETS_FORMATS as s (s)}
+						{#each EVENT_SETS_FORMATS as s (s)}
 							<button type="button" aria-pressed={sets === s} onclick={() => (sets = s)}>
 								{strings.setup.setsOptions[s]}
 							</button>

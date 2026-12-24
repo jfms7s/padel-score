@@ -1060,3 +1060,28 @@ async fn placings_are_owner_filtered() {
     assert_eq!(s.placings(A, &ana.id).await.unwrap().len(), 1);
     assert!(s.placings(B, &ana.id).await.unwrap().is_empty());
 }
+
+/// A bracket needs a winner of every match, and an unlimited one can end level.
+#[tokio::test]
+async fn tournament_refuses_unlimited_sets() {
+    let (s, _) = memory_store().await;
+    let unlimited = Format::Sets(SetRules {
+        deuce: DeuceRule::GoldenPoint,
+        sets: padel_scoring::SetsFormat::Unlimited,
+        deciding: padel_scoring::DecidingSet::FullSet,
+    });
+    let mut tournament = new_event("T");
+    tournament.format = unlimited;
+    let err = s.create_competition(A, tournament, 1).await.unwrap_err();
+    assert!(matches!(err, StoreError::InvalidField("format")), "{err:?}");
+    let ev = event(&s).await;
+    let change = padel_score_server::competitions::CompetitionChange {
+        format: Some(unlimited),
+        ..Default::default()
+    };
+    let err = s
+        .update_competition(A, &ev.id, change, 1_000)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, StoreError::InvalidField("format")), "{err:?}");
+}

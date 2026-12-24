@@ -6,10 +6,23 @@ import onePointJson from '#lib/fixtures/view-one-point.json';
 import finishedJson from '#lib/fixtures/view-finished.json';
 import undoBeforeJson from '#lib/fixtures/view-undo-before.json';
 import afterUndoJson from '#lib/fixtures/view-after-undo.json';
+import unlimitedJson from '#lib/fixtures/view-unlimited.json';
+import unlimitedEndedJson from '#lib/fixtures/view-unlimited-ended.json';
 import { saveView } from '#lib/lastview.ts';
 import { strings } from '#lib/strings.ts';
 import { loadEngine } from '#lib/test/engine.ts';
-import { button, click, field, render, serve, settle, sseResponse, textOf, type Sent } from '#lib/test/dom.ts';
+import {
+	button,
+	click,
+	field,
+	hasButton,
+	render,
+	serve,
+	settle,
+	sseResponse,
+	textOf,
+	type Sent
+} from '#lib/test/dom.ts';
 import type { MatchView } from '#lib/types.ts';
 import Fence from './Fence.svelte';
 
@@ -19,6 +32,9 @@ const onePoint = asView(onePointJson);
 const finished = asView(finishedJson);
 const undoBefore = asView(undoBeforeJson);
 const afterUndo = asView(afterUndoJson);
+const unlimited = asView(unlimitedJson);
+// The recorded ended match is a shorter one: give it a revision past the running one's.
+const unlimitedEnded = { ...asView(unlimitedEndedJson), revision: unlimited.revision + 1 };
 
 loadEngine();
 
@@ -35,8 +51,8 @@ function orientation(landscape: boolean) {
 interface Server {
 	/** The score read: a view, or a status and error body. */
 	score?: MatchView | [number, unknown];
-	/** What the stream sends; a number is its status. */
-	stream?: MatchView[] | number;
+	/** What the stream sends; a number is its status, a `Response` is the stream itself. */
+	stream?: MatchView[] | number | Response;
 	/** The answer to a command batch. */
 	commands?: [number, unknown];
 }
@@ -46,7 +62,11 @@ function server(s: Server): Sent[] {
 	const routes: Record<string, () => [number, unknown] | Response> = {
 		'GET /api/score/tok': () => (Array.isArray(s.score) ? s.score : [200, s.score ?? fresh]),
 		'GET /api/score/tok/stream': () =>
-			typeof s.stream === 'number' ? [s.stream, { error: 'not_found' }] : sseResponse(s.stream ?? []),
+			typeof s.stream === 'number'
+				? [s.stream, { error: 'not_found' }]
+				: s.stream instanceof Response
+					? s.stream
+					: sseResponse(s.stream ?? []),
 		'POST /api/score/tok/commands': () => s.commands ?? [200, onePoint]
 	};
 	// Anything else, such as the engine's wasm file (already loaded), is not found.
@@ -166,5 +186,65 @@ describe('Fence', () => {
 		expect(document.querySelector('dialog')?.open).toBe(true);
 		expect(field(document.body, strings.share.viewing).value).toBe(`${location.origin}/v/sp1`);
 		expect(field(document.body, strings.share.scoring).value).toBe(`${location.origin}/s/tok#v=sp1`);
+	});
+
+	const e = strings.endMatch;
+	const sheet = (root: HTMLElement) => root.querySelector('dialog.end');
+
+	it.each([false, true])('ends an unlimited match after asking (landscape: %s)', async (landscape) => {
+		const { root, sent } = await fence(
+			{ score: unlimited, stream: [unlimited], commands: [200, unlimitedEnded] },
+			landscape
+		);
+		click(button(root, e.open));
+		const asked = textOf(sheet(root)!);
+		expect(asked).toContain(f.draw);
+		expect(asked).toContain('2–0 unfinished');
+		expect(asked).toContain(e.unfinished);
+		expect(asked).toContain(e.undoHint);
+		click(button(sheet(root)!, e.open));
+		await settle();
+		expect(commands(sent)).toEqual([expect.objectContaining({ commands: [{ kind: 'time_up' }] })]);
+		expect(sheet(root)).toBeNull();
+		expect(hasButton(root, e.open)).toBe(false);
+		expect(textOf(root.querySelector('.winner')!)).toBe(f.draw);
+	});
+
+	it.each([
+		['finished', unlimitedEnded],
+		['locked', { ...unlimited, revision: unlimited.revision + 1, locked: true }]
+	])('closes the End match sheet when the match is %s meanwhile', async (_, incoming) => {
+		let send = (_view: MatchView) => {};
+		const body = new ReadableStream<Uint8Array>({
+			start(controller) {
+				send = (view) =>
+					controller.enqueue(new TextEncoder().encode(`event: state\ndata: ${JSON.stringify(view)}\n\n`));
+			}
+		});
+		const stream = new Response(body, { headers: { 'content-type': 'text/event-stream' } });
+		const { root, sent } = await fence({ score: unlimited, stream });
+		click(button(root, e.open));
+		expect(sheet(root)).not.toBeNull();
+		send(incoming);
+		await settle();
+		expect(sheet(root)).toBeNull();
+		expect(commands(sent)).toEqual([]);
+	});
+
+	it('keeps playing when asked to', async () => {
+		const { root, sent } = await fence({ score: unlimited, stream: [unlimited] });
+		click(button(root, e.open));
+		click(button(sheet(root)!, e.cancel));
+		await settle();
+		expect(sheet(root)).toBeNull();
+		expect(commands(sent)).toEqual([]);
+	});
+
+	it('offers no End match on other formats or before the first point', async () => {
+		const other = await fence({ score: onePoint, stream: [onePoint] });
+		expect(hasButton(other.root, e.open)).toBe(false);
+		const empty = { ...fresh, format: unlimited.format };
+		const unplayed = await fence({ score: empty, stream: [empty] });
+		expect(hasButton(unplayed.root, e.open)).toBe(false);
 	});
 });

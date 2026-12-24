@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
@@ -78,6 +79,23 @@ class LocalMatchStoreTest {
         store.save(match)
         store.clear()
         assertEquals(LocalStoreState(null, setup), store.state.first())
+    }
+
+    @Test
+    fun an_ended_match_round_trips() = runTest {
+        val store = store()
+        store.save(match.copy(ended = true))
+        assertEquals(match.copy(ended = true), store.state.first().match)
+    }
+
+    @Test
+    fun a_match_stored_without_ended_reads_as_not_ended() = runTest {
+        val store = store()
+        store.save(match)
+        val key = stringPreferencesKey("local_match")
+        dataStore.edit { it[key] = checkNotNull(it[key]).replace(",\"ended\":false", "") }
+        assertFalse(checkNotNull(dataStore.data.first()[key]).contains("ended"))
+        assertEquals(match, store.state.first().match)
     }
 
     @Test

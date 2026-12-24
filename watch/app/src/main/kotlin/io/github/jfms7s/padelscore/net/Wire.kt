@@ -102,6 +102,11 @@ sealed interface Command {
     @Serializable
     @SerialName("undo")
     data class Undo(@SerialName("target_seq") val targetSeq: Long) : Command
+
+    /** Ends an unlimited match. */
+    @Serializable
+    @SerialName("time_up")
+    data object TimeUp : Command
 }
 
 @Serializable

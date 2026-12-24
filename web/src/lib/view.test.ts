@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fenceModel, pageMode, pointLabel } from './view';
+import { fenceModel, isSetComplete, pageMode, pointLabel } from './view';
 import { asView as v } from './fixtures/load';
 import { strings } from './strings';
 import goldenPoint from './fixtures/view-golden-point-40-40.json';
@@ -18,6 +18,8 @@ import timedDraw from './fixtures/view-timed-draw.json';
 import overtime from './fixtures/view-timed-overtime.json';
 import overtimeFinished from './fixtures/view-timed-overtime-finished.json';
 import superTiebreakFinished from './fixtures/view-super-tiebreak-finished.json';
+import unlimited from './fixtures/view-unlimited.json';
+import unlimitedEnded from './fixtures/view-unlimited-ended.json';
 
 // The fixtures are real responses from the server (serde's actual output); `v` checks each
 // against the wire types before use.
@@ -288,6 +290,34 @@ describe('fenceModel', () => {
 		expect(m.a.setDetails[0]?.superTieBreak).toBe(false);
 		const sup = fenceModel(v(superTiebreakFinished));
 		expect(sup.a.setDetails.map((d) => d.superTieBreak)).toEqual([false, false, true]);
+	});
+});
+
+describe('unlimited sets', () => {
+	it('knows a played out set from one cut short', () => {
+		const set = (a: number, b: number, tiebreak: [number, number] | null = null) => ({ a, b, tiebreak });
+		for (const done of [set(6, 0), set(4, 6), set(7, 5), set(6, 7, [3, 7]), set(1, 0, [10, 7])]) {
+			expect(isSetComplete(done)).toBe(true);
+		}
+		for (const cut of [set(0, 0), set(1, 0), set(3, 2), set(6, 5), set(6, 6)]) {
+			expect(isSetComplete(cut)).toBe(false);
+		}
+	});
+
+	it('keeps counting sets while the match goes on', () => {
+		const m = fenceModel(v(unlimited));
+		expect(m.finished).toBeNull();
+		expect([m.a.setsWon, m.b.setsWon]).toEqual([2, 2]);
+		expect(m.a.setDetails.map((d) => d.won)).toEqual([true, false, true, false, null]);
+		expect(m.rulesLine).toBe('Set 5, golden point');
+	});
+
+	it('gives nobody the set the end cut short', () => {
+		const m = fenceModel(v(unlimitedEnded));
+		expect(m.finished).toEqual({ winner: null });
+		expect(m.a.setDetails.map((d) => d.won)).toEqual([true, false, null]);
+		expect(m.b.setDetails.map((d) => d.won)).toEqual([false, true, null]);
+		expect([m.a.games, m.b.games]).toEqual([3, 2]);
 	});
 });
 

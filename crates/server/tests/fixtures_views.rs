@@ -247,6 +247,49 @@ async fn view_timed_overtime_finished() {
     .await;
 }
 
+fn unlimited() -> Format {
+    sets(
+        DeuceRule::GoldenPoint,
+        SetsFormat::Unlimited,
+        DecidingSet::FullSet,
+    )
+}
+
+/// The points of `games` games in a row for `team`, each won to love.
+fn love_games(team: char, games: usize) -> String {
+    team.to_string().repeat(4 * games)
+}
+
+#[tokio::test]
+async fn view_unlimited() {
+    // Two sets each, and the fifth under way.
+    let script = [
+        love_games('a', 6),
+        love_games('b', 6),
+        love_games('a', 6),
+        love_games('b', 6),
+        love_games('a', 2),
+        "bb".to_owned(),
+    ]
+    .concat();
+    check("view-unlimited.json", unlimited(), &script).await;
+}
+
+#[tokio::test]
+async fn view_unlimited_ended() {
+    // One set each, then ended at 3-2 in the third: a draw.
+    let script = [
+        love_games('a', 6),
+        love_games('b', 6),
+        love_games('a', 2),
+        love_games('b', 2),
+        love_games('a', 1),
+        "T".to_owned(),
+    ]
+    .concat();
+    check("view-unlimited-ended.json", unlimited(), &script).await;
+}
+
 #[tokio::test]
 async fn view_undo_before() {
     check("view-undo-before.json", golden(), "aa").await;

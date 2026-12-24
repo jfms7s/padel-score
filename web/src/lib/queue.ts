@@ -38,7 +38,12 @@ import type {
 } from './types';
 import type { StorageLike } from './setup';
 
-export type Intent = { kind: 'point'; team: Team } | { kind: 'undo' };
+export type Intent = { kind: 'point'; team: Team } | { kind: 'end' } | { kind: 'undo' };
+/** An intent that adds an event; an undo takes one back. */
+type Tap = Exclude<Intent, { kind: 'undo' }>;
+
+const tapCommand = (tap: Tap): Command =>
+	tap.kind === 'end' ? { kind: 'time_up' } : { kind: 'point', team: tap.team };
 
 /** A live tap on its way (or about to be). */
 export interface Pending {
@@ -150,9 +155,9 @@ interface Simulated {
 }
 
 /**
- * Play `intents` over `events` the way the server would: a point appends with the next seq past
- * `headSeq` (seqs are never reused), an undo takes back the latest event, whatever made it. The
- * commands are what to send for that: an undo names the seq it takes back.
+ * Play `intents` over `events` the way the server would: a point or end appends with the next seq
+ * past `headSeq` (seqs are never reused), an undo takes back the latest event, whatever made it.
+ * The commands are what to send for that: an undo names the seq it takes back.
  */
 function simulate(events: ViewEvent[], headSeq: number, intents: Intent[]): Simulated {
 	const out = [...events];
@@ -160,10 +165,11 @@ function simulate(events: ViewEvent[], headSeq: number, intents: Intent[]): Simu
 	let next = headSeq;
 	let skipped = 0;
 	for (const intent of intents) {
-		if (intent.kind === 'point') {
+		if (intent.kind !== 'undo') {
+			const event: Event = intent.kind === 'end' ? 'time_up' : { point: intent.team };
 			// A local guess; the server's answer replaces it with the recorded time.
-			out.push({ seq: ++next, event: { point: intent.team }, at: Math.floor(Date.now() / 1000) });
-			commands.push({ kind: 'point', team: intent.team });
+			out.push({ seq: ++next, event, at: Math.floor(Date.now() / 1000) });
+			commands.push(tapCommand(intent));
 			continue;
 		}
 		const last = out.pop();
@@ -194,7 +200,7 @@ function scored(view: MatchView, events: ViewEvent[], replay: Replay): MatchView
  * choice is coming), and all of them while that choice is open. Falls back to the server's view when the engine can't score.
  */
 export function localView(server: MatchView, state: QueueState, replay: Replay): MatchView {
-	const live = overlayTaps(server, state.pending).map((team): Intent => ({ kind: 'point', team }));
+	const live = overlayTaps(server, state.pending);
 	const held = state.base !== null && server.revision > state.base ? state.sending : 0;
 	// While the choice is open the screen shows the server's score; the sheet shows both.
 	const queued = state.conflict ? [] : state.queued.slice(held);
@@ -294,8 +300,9 @@ const nul =
 	(v) =>
 		v === null || c(v);
 const team: Check = (v) => v === 'a' || v === 'b';
+const bare: Check = (v) => v === 'end' || v === 'undo';
 const intent: Check = (v) =>
-	obj(v) && ((v.kind === 'point' && team(v.team)) || (v.kind === 'undo' && Object.keys(v).length === 1));
+	obj(v) && ((v.kind === 'point' && team(v.team)) || (bare(v.kind) && Object.keys(v).length === 1));
 const command: Check = (v) =>
 	obj(v) && ((v.kind === 'point' && team(v.team)) || v.kind === 'time_up' || (v.kind === 'undo' && int(v.target_seq)));
 const request: Check = (v) =>
@@ -581,9 +588,22 @@ export function createQueue(token: string, storage: StorageLike, api: QueueApi, 
 		// A clock that went back counts as a fresh start rather than a long silence.
 		if (lastPoint !== null && t >= lastPoint && t - lastPoint < TAP_DEBOUNCE_MS) return false;
 		lastPoint = t;
-		const intent: Intent = { kind: 'point', team };
-		if (mode === 'live' || !queue({ intent, after: null })) enqueueLive(intent);
+		send({ kind: 'point', team });
 		return true;
+	}
+
+	function send(intent: Tap) {
+		if (mode === 'live' || !queue({ intent, after: null })) enqueueLive(intent);
+	}
+
+	/** End the match. Never debounced: it was confirmed, and a point right after it is no bounce. */
+	function end() {
+		if (stopped) return;
+		// A second end would have the server refuse the whole batch (match_over), points and all.
+		const newest = queued.at(-1) ?? jobs.at(-1);
+		if (newest?.intent.kind === 'end') return;
+		lastPoint = null;
+		send({ kind: 'end' });
 	}
 
 	function undo() {
@@ -591,15 +611,15 @@ export function createQueue(token: string, storage: StorageLike, api: QueueApi, 
 		// Undo is never debounced, and a point right after it is a correction, not a bounce.
 		lastPoint = null;
 		if (mode === 'live') return undoLive();
-		if (takeBackQueuedPoint()) return;
+		if (takeBackQueuedTap()) return;
 		if (queued.length === 0 && jobs.length > 0) return undoBehindLiveTaps();
 		queueUndo();
 	}
 
-	/** Offline undo of the newest queued point, if it isn't in the request on its way. */
-	function takeBackQueuedPoint(): boolean {
+	/** Offline undo of the newest queued point or end, if it isn't in the request on its way. */
+	function takeBackQueuedTap(): boolean {
 		const tail = queued.at(-1);
-		if (!tail || tail.intent.kind !== 'point' || queued.length <= (outstanding?.count ?? 0)) return false;
+		if (!tail || tail.intent.kind === 'undo' || queued.length <= (outstanding?.count ?? 0)) return false;
 		queued.pop();
 		retake();
 		settle();
@@ -611,7 +631,7 @@ export function createQueue(token: string, storage: StorageLike, api: QueueApi, 
 	/** Undo with only live taps outstanding: take back one not sent yet, else wait behind the last. */
 	function undoBehindLiveTaps() {
 		const last = jobs.at(-1);
-		if (last && last.intent.kind === 'point' && last.req === null) {
+		if (last && last.intent.kind !== 'undo' && last.req === null) {
 			jobs.pop();
 			changed();
 			return;
@@ -638,7 +658,7 @@ export function createQueue(token: string, storage: StorageLike, api: QueueApi, 
 	 */
 	function undoLive() {
 		const tail = jobs.at(-1);
-		if (tail && tail.intent.kind === 'point' && tail.req === null) {
+		if (tail && tail.intent.kind !== 'undo' && tail.req === null) {
 			jobs.pop();
 			changed();
 			return;
@@ -724,7 +744,7 @@ export function createQueue(token: string, storage: StorageLike, api: QueueApi, 
 	}
 
 	function command(job: Job): Command | null {
-		if (job.intent.kind === 'point') return { kind: 'point', team: job.intent.team };
+		if (job.intent.kind !== 'undo') return tapCommand(job.intent);
 		if (job.target === 'none') return null;
 		if (job.target !== null) return { kind: 'undo', target_seq: job.target };
 		const last = host.view()?.events.at(-1);
@@ -805,9 +825,9 @@ export function createQueue(token: string, storage: StorageLike, api: QueueApi, 
 
 	function liveConflict(job: Job, view: MatchView) {
 		host.onView(view);
-		// A live point appends whatever the score: send it again as a new command. An undo
+		// A live point or end appends whatever the score: send it again as a new command. An undo
 		// named an event that is no longer the latest, so it no longer means what was asked.
-		if (job.intent.kind === 'point' && job.conflicts++ < MAX_CONFLICTS) {
+		if (job.intent.kind !== 'undo' && job.conflicts++ < MAX_CONFLICTS) {
 			job.req = null;
 			job.base = view.revision;
 			changed();
@@ -1041,6 +1061,7 @@ export function createQueue(token: string, storage: StorageLike, api: QueueApi, 
 
 	return {
 		point,
+		end,
 		undo,
 		state,
 		/** Whether a stored queue couldn't be read and was dropped (say so). */

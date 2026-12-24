@@ -10,6 +10,7 @@ import { isHistoryPage, isPlayer, isPlayerList, isPlayerPage } from './guards';
 import { MAX_NAME_LENGTH } from './setup';
 import { strings } from './strings';
 import type { FinalScore, HistoryEntry, Page, Player, PlayerChange, PlayerPage, PlayerRecord, SetScore } from './types';
+import { isSetComplete } from './view';
 
 const enc = encodeURIComponent;
 
@@ -122,6 +123,7 @@ const pair = ([a, b]: readonly [number, number]) => `${a}-${b}`;
 
 function setText(set: SetScore): string {
 	const tb = set.tiebreak;
+	if (!isSetComplete(set)) return strings.unfinishedSet(pair([set.a, set.b]));
 	if (!tb) return pair([set.a, set.b]);
 	if (set.a + set.b === 1) return pair(tb);
 	return `${pair([set.a, set.b])}(${Math.min(tb[0], tb[1])})`;

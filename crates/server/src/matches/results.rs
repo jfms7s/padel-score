@@ -34,7 +34,7 @@ pub struct FinalScore {
     pub timed: bool,
 }
 
-/// The winner (`None` for a timed draw) and final score, or `None` while the match is in progress.
+/// The winner (`None` for a draw) and final score, or `None` while the match is in progress.
 pub fn result_of(format: &Format, score: &Score) -> Option<(Option<Team>, FinalScore)> {
     let Status::Finished { winner } = score.status else {
         return None;
@@ -226,7 +226,7 @@ pub struct HistoryEntry {
     pub teams: Teams,
     /// The slots picked from the player list; `None` for a free-text slot.
     pub players: PlayerSlots,
-    /// `None` for a timed draw.
+    /// `None` for a draw: a timed match, or an unlimited one ended with the sets level.
     pub winner: Option<Team>,
     pub score: FinalScore,
     pub spectator_token: String,

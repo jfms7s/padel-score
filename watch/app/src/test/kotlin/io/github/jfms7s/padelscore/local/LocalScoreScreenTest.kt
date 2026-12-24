@@ -1,10 +1,12 @@
 package io.github.jfms7s.padelscore.local
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.jfms7s.padelscore.local.engine.DecidingSet
 import io.github.jfms7s.padelscore.local.engine.DeuceRule
@@ -109,6 +111,35 @@ class LocalScoreScreenTest {
         compose.onNodeWithContentDescription("Point Blue").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Not saved").assertIsDisplayed()
+    }
+
+    private val unlimited = setup.copy(rules = setup.rules.copy(sets = SetsFormat.UNLIMITED))
+
+    private fun storedUnlimited(points: List<Team>) =
+        FakeLocalMatchStore(LocalStoreState(LocalMatch(unlimited, points), unlimited))
+
+    @Test
+    fun holding_end_ends_an_unlimited_match() {
+        val store = storedUnlimited(List(4) { Team.A })
+        show(store)
+        compose.onNodeWithContentDescription("End match").performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.waitForIdle()
+        assertEquals(true, storedMatch(store)?.ended)
+        compose.onNodeWithText("Blue win").assertDoesNotExist() // 1-0 in games, no sets: level
+        compose.onNodeWithText("Draw").assertIsDisplayed()
+        compose.onNodeWithContentDescription("End match").assertDoesNotExist()
+    }
+
+    @Test
+    fun no_end_before_the_first_point() {
+        show(storedUnlimited(emptyList()))
+        compose.onNodeWithContentDescription("End match").assertDoesNotExist()
+    }
+
+    @Test
+    fun no_end_on_a_one_set_match() {
+        show(stored(listOf(Team.A)))
+        compose.onNodeWithContentDescription("End match").assertDoesNotExist()
     }
 
     @Test

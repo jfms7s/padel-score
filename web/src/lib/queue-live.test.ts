@@ -199,8 +199,11 @@ describe('live sending', () => {
 		await tick();
 		const pending = h.sender.state().pending;
 		// Before any echo both show; the echo of A (one revision on) holds A, so only B is laid over.
-		expect(overlayTaps(start, pending)).toEqual(['a', 'b']);
-		expect(overlayTaps({ ...after, revision: start.revision + 1 }, pending)).toEqual(['b']);
+		expect(overlayTaps(start, pending)).toEqual([
+			{ kind: 'point', team: 'a' },
+			{ kind: 'point', team: 'b' }
+		]);
+		expect(overlayTaps({ ...after, revision: start.revision + 1 }, pending)).toEqual([{ kind: 'point', team: 'b' }]);
 	});
 
 	it('a conflict reset re-overlays the point', async () => {
@@ -214,7 +217,7 @@ describe('live sending', () => {
 		// Resent fresh on revision 9: in flight again, made on 9, so it shows over 9.
 		const pending = h.sender.state().pending;
 		expect(pending).toEqual([{ intent: { kind: 'point', team: 'a' }, base: 9, sent: true }]);
-		expect(overlayTaps({ ...after, revision: 9 }, pending)).toEqual(['a']);
+		expect(overlayTaps({ ...after, revision: 9 }, pending)).toEqual([{ kind: 'point', team: 'a' }]);
 		release({ status: 'applied', view: { ...after, revision: 10 } });
 	});
 
@@ -372,7 +375,7 @@ describe('overlay base', () => {
 		]);
 		// So the echo of B (one revision past the request's base) hides the overlay.
 		expect(overlayTaps(grow(newer, ['b']), h.sender.state().pending)).toEqual([]);
-		expect(overlayTaps(newer, h.sender.state().pending)).toEqual(['b']);
+		expect(overlayTaps(newer, h.sender.state().pending)).toEqual([{ kind: 'point', team: 'b' }]);
 	});
 });
 

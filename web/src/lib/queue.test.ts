@@ -3,6 +3,7 @@ import { ApiError, type CommandOutcome } from './api';
 import { replayLocal } from './engine';
 import { localView, MAX_COMMANDS, mineView, takeAbandoned, type QueueState } from './queue';
 import { asView } from './fixtures/load';
+import type { MatchView } from './types';
 import {
 	applied,
 	conflict,
@@ -21,6 +22,7 @@ import {
 import onePoint from './fixtures/view-one-point.json';
 import newMatch from './fixtures/view-new.json';
 import finished from './fixtures/view-finished.json';
+import unlimited from './fixtures/view-unlimited.json';
 
 // The offline queue: taps made without the server are kept (on the device), sent as one batch
 // on reconnect, and a batch the server can't take as it stands opens an explicit choice.
@@ -963,5 +965,127 @@ describe('characterisation: send outcomes and undo paths', () => {
 		h.queue.undo();
 		expect(h.queue.state().pending.map((p) => p.intent)).toEqual([{ kind: 'point', team: 'a' }, { kind: 'undo' }]);
 		expect(h.queue.state().queued).toEqual([]);
+	});
+});
+
+describe('ending an unlimited match', () => {
+	const running = asView(unlimited);
+	const over = (view: MatchView | null) => typeof view?.score.status === 'object';
+
+	it('sends the end as a live time_up and shows the match over meanwhile', async () => {
+		const h = harness([hang], { view: running });
+		h.queue.end();
+		expect(over(h.queue.localView(running))).toBe(true);
+		await tick();
+		expect(h.sent.map((r) => [r.batch, r.commands])).toEqual([[false, [{ kind: 'time_up' }]]]);
+		expect(stored(h.storage).jobs[0].intent).toEqual({ kind: 'end' });
+	});
+
+	it('is never debounced, and clears the debounce', async () => {
+		const h = harness([hang], { view: running, now: () => 1000 });
+		expect(h.queue.point('a')).toBe(true);
+		h.queue.end();
+		expect(h.queue.point('b')).toBe(true);
+		expect(h.queue.state().pending.map((p) => p.intent.kind)).toEqual(['point', 'end', 'point']);
+	});
+
+	it('takes an unsent end back on undo, live or offline', async () => {
+		const live = harness([hang], { view: running });
+		live.queue.point('a');
+		live.queue.end();
+		live.queue.undo();
+		expect(live.queue.state().pending.map((p) => p.intent.kind)).toEqual(['point']);
+
+		const off = harness([], { view: running });
+		off.queue.connection('offline');
+		off.queue.end();
+		off.queue.undo();
+		expect(off.queue.state().queued).toEqual([]);
+		expect(off.dropped).toEqual([]);
+	});
+
+	it('takes back an unsent end queued behind a live tap', async () => {
+		const h = harness([offline], { view: running });
+		h.queue.point('a');
+		await tick();
+		h.queue.end();
+		h.queue.undo();
+		expect(h.queue.state().queued).toEqual([]);
+	});
+
+	it('keeps an offline end over a reload and sends it in the batch', async () => {
+		const storage = new MemoryStorage();
+		const first = harness([], { view: running, storage });
+		first.queue.connection('offline');
+		first.queue.point('a');
+		first.queue.end();
+		first.queue.stop();
+
+		const done = grow(running, ['a']);
+		const h = harness([applied(done)], { view: running, storage });
+		expect(h.queue.discardedOnLoad).toBe(false);
+		await tick();
+		expect(h.sent.map((r) => r.commands)).toEqual([[{ kind: 'point', team: 'a' }, { kind: 'time_up' }]]);
+	});
+
+	it("puts the end back when this phone's score is kept", async () => {
+		const server = grow(running, ['b']);
+		const h = harness([conflict(server)], { view: running, replace: [applied(server)] });
+		h.queue.connection('offline');
+		h.queue.end();
+		const out = await h.queue.flush();
+		if (out.status !== 'conflict') throw new Error(out.status);
+		expect(over(out.conflict.mine)).toBe(true);
+		await h.queue.keepMine();
+		expect(h.replaced.map((r) => [r.base_seq, r.commands])).toEqual([[running.head_seq, [{ kind: 'time_up' }]]]);
+	});
+
+	it('resends a live end that conflicts, and reports a refused one', async () => {
+		const newer = { ...running, revision: running.revision + 5 };
+		const h = harness([conflict(newer), async () => ({ status: 'rejected', kind: 'match_over', index: 0 })], {
+			view: running
+		});
+		h.queue.end();
+		await tick();
+		expect(h.sent).toHaveLength(2);
+		expect(h.dropped).toEqual([{ intent: { kind: 'end' }, reason: { kind: 'rejected', error: 'match_over' } }]);
+	});
+
+	it('ignores a second end offline, so the batch keeps the point before it', async () => {
+		const h = harness([applied(grow(running, ['a']))], { view: running });
+		h.queue.connection('offline');
+		h.queue.point('a');
+		h.queue.end();
+		h.queue.end();
+		expect(h.queue.state().queued.map((i) => i.kind)).toEqual(['point', 'end']);
+		await h.queue.flush();
+		expect(h.sent.map((r) => r.commands)).toEqual([[{ kind: 'point', team: 'a' }, { kind: 'time_up' }]]);
+	});
+
+	it('takes a new end after the first was undone', () => {
+		const h = harness([], { view: running });
+		h.queue.connection('offline');
+		h.queue.end();
+		h.queue.undo();
+		h.queue.end();
+		expect(h.queue.state().queued).toEqual([{ kind: 'end' }]);
+	});
+
+	it('ignores a second live end while the first is in flight or unsent', async () => {
+		const flying = harness([hang], { view: running });
+		flying.queue.end();
+		await tick();
+		flying.queue.end();
+		expect(flying.queue.state().pending.map((p) => p.intent.kind)).toEqual(['end']);
+
+		const waiting = harness([hang], { view: running });
+		waiting.queue.point('a');
+		await tick();
+		waiting.queue.end();
+		waiting.queue.end();
+		expect(waiting.queue.state().pending.map((p) => [p.intent.kind, p.sent])).toEqual([
+			['point', true],
+			['end', false]
+		]);
 	});
 });

@@ -31,6 +31,8 @@
     <string name="score_deciding_point">Deciding point</string>
     <string name="score_change_ends">Change ends</string>
     <string name="score_undo">Undo</string>
+    <string name="score_end">End</string>
+    <string name="score_end_match">End match</string>
     <string name="score_not_sent">Not sent</string>
     <string name="score_match_over">Match over</string>
     <string name="score_undo_conflict">Score changed, nothing undone</string>
@@ -49,6 +51,7 @@
     <string name="local_sets_title">Sets</string>
     <string name="local_sets_one">One set</string>
     <string name="local_sets_best_of_3">Best of three</string>
+    <string name="local_sets_unlimited">Unlimited</string>
     <string name="local_deciding_title">Deciding set</string>
     <string name="local_deciding_full">Full third set</string>
     <string name="local_deciding_super">Super tie-break</string>

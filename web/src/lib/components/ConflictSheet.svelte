@@ -36,17 +36,21 @@
 	<section class="side" aria-label={title}>
 		<h3>{title}</h3>
 		{#if m}
-			<table>
-				<tbody>
-					{#each [m.a, m.b] as t, i (i)}
-						<tr>
-							<th scope="row">{t.name}</th>
-							{#each t.sets as g, s (s)}<td class="games">{g}</td>{/each}
-							<td class="points">{t.points}</td>
-						</tr>
-					{/each}
-				</tbody>
-			</table>
+			<!-- An unlimited match can have more sets than fit: they scroll. -->
+			<div class="scroll">
+				<table>
+					<tbody>
+						{#each [m.a, m.b] as t, i (i)}
+							<tr>
+								<th scope="row"><span>{t.name}</span></th>
+								{#each t.sets as g, s (s)}<td class="games">{g}</td>{/each}
+								<td class="points">{t.points}</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+			{#if m.finished}<p class="over">{strings.matchOver}</p>{/if}
 		{:else}
 			<p class="hint">{q.mineUnknown}</p>
 		{/if}
@@ -122,6 +126,14 @@
 		background: var(--glass);
 		min-width: 0;
 	}
+	.scroll {
+		overflow-x: auto;
+	}
+	.over {
+		margin: 4px 0 0;
+		font-size: 14px;
+		font-weight: 650;
+	}
 	table {
 		width: 100%;
 		border-collapse: collapse;
@@ -132,6 +144,11 @@
 		font-weight: 600;
 		padding: 4px 8px 4px 0;
 		overflow-wrap: anywhere;
+	}
+	/* Without a floor, many sets squeeze the names to a letter a line before anything scrolls. */
+	th span {
+		display: block;
+		min-width: 6em;
 	}
 	td {
 		text-align: center;

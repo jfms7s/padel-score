@@ -107,7 +107,7 @@ fun LocalDeuceScreen(model: LocalMatchModel, onNext: () -> Unit) {
     )
 }
 
-/** Reports the format picked, so navigation can skip the deciding screen for one set. */
+/** Reports the format picked, so navigation can skip the deciding screen unless it is a best of three. */
 @Composable
 fun LocalSetsScreen(model: LocalMatchModel, onNext: (SetsFormat) -> Unit) {
     val draft by model.draft.collectAsState()
@@ -115,7 +115,11 @@ fun LocalSetsScreen(model: LocalMatchModel, onNext: (SetsFormat) -> Unit) {
     ChoiceScreen(
         title = stringResource(R.string.local_sets_title),
         hint = null,
-        options = listOf(stringResource(R.string.local_sets_one), stringResource(R.string.local_sets_best_of_3)),
+        options = listOf(
+            stringResource(R.string.local_sets_one),
+            stringResource(R.string.local_sets_best_of_3),
+            stringResource(R.string.local_sets_unlimited),
+        ),
         highlighted = draft.sets?.let(formats::indexOf),
         onPick = { model.pickSets(formats[it]); onNext(formats[it]) },
     )

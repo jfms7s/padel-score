@@ -15,6 +15,7 @@ import {
 	scorerPath,
 	DEUCE_RULES,
 	SETS_FORMATS,
+	EVENT_SETS_FORMATS,
 	DECIDING_SETS,
 	saveLastSetup,
 	setSets,
@@ -76,6 +77,21 @@ describe('setup', () => {
 		});
 		expect(setSets(named({ sets: 'best_of_3', deciding: 'super_tie_break' }), 'one').deciding).toBe('full_set');
 		expect(setSets(named({ deciding: 'super_tie_break' }), 'best_of_3').deciding).toBe('super_tie_break');
+	});
+
+	it('offers unlimited sets to matches but not to events', () => {
+		expect(SETS_FORMATS).toEqual(['one', 'best_of_3', 'unlimited']);
+		expect(EVENT_SETS_FORMATS).toEqual(['one', 'best_of_3']);
+	});
+
+	it('unlimited sets force a full deciding set', () => {
+		const picked = setSets(named({ sets: 'best_of_3', deciding: 'super_tie_break' }), 'unlimited');
+		expect(picked.deciding).toBe('full_set');
+		const stale = named({ sets: 'unlimited', deciding: 'super_tie_break' });
+		expect(toFormat(stale)).toEqual({ sets: { deuce: 'golden_point', sets: 'unlimited', deciding: 'full_set' } });
+		const st = fakeStorage();
+		saveLastSetup(st, stale);
+		expect(loadLastSetup(st)).toEqual({ ...stale, deciding: 'full_set' });
 	});
 
 	it('corrupt saved setup falls back to default', () => {
@@ -262,12 +278,12 @@ describe('option sweep', () => {
 		for (const [deuce, sets, deciding, team, index, other] of all) {
 			const r = toCreateRequest(named({ deuce, sets, deciding, serve: { team, first: { a: index, b: other } } }));
 			const f = (r.format as { sets: { sets: string; deciding: string } }).sets;
-			expect(f.sets === 'one' && f.deciding === 'super_tie_break').toBe(false);
+			expect(f.sets !== 'best_of_3' && f.deciding === 'super_tie_break').toBe(false);
 			expect([0, 1]).toContain(r.start.first_server.index);
 			expect(['a', 'b']).toContain(r.start.first_server.team);
 			expect([0, 1]).toContain(r.start.other_first_server);
 		}
-		expect(all.length).toBe(3 * 2 * 2 * 2 * 2 * 2);
+		expect(all.length).toBe(3 * 3 * 2 * 2 * 2 * 2);
 	});
 
 	it('a saved one-set super tie-break loads as full set', () => {

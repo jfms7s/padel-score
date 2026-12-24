@@ -104,7 +104,7 @@ function build(exact: (shape: Shape, optional?: Shape) => Check) {
 	const format = tagged({
 		sets: exact({
 			deuce,
-			sets: oneOf('one', 'best_of_3'),
+			sets: oneOf('one', 'best_of_3', 'unlimited'),
 			deciding: oneOf('full_set', 'super_tie_break')
 		}),
 		timed: exact({ deuce, draws_allowed: bool })

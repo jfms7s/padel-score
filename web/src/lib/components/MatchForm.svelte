@@ -110,7 +110,8 @@
 	let failureLead = $state<string>(t.failed);
 	let stranded = $state<string | null>(null);
 
-	const oneSet = $derived(setup.sets === 'one');
+	/** Only best of 3 has a choice of deciding set. */
+	const fixedDecider = $derived(setup.sets !== 'best_of_3');
 
 	// Pressed by the user, once per press: createMatch has no idempotency key, so it is never
 	// retried automatically (a lost reply would orphan a match).
@@ -218,20 +219,21 @@
 								</button>
 							{/each}
 						</div>
+						{#if setup.sets === 'unlimited'}<p class="hint">{t.unlimitedHint}</p>{/if}
 					</div>
 
 					<div
 						class="field"
 						role="group"
 						aria-labelledby="l-deciding"
-						aria-describedby={oneSet ? 'h-deciding' : undefined}
+						aria-describedby={fixedDecider ? 'h-deciding' : undefined}
 					>
 						<span class="label" id="l-deciding">{t.deciding}</span>
 						<div class="seg">
 							{#each DECIDING_SETS as deciding (deciding)}
 								<button
 									type="button"
-									disabled={oneSet}
+									disabled={fixedDecider}
 									aria-pressed={setup.deciding === deciding}
 									onclick={() => (setup.deciding = deciding)}
 								>
@@ -239,7 +241,7 @@
 								</button>
 							{/each}
 						</div>
-						{#if oneSet}<p class="hint" id="h-deciding">{t.decidingHint}</p>{/if}
+						{#if fixedDecider}<p class="hint" id="h-deciding">{t.decidingHint}</p>{/if}
 					</div>
 				</div>
 				<div class="col">

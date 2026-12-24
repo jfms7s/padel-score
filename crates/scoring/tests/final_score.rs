@@ -436,3 +436,59 @@ fn events_for_final_star_point() {
     });
     round_trip(&f, &Sets(vec![s(6, 0)]));
 }
+
+fn unlimited() -> Format {
+    fmt(Unlimited, FullSet)
+}
+
+#[test]
+fn unlimited_final_counts_finished_sets() {
+    let f = unlimited();
+    let winner = |sets: Vec<SetScore>| validate_final(&f, &Sets(sets));
+    assert_eq!(winner(vec![s(6, 4)]), Ok(Some(Team::A)));
+    assert_eq!(winner(vec![s(6, 4), s(4, 6)]), Ok(None));
+    assert_eq!(winner(vec![s(2, 6), s(6, 4), s(5, 7)]), Ok(Some(Team::B)));
+    assert_eq!(
+        winner(vec![s(6, 0), s(6, 0), s(0, 6), s(0, 6), s(6, 0)]),
+        Ok(Some(Team::A))
+    );
+    // The unfinished last set never counts.
+    assert_eq!(winner(vec![s(6, 4), s(4, 6), s(3, 2)]), Ok(None));
+    assert_eq!(winner(vec![s(6, 4), s(0, 5)]), Ok(Some(Team::A)));
+    assert_eq!(winner(vec![s(6, 6)]), Ok(None));
+    assert_eq!(winner(vec![s(6, 5)]), Ok(None));
+    assert_eq!(winner(vec![s(0, 0)]), Ok(None));
+}
+
+#[test]
+fn unlimited_final_rejects_impossible() {
+    let f = unlimited();
+    let check = |sets: Vec<SetScore>| validate_final(&f, &Sets(sets));
+    let imp = |index| Err(InvalidScore::ImpossibleSet { index });
+    assert_eq!(check(vec![]), Err(InvalidScore::MatchNotFinished));
+    assert_eq!(check(vec![s(3, 2), s(6, 4)]), imp(0));
+    assert_eq!(check(vec![s(6, 4), s(0, 0)]), imp(1));
+    assert_eq!(check(vec![s(7, 7)]), imp(0));
+    assert_eq!(check(vec![s(8, 2)]), imp(0));
+    assert_eq!(check(vec![stb(6, 6, (3, 2))]), imp(0));
+    assert_eq!(
+        check(vec![s(7, 6)]),
+        Err(InvalidScore::MissingTieBreak { index: 0 })
+    );
+}
+
+#[test]
+fn events_for_final_unlimited_round_trips() {
+    for sets in [
+        vec![s(0, 0)],
+        vec![s(6, 4)],
+        vec![s(6, 4), s(4, 6), s(3, 2)],
+        vec![stb(7, 6, (7, 5)), s(6, 6)],
+        vec![s(6, 0), s(0, 6), s(6, 0), s(6, 5)],
+    ] {
+        let (events, score) = round_trip(&unlimited(), &Sets(sets.clone()));
+        assert_eq!(events.last(), Some(&Event::TimeUp));
+        assert!(score.time_up);
+        assert_eq!(score.sets, sets);
+    }
+}

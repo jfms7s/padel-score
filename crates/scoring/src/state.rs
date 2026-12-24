@@ -3,12 +3,14 @@ use crate::serve::{
 };
 use crate::{
     DecidingSet, DeuceRule, ErrorKind, Event, FinalScore, Format, Game, GameScore, Player,
-    RulesError, SUPER_TIEBREAK_TO, ServeSide, SetRules, Start, TIEBREAK_TO, Team, TieBreak,
+    RulesError, SUPER_TIEBREAK_TO, ServeSide, SetRules, SetsFormat, Start, TIEBREAK_TO, Team,
+    TieBreak,
 };
 use serde::{Deserialize, Serialize};
+use std::cmp::Ordering;
 
 /// Games needed to win a regular set (with a 2-game lead, or 7-6 via a tie-break).
-const SET_GAMES: u8 = 6;
+pub(crate) const SET_GAMES: u8 = 6;
 
 /// Who has won a regular set at `games_a`-`games_b`, if anyone:
 /// at least 6 games with a lead of at least 2, or 7-6.
@@ -23,6 +25,16 @@ pub(crate) fn set_won(games_a: u8, games_b: u8) -> Option<Team> {
         Some(Team::B)
     } else {
         None
+    }
+}
+
+/// The team with more sets in `won`; `None` when level.
+pub(crate) fn leader(won: [u8; 2]) -> Option<Team> {
+    let [a, b] = won;
+    match a.cmp(&b) {
+        Ordering::Greater => Some(Team::A),
+        Ordering::Less => Some(Team::B),
+        Ordering::Equal => None,
     }
 }
 
@@ -51,7 +63,7 @@ pub enum Current {
 #[serde(rename_all = "snake_case")]
 pub enum Status {
     InProgress,
-    /// `winner` is `None` only for a timed draw.
+    /// `winner` is `None` for a timed draw, or an unlimited match ended with the sets level.
     Finished {
         winner: Option<Team>,
     },
@@ -59,7 +71,8 @@ pub enum Status {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Score {
-    /// The finished sets, then the one in progress.
+    /// The finished sets, then the one in progress. An ended unlimited match keeps its unfinished
+    /// set last if a game was played in it or it is the only set. Empty for a timed match.
     pub sets: Vec<SetScore>,
     pub sets_won: [u8; 2],
     /// Games in the current set; for a timed match, the whole match.
@@ -77,6 +90,7 @@ pub struct Score {
     /// and never once the match is over.
     pub change_ends: bool,
     pub overtime: bool,
+    /// Time was called on a timed match, or an unlimited sets match was ended.
     pub time_up: bool,
     pub status: Status,
 }
@@ -138,8 +152,8 @@ impl Score {
         let Status::Finished { winner } = self.status else {
             return None;
         };
-        // Only a timed match has a time-up, and a timed match only finishes after one.
-        if !self.time_up {
+        // Only a timed match has no sets; an ended unlimited match has a time-up and sets.
+        if !self.sets.is_empty() {
             return Some(FinalScore::Sets(self.sets.clone()));
         }
         let [a, b] = self.regulation_games;
@@ -321,6 +335,7 @@ enum Unit {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct SetsMatch {
     rules: SetRules,
+    /// The finished sets; once an unlimited match is ended, also its unfinished one.
     finished: Vec<SetScore>,
     sets_won: [u8; 2],
     /// Games in the current set (the final set's once the match is over).
@@ -351,10 +366,13 @@ impl SetsMatch {
     }
 
     fn apply(&mut self, e: Event) -> Result<(), ErrorKind> {
-        let team = match e {
-            Event::TimeUp => return Err(ErrorKind::NotTimed),
-            Event::Point(team) => team,
-        };
+        match e {
+            Event::Point(team) => self.point(team),
+            Event::TimeUp => self.end(),
+        }
+    }
+
+    fn point(&mut self, team: Team) -> Result<(), ErrorKind> {
         match &mut self.unit {
             Unit::Over => return Err(ErrorKind::MatchOver),
             Unit::Game(game) => {
@@ -393,6 +411,40 @@ impl SetsMatch {
         Ok(())
     }
 
+    /// End an unlimited match: discard the game or tie-break in progress, keep the set in
+    /// progress if it has a game (or is the only one), and give the match to the team with more
+    /// finished sets.
+    fn end(&mut self) -> Result<(), ErrorKind> {
+        if !self.is_unlimited() {
+            return Err(ErrorKind::NotTimed);
+        }
+        if self.unit == Unit::Over {
+            return Err(ErrorKind::MatchOver);
+        }
+        let [a, b] = self.games;
+        if a > 0 || b > 0 || self.finished.is_empty() {
+            self.finished.push(SetScore {
+                a,
+                b,
+                tiebreak: None,
+            });
+        } else if let Some(last) = self.finished.last() {
+            self.games = [last.a, last.b];
+        }
+        self.winner = leader(self.sets_won);
+        self.unit = Unit::Over;
+        Ok(())
+    }
+
+    fn is_unlimited(&self) -> bool {
+        self.rules.sets == SetsFormat::Unlimited
+    }
+
+    /// Whether `won` sets are enough to win the match.
+    fn wins_match(&self, won: u8) -> bool {
+        self.rules.sets.sets_to_win().is_some_and(|n| won >= n)
+    }
+
     /// `w` won a game (or a regular tie-break, which counts as the set's 13th game).
     fn game_won(&mut self, w: Team, tiebreak: Option<(u16, u16)>) {
         let g = slot(&mut self.games, w);
@@ -420,7 +472,8 @@ impl SetsMatch {
         self.finished.push(set);
         let s = slot(&mut self.sets_won, w);
         *s = s.saturating_add(1);
-        if *s >= self.rules.sets.sets_to_win() {
+        let won = *s;
+        if self.wins_match(won) {
             self.winner = Some(w);
             self.unit = Unit::Over;
         } else {
@@ -431,8 +484,10 @@ impl SetsMatch {
 
     /// A game, or a super tie-break when this is the deciding set and the rules call for one.
     fn first_unit_of_set(&self) -> Unit {
-        let one_short = self.rules.sets.sets_to_win().saturating_sub(1);
-        let deciding = self.sets_won == [one_short, one_short];
+        let deciding = self.rules.sets.sets_to_win().is_some_and(|n| {
+            let one_short = n.saturating_sub(1);
+            self.sets_won == [one_short, one_short]
+        });
         if deciding && self.rules.deciding == DecidingSet::SuperTieBreak {
             Unit::TieBreak {
                 tb: TieBreak::new(SUPER_TIEBREAK_TO),
@@ -481,11 +536,13 @@ impl SetsMatch {
                 }
             }
         };
-        let status = match self.winner {
-            Some(winner) => Status::Finished {
-                winner: Some(winner),
-            },
-            None => Status::InProgress,
+        let over = self.unit == Unit::Over;
+        let status = if over {
+            Status::Finished {
+                winner: self.winner,
+            }
+        } else {
+            Status::InProgress
         };
         Score {
             sets,
@@ -496,6 +553,8 @@ impl SetsMatch {
             server,
             side,
             change_ends: self.change_ends,
+            // An unlimited match is only ever over because it was ended.
+            time_up: over && self.is_unlimited(),
             status,
             ..Score::base(start)
         }

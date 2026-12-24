@@ -39,6 +39,17 @@ fun isServing(score: Score, team: Team): Boolean = score.status == Status.InProg
 
 fun decidingPoint(score: Score): Boolean = (score.current as? Current.Game)?.score?.decidingPoint == true
 
+/**
+ * End is offered on an unlimited match in progress with at least one event; a match with none can be deleted
+ * instead.
+ */
+fun canEnd(view: MatchView): Boolean {
+    val rules = (view.format as? JsonObject)?.get("sets") as? JsonObject
+    return rules?.get("sets") == JsonPrimitive("unlimited") &&
+        view.score.status == Status.InProgress &&
+        view.events.isNotEmpty()
+}
+
 /** The format is `{"sets": {...}}` or `{"timed": {...}}`; either variant carries the deuce rule. */
 fun goldenPoint(view: MatchView): Boolean {
     val variant = (view.format as? JsonObject)?.values?.singleOrNull() as? JsonObject ?: return false

@@ -38,6 +38,8 @@ const GENERATORS: &[(&str, &[&str])] = &[
             "view-timed-overtime.json",
             "view-timed-overtime-finished.json",
             "view-undo-before.json",
+            "view-unlimited.json",
+            "view-unlimited-ended.json",
         ],
     ),
     (

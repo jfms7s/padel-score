@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.jfms7s.padelscore.local.engine.DecidingSet
 import io.github.jfms7s.padelscore.local.engine.DeuceRule
@@ -59,6 +60,16 @@ class LocalSetupScreensTest {
         compose.setContent { LocalSetsScreen(model) { reported = it } }
         compose.onNodeWithText("One set").performClick()
         assertEquals(SetsFormat.ONE, reported)
+        assertEquals(DecidingSet.FULL_SET, model.draft.value.deciding)
+    }
+
+    @Test
+    fun sets_unlimited_is_offered_and_takes_a_full_set() {
+        val model = model()
+        var reported: SetsFormat? = null
+        compose.setContent { LocalSetsScreen(model) { reported = it } }
+        compose.onNodeWithText("Unlimited").performScrollTo().performClick()
+        assertEquals(SetsFormat.UNLIMITED, reported)
         assertEquals(DecidingSet.FULL_SET, model.draft.value.deciding)
     }
 

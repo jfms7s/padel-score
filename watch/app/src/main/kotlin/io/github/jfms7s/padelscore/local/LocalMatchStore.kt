@@ -19,9 +19,12 @@ import kotlinx.serialization.SerializationException
 @Serializable
 data class LocalSetup(val rules: SetRules, val start: Start)
 
-/** A local match is its setup and the points won, in order; the score is replayed from them. */
+/**
+ * A local match is its setup, the points won, in order, and whether it was [ended] (an unlimited one only); the
+ * score is replayed from them.
+ */
 @Serializable
-data class LocalMatch(val setup: LocalSetup, val points: List<Team>)
+data class LocalMatch(val setup: LocalSetup, val points: List<Team>, val ended: Boolean = false)
 
 data class LocalStoreState(val match: LocalMatch?, val lastSetup: LocalSetup?)
 

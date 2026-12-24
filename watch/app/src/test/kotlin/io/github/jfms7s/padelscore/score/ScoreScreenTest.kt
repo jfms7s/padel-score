@@ -1,5 +1,6 @@
 package io.github.jfms7s.padelscore.score
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsEnabled
@@ -11,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -93,6 +95,63 @@ class ScoreScreenTest {
         undo.performTouchInput { up() }
         compose.mainClock.advanceTimeByFrame()
         assertEquals(listOf(Command.Undo(2)), sentCommands())
+    }
+
+    @Test
+    fun unlimited_match_offers_end_beside_undo() {
+        show(fixtureView("view-unlimited.json"))
+        val undo = compose.onNodeWithText("Undo").assertHeightIsAtLeast(48.dp).getUnclippedBoundsInRoot()
+        val end = compose.onNodeWithContentDescription("End match")
+            .assert(hasText("End"))
+            .assertHeightIsAtLeast(48.dp)
+            .getUnclippedBoundsInRoot()
+        assertTrue("undo left of end", undo.right <= end.left)
+        // On the round screen only the middle of the bottom bar shows, so both labels sit by the centre line.
+        for (label in listOf("Undo", "End")) {
+            val text = compose.onNodeWithText(label, useUnmergedTree = true).getUnclippedBoundsInRoot()
+            assertTrue("$label inside the chord", text.left >= 58.dp && text.right <= 169.dp)
+        }
+    }
+
+    @Test
+    fun holding_end_sends_time_up_and_a_short_press_does_not() {
+        api.result = SendResult.Applied(fixtureView("view-unlimited-ended.json").copy(revision = 107))
+        show(fixtureView("view-unlimited.json"))
+        compose.mainClock.autoAdvance = false
+        val end = compose.onNodeWithContentDescription("End match")
+        end.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(200)
+        end.performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(1_000)
+        assertTrue(api.requests.isEmpty())
+        // Held past the threshold: the button goes as the match ends, so there is nothing to release.
+        end.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(700)
+        assertEquals(listOf(Command.TimeUp), sentCommands())
+        // The ended match keeps Undo and drops End.
+        compose.onNodeWithContentDescription("End match").assertDoesNotExist()
+        compose.onNodeWithText("Undo").assertExists()
+    }
+
+    @Test
+    fun end_can_be_triggered_as_a_long_click_action() {
+        api.result = SendResult.NotSent("network error")
+        show(fixtureView("view-unlimited.json"))
+        compose.onNodeWithContentDescription("End match").performSemanticsAction(SemanticsActions.OnLongClick)
+        assertEquals(listOf(Command.TimeUp), sentCommands())
+    }
+
+    @Test
+    fun no_end_on_a_match_with_a_fixed_number_of_sets() {
+        show(fixtureView("view-one-point.json"))
+        compose.onNodeWithText("Undo").assertExists()
+        compose.onNodeWithContentDescription("End match").assertDoesNotExist()
+    }
+
+    @Test
+    fun no_end_on_an_unlimited_match_with_no_events() {
+        show(fixtureView("view-unlimited.json").copy(events = emptyList()))
+        compose.onNodeWithContentDescription("End match").assertDoesNotExist()
     }
 
     @Test

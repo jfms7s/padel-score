@@ -84,6 +84,10 @@ class WireTest {
         )
     }
 
+    @Test fun time_up_command_encodes_like_serde() {
+        assertEquals("""{"kind":"time_up"}""", WireJson.encodeToString(Command.serializer(), Command.TimeUp))
+    }
+
     @Test fun phase3_fixtures_decode() {
         val start = WireJson.decodeFromString(DeviceStart.serializer(), resource("device-start.json"))
         assertEquals("/link", start.verificationUri)

@@ -84,14 +84,23 @@ class LocalMatchModel(
         save(LocalMatch(match.setup, match.points + team), onSaved = ::accepted)
     }
 
+    /** Ends an unlimited match that has a point; ignored otherwise. */
+    fun end() = write { ui ->
+        val match = ui.match ?: return@write
+        if (ui.score?.status is Status.Finished || match.points.isEmpty()) return@write
+        save(match.copy(ended = true), onSaved = ::accepted)
+    }
+
+    /** Takes back the end of an ended match, else the last point. */
     fun undo() = write { ui ->
         val match = ui.match ?: return@write
-        if (match.points.isEmpty()) {
+        val previous = match.undone()
+        if (previous == null) {
             feedback(Feedback.NothingToUndo)
             haptics.refused()
             return@write
         }
-        save(LocalMatch(match.setup, match.points.dropLast(1)), onSaved = ::accepted)
+        save(previous, onSaved = ::accepted)
     }
 
     /** An invalid setup is ignored. */
@@ -116,9 +125,9 @@ class LocalMatchModel(
 
     fun pickDeuce(deuce: DeuceRule) = _draft.update { it.copy(deuce = deuce) }
 
-    /** One set has no deciding set to pick, so it is a full set. */
+    /** Only a best of three has a deciding set to pick; any other takes a full set. */
     fun pickSets(sets: SetsFormat) = _draft.update {
-        if (sets == SetsFormat.ONE) it.copy(sets = sets, deciding = DecidingSet.FULL_SET) else it.copy(sets = sets)
+        if (sets == SetsFormat.BEST_OF_3) it.copy(sets = sets) else it.copy(sets = sets, deciding = DecidingSet.FULL_SET)
     }
 
     fun pickDeciding(deciding: DecidingSet) = _draft.update { it.copy(deciding = deciding) }
@@ -136,7 +145,7 @@ class LocalMatchModel(
 
     private suspend fun load(state: LocalStoreState) {
         val match = state.match
-        val score = match?.let { replay(it.setup.rules, it.setup.start, it.points) }
+        val score = match?.let { replay(it.setup.rules, it.setup.start, it.points, it.ended) }
         if (match != null && score == null) {
             // Never written by this build's engine; dropping it is better than failing every launch.
             try {
@@ -158,7 +167,7 @@ class LocalMatchModel(
 
     /** Writes [match], then shows it. A match that doesn't replay is never written. */
     private suspend fun save(match: LocalMatch, onSaved: () -> Unit = {}) {
-        val score = replay(match.setup.rules, match.setup.start, match.points) ?: return
+        val score = replay(match.setup.rules, match.setup.start, match.points, match.ended) ?: return
         try {
             store.save(match)
         } catch (_: IOException) {
@@ -180,6 +189,13 @@ class LocalMatchModel(
     }
 
     private fun feedback(kind: Feedback) = _ui.update { it.copy(feedback = kind, feedbackId = it.feedbackId + 1) }
+}
+
+/** The match one undo back, or null with nothing to undo. */
+private fun LocalMatch.undone(): LocalMatch? = when {
+    ended -> copy(ended = false)
+    points.isNotEmpty() -> copy(points = points.dropLast(1))
+    else -> null
 }
 
 private val LocalSetup.valid: Boolean get() = rules.valid && start.valid

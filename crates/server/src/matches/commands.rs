@@ -56,8 +56,9 @@ pub fn time_up_client_id(match_id: &str, head_seq: i64) -> String {
 /// The most event rows one match may hold, in any state: every command replays the whole log.
 /// An undo adds no row, so a match at the cap can still take its last point back.
 ///
-/// The cap never stops what ends a match: the owner's typed final (bounded by
-/// [`MAX_COMMANDS`]) and the clock runner's time-up ([`call_time_up`]) are exempt.
+/// The owner's typed final (bounded by [`MAX_COMMANDS`]) and the clock runner's time-up
+/// ([`call_time_up`]) are exempt, so they can end a match at the cap. A scorer's own end of an
+/// unlimited match is capped like any other scorer command.
 pub const MAX_EVENT_ROWS: usize = 5000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -650,7 +651,7 @@ fn decide(
         return refuse(view_of(m, events), CommandOutcome::Conflict);
     };
     // Counted on events read inside the write transaction, so two requests cannot both pass it.
-    // What ends a match is exempt (see `MAX_EVENT_ROWS`).
+    // The owner's final and the runner's time-up are exempt (see `MAX_EVENT_ROWS`).
     if is_capped(guard, authority) && events.len() + plan.appended.len() > MAX_EVENT_ROWS {
         return Ok(Verdict::Refuse(CommandOutcome::Invalid(
             "this match has too many events",
@@ -667,7 +668,8 @@ fn locks_match(guard: &Guard, authority: Authority) -> bool {
     authority == Authority::Owner && matches!(guard, Guard::Final { .. })
 }
 
-/// Whether the request counts against [`MAX_EVENT_ROWS`]: not what ends a match.
+/// Whether the request counts against [`MAX_EVENT_ROWS`]: all but the owner's final and the
+/// runner's time-up.
 fn is_capped(guard: &Guard, authority: Authority) -> bool {
     !locks_match(guard, authority) && !matches!(guard, Guard::ServerTimeUp)
 }
