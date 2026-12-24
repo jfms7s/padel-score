@@ -174,12 +174,14 @@ fn clean_name(raw: &str, field: &'static str) -> Result<String, StoreError> {
     clean_text(raw, MAX_NAME_CHARS, StoreError::InvalidField(field))
 }
 
-/// A tournament is played in sets, a non-stop session on the clock.
+/// A tournament is played in sets, a non-stop session on the clock. A tournament needs a fixed
+/// number of sets: its bracket needs a winner, and an unlimited match can end level.
 fn check_format(kind: Kind, format: &Format) -> Result<(), StoreError> {
-    let fits = matches!(
-        (kind, format),
-        (Kind::Tournament, Format::Sets(_)) | (Kind::NonStop, Format::Timed { .. })
-    );
+    let fits = match (kind, format) {
+        (Kind::Tournament, Format::Sets(rules)) => rules.sets.sets_to_win().is_some(),
+        (Kind::NonStop, Format::Timed { .. }) => true,
+        _ => false,
+    };
     if !fits {
         return Err(StoreError::InvalidField("format"));
     }

@@ -17,8 +17,8 @@ use padel_score_server::matches::commands::{
 };
 use padel_score_server::matches::store::{EventState, NewMatch, Store, StoredEvent, StoredMatch};
 use padel_scoring::{
-    Current, DeuceRule, ErrorKind, Event, FinalScore, Format, Player, PointCall, SetScore, Start,
-    Status, Team,
+    Current, DecidingSet, DeuceRule, ErrorKind, Event, FinalScore, Format, Player, PointCall,
+    SetRules, SetScore, SetsFormat, Start, Status, Team,
 };
 use sqlx::SqlitePool;
 use support::seed::{match_of, one_set};
@@ -778,6 +778,28 @@ async fn the_owners_final_ends_a_match_filled_to_the_event_cap() {
     ));
     assert_eq!(s.events(&m.id).await.unwrap().len(), EVENT_ROWS + 36);
     locked(run(&s, &m, live("after", vec![point(Team::B)])).await);
+}
+
+#[tokio::test]
+async fn a_scorers_end_of_an_unlimited_match_is_capped() {
+    let s = store().await;
+    let format = Format::Sets(SetRules {
+        deuce: DeuceRule::Advantage,
+        sets: SetsFormat::Unlimited,
+        deciding: DecidingSet::FullSet,
+    });
+    let teams = (["Ana", "Bea"], ["Cris", "Dani"]);
+    let m = s
+        .create_match(match_of(format, teams.0, teams.1), NOW)
+        .await
+        .unwrap();
+    fill(&s, &m, EVENT_ROWS).await;
+
+    assert!(matches!(
+        run(&s, &m, live("end", vec![Command::TimeUp])).await,
+        CommandOutcome::Invalid(_)
+    ));
+    assert_eq!(s.events(&m.id).await.unwrap().len(), EVENT_ROWS);
 }
 
 async fn timed_match(s: &Store) -> StoredMatch {

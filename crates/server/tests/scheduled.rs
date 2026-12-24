@@ -18,7 +18,7 @@ use padel_score_server::matches::store::{NewMatch, Store, StoreError};
 use padel_score_server::scheduled::{
     Listing, NewScheduled, ScheduledChange, ScheduledState, ScheduledView,
 };
-use padel_scoring::{Player, Start, Team};
+use padel_scoring::{DecidingSet, DeuceRule, Format, Player, SetRules, SetsFormat, Start, Team};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 use support::seed::{match_of, one_set, user};
@@ -129,6 +129,23 @@ async fn play_later_creates_a_scheduled_match_not_a_live_one() {
         s.create_scheduled(&owner, long, T0).await,
         Err(StoreError::InvalidField("place"))
     ));
+}
+
+#[tokio::test]
+async fn a_scheduled_match_can_have_unlimited_sets() {
+    let (s, _pool) = setup().await;
+    let owner = user(&s, "Owner").await;
+    let format = Format::Sets(SetRules {
+        deuce: DeuceRule::GoldenPoint,
+        sets: SetsFormat::Unlimited,
+        deciding: DecidingSet::FullSet,
+    });
+    let new = NewScheduled {
+        format,
+        ..new_at(START)
+    };
+    let v = s.create_scheduled(&owner, new, T0).await.unwrap();
+    assert_eq!(view(&s, &v.join_token, None, T0 + 1).await.format, format);
 }
 
 #[tokio::test]
