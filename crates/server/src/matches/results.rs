@@ -24,13 +24,15 @@ use crate::players::PlayerSlots;
 /// The final score as stored in `match_results.score` (JSON).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FinalScore {
-    /// The sets in order, as the engine reports them; empty for a timed match.
+    /// The sets in order, as the engine reports them; empty for a timed or unlimited match.
     pub sets: Vec<SetScore>,
-    /// The final set's games; for a timed match, the whole match including any overtime game.
+    /// The final set's games; for a timed or unlimited match, the whole match including any
+    /// overtime game.
     pub games: [u16; 2],
     /// The games before any overtime game.
     pub regulation_games: [u16; 2],
     pub overtime: bool,
+    /// Scored in games rather than sets: a timed or unlimited match.
     pub timed: bool,
 }
 
@@ -46,7 +48,10 @@ pub fn result_of(format: &Format, score: &Score) -> Option<(Option<Team>, FinalS
             games: score.games,
             regulation_games: score.regulation_games,
             overtime: score.overtime,
-            timed: matches!(format, Format::Timed { .. }),
+            timed: match format {
+                Format::Timed { .. } => true,
+                Format::Sets(rules) => rules.sets.sets_to_win().is_none(),
+            },
         },
     ))
 }
@@ -226,7 +231,7 @@ pub struct HistoryEntry {
     pub teams: Teams,
     /// The slots picked from the player list; `None` for a free-text slot.
     pub players: PlayerSlots,
-    /// `None` for a draw: a timed match, or an unlimited one ended with the sets level.
+    /// `None` for a draw: a timed or unlimited match ended with the games level.
     pub winner: Option<Team>,
     pub score: FinalScore,
     pub spectator_token: String,

@@ -24,8 +24,8 @@
       "Marta"
     ]
   },
-  "revision": 106,
-  "head_seq": 106,
+  "revision": 59,
+  "head_seq": 59,
   "events": [
     {
       "seq": 1,
@@ -394,28 +394,28 @@
     {
       "seq": 53,
       "event": {
-        "point": "a"
+        "point": "b"
       },
       "at": 1793001060
     },
     {
       "seq": 54,
       "event": {
-        "point": "a"
+        "point": "b"
       },
       "at": 1793001080
     },
     {
       "seq": 55,
       "event": {
-        "point": "a"
+        "point": "b"
       },
       "at": 1793001100
     },
     {
       "seq": 56,
       "event": {
-        "point": "a"
+        "point": "b"
       },
       "at": 1793001120
     },
@@ -436,384 +436,29 @@
     {
       "seq": 59,
       "event": {
-        "point": "a"
+        "point": "b"
       },
       "at": 1793001180
-    },
-    {
-      "seq": 60,
-      "event": {
-        "point": "a"
-      },
-      "at": 1793001200
-    },
-    {
-      "seq": 61,
-      "event": {
-        "point": "a"
-      },
-      "at": 1793001220
-    },
-    {
-      "seq": 62,
-      "event": {
-        "point": "a"
-      },
-      "at": 1793001240
-    },
-    {
-      "seq": 63,
-      "event": {
-        "point": "a"
-      },
-      "at": 1793001260
-    },
-    {
-      "seq": 64,
-      "event": {
-        "point": "a"
-      },
-      "at": 1793001280
-    },
-    {
-      "seq": 65,
-      "event": {
-        "point": "a"
-      },
-      "at": 1793001300
-    },
-    {
-      "seq": 66,
-      "event": {
-        "point": "a"
-      },
-      "at": 1793001320
-    },
-    {
-      "seq": 67,
-      "event": {
-        "point": "a"
-      },
-      "at": 1793001340
-    },
-    {
-      "seq": 68,
-      "event": {
-        "point": "a"
-      },
-      "at": 1793001360
-    },
-    {
-      "seq": 69,
-      "event": {
-        "point": "a"
-      },
-      "at": 1793001380
-    },
-    {
-      "seq": 70,
-      "event": {
-        "point": "a"
-      },
-      "at": 1793001400
-    },
-    {
-      "seq": 71,
-      "event": {
-        "point": "a"
-      },
-      "at": 1793001420
-    },
-    {
-      "seq": 72,
-      "event": {
-        "point": "a"
-      },
-      "at": 1793001440
-    },
-    {
-      "seq": 73,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001460
-    },
-    {
-      "seq": 74,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001480
-    },
-    {
-      "seq": 75,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001500
-    },
-    {
-      "seq": 76,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001520
-    },
-    {
-      "seq": 77,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001540
-    },
-    {
-      "seq": 78,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001560
-    },
-    {
-      "seq": 79,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001580
-    },
-    {
-      "seq": 80,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001600
-    },
-    {
-      "seq": 81,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001620
-    },
-    {
-      "seq": 82,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001640
-    },
-    {
-      "seq": 83,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001660
-    },
-    {
-      "seq": 84,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001680
-    },
-    {
-      "seq": 85,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001700
-    },
-    {
-      "seq": 86,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001720
-    },
-    {
-      "seq": 87,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001740
-    },
-    {
-      "seq": 88,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001760
-    },
-    {
-      "seq": 89,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001780
-    },
-    {
-      "seq": 90,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001800
-    },
-    {
-      "seq": 91,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001820
-    },
-    {
-      "seq": 92,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001840
-    },
-    {
-      "seq": 93,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001860
-    },
-    {
-      "seq": 94,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001880
-    },
-    {
-      "seq": 95,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001900
-    },
-    {
-      "seq": 96,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001920
-    },
-    {
-      "seq": 97,
-      "event": {
-        "point": "a"
-      },
-      "at": 1793001940
-    },
-    {
-      "seq": 98,
-      "event": {
-        "point": "a"
-      },
-      "at": 1793001960
-    },
-    {
-      "seq": 99,
-      "event": {
-        "point": "a"
-      },
-      "at": 1793001980
-    },
-    {
-      "seq": 100,
-      "event": {
-        "point": "a"
-      },
-      "at": 1793002000
-    },
-    {
-      "seq": 101,
-      "event": {
-        "point": "a"
-      },
-      "at": 1793002020
-    },
-    {
-      "seq": 102,
-      "event": {
-        "point": "a"
-      },
-      "at": 1793002040
-    },
-    {
-      "seq": 103,
-      "event": {
-        "point": "a"
-      },
-      "at": 1793002060
-    },
-    {
-      "seq": 104,
-      "event": {
-        "point": "a"
-      },
-      "at": 1793002080
-    },
-    {
-      "seq": 105,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793002100
-    },
-    {
-      "seq": 106,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793002120
     }
   ],
   "score": {
-    "sets": [
-      {
-        "a": 6,
-        "b": 0,
-        "tiebreak": null
-      },
-      {
-        "a": 0,
-        "b": 6,
-        "tiebreak": null
-      },
-      {
-        "a": 6,
-        "b": 0,
-        "tiebreak": null
-      },
-      {
-        "a": 0,
-        "b": 6,
-        "tiebreak": null
-      },
-      {
-        "a": 2,
-        "b": 0,
-        "tiebreak": null
-      }
-    ],
+    "sets": [],
     "sets_won": [
-      2,
-      2
+      0,
+      0
     ],
     "games": [
-      2,
-      0
+      7,
+      7
     ],
     "regulation_games": [
-      2,
-      0
+      7,
+      7
     ],
     "current": {
       "game": {
-        "a": "love",
-        "b": "thirty",
+        "a": "thirty",
+        "b": "fifteen",
         "deuces": 0,
         "deciding_point": false
       }
@@ -822,7 +467,7 @@
       "team": "a",
       "index": 1
     },
-    "side": "right",
+    "side": "left",
     "change_ends": false,
     "overtime": false,
     "time_up": false,

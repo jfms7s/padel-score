@@ -791,13 +791,11 @@ fn unlimited() -> Format {
     })
 }
 
-/// A 6-0 set for each of `set_winners` in turn, then three games to A, then the end.
-fn ended_after(set_winners: &[Team]) -> Vec<Command> {
-    let mut commands: Vec<Command> = set_winners
-        .iter()
-        .flat_map(|&team| points(team, 24))
-        .collect();
-    commands.extend(points(Team::A, 12));
+/// `a` games to A, then `b` to B, then the end with a game under way.
+fn ended_at(a: usize, b: usize) -> Vec<Command> {
+    let mut commands = points(Team::A, 4 * a);
+    commands.extend(points(Team::B, 4 * b));
+    commands.extend(points(Team::A, 2));
     commands.push(Command::TimeUp);
     commands
 }
@@ -815,14 +813,14 @@ async fn unlimited_ended_level_is_a_draw_for_everyone() {
     let (s, _pool) = memory_store().await;
     let p = four(&s).await;
     let m = match_with(&s, unlimited(), OWNER, all_four(&p)).await;
-    scored(&s, &m, "end", ended_after(&[Team::A, Team::B]), NOW + 1).await;
+    scored(&s, &m, "end", ended_at(7, 7), NOW + 1).await;
 
     let (items, _) = s.history(OWNER, None, 30).await.unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].winner, None);
-    assert!(!items[0].score.timed);
-    assert_eq!(items[0].score.sets.len(), 3);
-    assert_eq!(items[0].score.games, [3, 0]);
+    assert!(items[0].score.timed);
+    assert!(items[0].score.sets.is_empty());
+    assert_eq!(items[0].score.games, [7, 7]);
     assert_eq!(records_of(&s, &p).await, (rec(0, 0, 1), rec(0, 0, 1)));
 }
 
@@ -831,7 +829,7 @@ async fn unlimited_ended_ahead_is_a_win() {
     let (s, _pool) = memory_store().await;
     let p = four(&s).await;
     let m = match_with(&s, unlimited(), OWNER, all_four(&p)).await;
-    scored(&s, &m, "end", ended_after(&[Team::B]), NOW + 1).await;
+    scored(&s, &m, "end", ended_at(6, 8), NOW + 1).await;
 
     let (items, _) = s.history(OWNER, None, 30).await.unwrap();
     assert_eq!(items[0].winner, Some(Team::B));
@@ -842,15 +840,16 @@ async fn unlimited_ended_ahead_is_a_win() {
 async fn undo_of_the_end_retracts_the_result_and_scoring_goes_on() {
     let (s, pool) = memory_store().await;
     let m = new_match(&s, unlimited(), Some(OWNER)).await;
-    let v = scored(&s, &m, "end", ended_after(&[Team::A]), NOW + 1).await;
+    let v = scored(&s, &m, "end", ended_at(7, 0), NOW + 1).await;
     assert_eq!(count_rows(&pool).await, 1);
 
     let v = undo(&s, &m, v.head_seq, NOW + 2).await;
     assert_eq!(count_rows(&pool).await, 0);
     assert_eq!(v.score.status, Status::InProgress);
 
-    let v = scored(&s, &m, "on", points(Team::A, 4), NOW + 3).await;
-    assert_eq!(v.score.games, [4, 0]);
+    // The game under way at the end is back at 30-0.
+    let v = scored(&s, &m, "on", points(Team::A, 2), NOW + 3).await;
+    assert_eq!(v.score.games, [8, 0]);
 }
 
 #[tokio::test]
@@ -859,7 +858,7 @@ async fn offline_batch_can_end_an_unlimited_match() {
     let m = new_match(&s, unlimited(), Some(OWNER)).await;
     let request = CommandRequest {
         batch: true,
-        ..live("batch", ended_after(&[Team::B]))
+        ..live("batch", ended_at(6, 8))
     };
     applied(
         apply_command(&s, &m, request, Authority::Scorer, NOW + 3)
