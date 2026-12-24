@@ -127,6 +127,19 @@ describe('scoreText', () => {
 		expect(scoreText(stb)).toBe('6-4 3-6 10-7');
 	});
 
+	it('marks a set the end cut short', () => {
+		const score = final({
+			sets: [
+				{ a: 6, b: 4, tiebreak: null },
+				{ a: 3, b: 6, tiebreak: null },
+				{ a: 3, b: 2, tiebreak: null }
+			],
+			games: [3, 2],
+			regulation_games: [3, 2]
+		});
+		expect(scoreText(score)).toBe('6-4 3-6 3-2 unfinished');
+	});
+
 	it('score_text_tiebreak_set', () => {
 		// `tiebreak` is both teams' points [a, b]; the conventional figure is the loser's.
 		const score = final({

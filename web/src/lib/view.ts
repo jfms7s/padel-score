@@ -27,7 +27,7 @@ export interface SetDetail {
 	tiebreak: number | null;
 	/** The deciding set of a best of 3 played as a super tie-break (its games are 1–0). */
 	superTieBreak: boolean;
-	/** Whether this team won the set; null while it is being played. */
+	/** Whether this team won the set; null while it is being played, or if the match ended first. */
 	won: boolean | null;
 }
 
@@ -108,7 +108,11 @@ function teamModel(t: Team, { view, game, tieBreak, finished, servingPlayerName 
 		points: game ? pointLabel(game[t]) : tieBreak ? String(tieBreak[t]) : '',
 		games: score.games[i],
 		sets: score.sets.map((s) => s[t]),
-		setDetails: score.sets.map((s, n) => setDetail(s, t, n, n < score.sets.length - 1 || !!finished, format)),
+		setDetails: score.sets.map((s, n) => {
+			// Only the last set can still be going, or have been cut short by the end of the match.
+			const over = n < score.sets.length - 1 || (!!finished && isSetComplete(s));
+			return setDetail(s, t, n, over, format);
+		}),
 		setsWon: score.sets_won[i],
 		serving,
 		servingIndex: serving && servingPlayerName !== null ? (score.server.index === 0 ? 0 : 1) : null
@@ -150,6 +154,14 @@ function superTieBreakSet(format: Format): number | null {
 	if (!('sets' in format) || format.sets.deciding !== 'super_tie_break') return null;
 	const maxSets = format.sets.sets === 'best_of_3' ? 3 : 1;
 	return maxSets > 1 ? maxSets - 1 : null;
+}
+
+/** Whether the set was played out: six games and two clear, 7–6, or a super tie-break's 1–0. */
+export function isSetComplete({ a, b, tiebreak }: SetScore): boolean {
+	const hi = Math.max(a, b);
+	const lo = Math.min(a, b);
+	if (hi === 1 && lo === 0) return tiebreak !== null;
+	return (hi >= 6 && hi - lo >= 2) || (hi === 7 && lo === 6);
 }
 
 /** The tie-break points a finished set shows: both teams' in a super tie-break, else only the loser's. */

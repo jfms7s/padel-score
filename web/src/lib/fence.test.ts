@@ -4,6 +4,9 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
 	ballPosition,
 	changeEndsLine,
+	endPreview,
+	offersEnd,
+	scoreColumns,
 	LAYOUT_KEY,
 	latestView,
 	loadLayout,
@@ -29,6 +32,8 @@ import finished from './fixtures/view-finished.json';
 import tiebreak from './fixtures/view-tiebreak.json';
 import timed from './fixtures/view-timed.json';
 import superTiebreakFinished from './fixtures/view-super-tiebreak-finished.json';
+import unlimited from './fixtures/view-unlimited.json';
+import unlimitedEnded from './fixtures/view-unlimited-ended.json';
 
 beforeAll(() => {
 	const wasm = fileURLToPath(new URL('./wasm/padel_scoring_wasm_bg.wasm', import.meta.url));
@@ -129,8 +134,68 @@ describe('setsSummary', () => {
 		expect(setsSummary(fenceModel(won))).toBe('6–7 (5), 6–2');
 	});
 
+	it('says which set was not finished', () => {
+		expect(setsSummary(fenceModel(v(unlimitedEnded)))).toBe('6–0, 0–6, 3–2 unfinished');
+	});
+
 	it('is empty for a timed match', () => {
 		expect(setsSummary(fenceModel(v(timed)))).toBe('');
+	});
+});
+
+describe('scoreColumns', () => {
+	const labels = (view: unknown) => scoreColumns(fenceModel(v(view))).map((c) => [c.label, c.a.games, c.b.games]);
+
+	it('shows one column per set up to three', () => {
+		expect(labels(unlimitedEnded)).toEqual([
+			['Set 1', 6, 0],
+			['Set 2', 0, 6],
+			['Set 3', 3, 2]
+		]);
+	});
+
+	it('tallies the sets and shows the last two past three', () => {
+		expect(labels(unlimited)).toEqual([
+			['Sets', 2, 2],
+			['Set 4', 0, 6],
+			['Set 5', 2, 0]
+		]);
+	});
+
+	it('has the games alone for a timed match, and no super tie-break in progress', () => {
+		expect(labels(timed).map(([label]) => label)).toEqual(['Games']);
+		expect(labels(finished).map(([label]) => label)).toEqual(['Set 1']);
+	});
+});
+
+describe('ending an unlimited match', () => {
+	const running = v(unlimited);
+
+	it('is offered only on an unlimited match in progress with something in it', () => {
+		expect(offersEnd(running)).toBe(true);
+		expect(offersEnd({ ...running, locked: true })).toBe(false);
+		expect(offersEnd({ ...running, events: [] })).toBe(false);
+		expect(offersEnd(v(unlimitedEnded))).toBe(false);
+		expect(offersEnd(v(onePoint))).toBe(false);
+		expect(offersEnd(v(timed))).toBe(false);
+	});
+
+	it('previews the result the end would give', () => {
+		expect(endPreview(running, replayLocal)).toEqual({
+			result: strings.fence.draw,
+			summary: '6–0, 0–6, 6–0, 0–6, 2–0 unfinished',
+			unfinished: true
+		});
+	});
+
+	it('has no preview without an engine that can score it', () => {
+		expect(endPreview(running, null)).toBeNull();
+		expect(
+			endPreview(running, () => {
+				throw new Error('not loaded');
+			})
+		).toBeNull();
+		expect(endPreview(running, () => ({ err: { kind: 'bad_json', message: '' } }))).toBeNull();
 	});
 });
 
@@ -190,24 +255,32 @@ describe('share links', () => {
 describe('overlayTaps', () => {
 	const view = v(onePoint);
 	const r = view.revision;
+	const point = (team: 'a' | 'b') => ({ kind: 'point' as const, team });
 	const tap = (team: 'a' | 'b', base: number, sent: boolean) => ({
-		intent: { kind: 'point' as const, team },
+		intent: point(team),
 		base,
 		sent
 	});
 
 	it('lays every unsent tap over any view', () => {
-		expect(overlayTaps(withRevision(view, r + 5), [tap('a', r, false), tap('b', r, false)])).toEqual(['a', 'b']);
+		expect(overlayTaps(withRevision(view, r + 5), [tap('a', r, false), tap('b', r, false)])).toEqual([
+			point('a'),
+			point('b')
+		]);
 	});
 
 	it('an echo of the head removes only the head', () => {
 		const pending = [tap('a', r, true), tap('b', r, false)];
-		expect(overlayTaps(view, pending)).toEqual(['a', 'b']);
-		expect(overlayTaps(withRevision(view, r + 1), pending)).toEqual(['b']);
+		expect(overlayTaps(view, pending)).toEqual([point('a'), point('b')]);
+		expect(overlayTaps(withRevision(view, r + 1), pending)).toEqual([point('b')]);
 	});
 
-	it('ignores undos', () => {
-		expect(overlayTaps(view, [{ intent: { kind: 'undo' }, base: r, sent: false }, tap('b', r, false)])).toEqual(['b']);
+	it('ignores undos and keeps an end in its place', () => {
+		const other = (kind: 'undo' | 'end') => ({ intent: { kind }, base: r, sent: false });
+		expect(overlayTaps(view, [other('undo'), tap('b', r, false), other('end')])).toEqual([
+			{ kind: 'point', team: 'b' },
+			{ kind: 'end' }
+		]);
 	});
 });
 

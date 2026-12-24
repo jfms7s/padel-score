@@ -2,10 +2,10 @@
 // of ends line, the layout choice and the share links.
 
 import { strings } from './strings';
-import type { FenceModel, TeamModel } from './view';
+import { fenceModel, type FenceModel, type SetDetail, type TeamModel } from './view';
 import type { Event, Format, MatchView, ReplayResult, Start, Team } from './types';
 import type { StorageLike } from './setup';
-import type { Pending } from './queue';
+import type { Intent, Pending, Replay } from './queue';
 
 /**
  * The view to show next. Revisions only grow, so an incoming view older than the one shown is
@@ -68,19 +68,97 @@ export function changeEndsLine(model: FenceModel): string {
 	return set === 0 ? timedEndsLine(a, b) : setEndsLine(a, b, set);
 }
 
-/** The finished sets as "7–6 (5), 6–3": games, a tie-break loser's points, a super tie-break's points. */
+/** One set's games, with a tie-break loser's points or a super tie-break's own. */
+function setText(da: SetDetail, db: SetDetail): string {
+	if (da.superTieBreak && da.tiebreak !== null && db.tiebreak !== null) return `${da.tiebreak}–${db.tiebreak}`;
+	const loser = da.tiebreak ?? db.tiebreak;
+	return loser === null ? `${da.games}–${db.games}` : `${da.games}–${db.games} (${loser})`;
+}
+
+/**
+ * The sets as "7–6 (5), 6–3": games, a tie-break loser's points, a super tie-break's points. A set
+ * the end of the match cut short says so.
+ */
 export function setsSummary(model: FenceModel): string {
 	const { a, b } = model;
 	return a.setDetails
 		.map((da, i) => {
 			const db = b.setDetails[i];
 			if (!db) return '';
-			if (da.superTieBreak && da.tiebreak !== null && db.tiebreak !== null) return `${da.tiebreak}–${db.tiebreak}`;
-			const loser = da.tiebreak ?? db.tiebreak;
-			return loser === null ? `${da.games}–${db.games}` : `${da.games}–${db.games} (${loser})`;
+			const text = setText(da, db);
+			return model.finished && da.won === null ? strings.unfinishedSet(text) : text;
 		})
 		.filter((s) => s !== '')
 		.join(', ');
+}
+
+interface ScoreColumn {
+	label: string;
+	a: SetDetail;
+	b: SetDetail;
+}
+
+/** More sets than this don't fit upright: the older ones give way to a tally. */
+const MAX_SET_COLUMNS = 3;
+const RECENT_SET_COLUMNS = 2;
+
+/** A column holding one plain number for each team. */
+function countColumn(label: string, a: number, b: number): ScoreColumn {
+	const cell = (games: number): SetDetail => ({ games, tiebreak: null, superTieBreak: false, won: null });
+	return { label, a: cell(a), b: cell(b) };
+}
+
+/**
+ * The scoreboard's columns upright: one per set, without the super tie-break in progress (its
+ * points are the big figure), or the games of a timed match. Past three sets, the sets won and
+ * the last two.
+ */
+export function scoreColumns({ a, b }: FenceModel): ScoreColumn[] {
+	if (a.sets.length === 0) return [countColumn(strings.fence.games, a.games, b.games)];
+	const out = a.setDetails.flatMap((da, i) => {
+		const db = b.setDetails[i];
+		if (!db || (da.superTieBreak && da.won === null)) return [];
+		return [{ label: strings.fence.set(i + 1), a: da, b: db }];
+	});
+	if (out.length <= MAX_SET_COLUMNS) return out;
+	return [countColumn(strings.fence.sets, a.setsWon, b.setsWon), ...out.slice(-RECENT_SET_COLUMNS)];
+}
+
+// ---- ending an unlimited match -------------------------------------------------------------
+
+/** Whether a scorer can end this match: unlimited sets, still going, with something to count. */
+export function offersEnd({ format, score, events, locked }: MatchView): boolean {
+	const unlimited = 'sets' in format && format.sets.sets === 'unlimited';
+	return unlimited && score.status === 'in_progress' && events.length > 0 && !locked;
+}
+
+interface EndPreview {
+	/** "Ana / Rui win" or "Draw". */
+	result: string;
+	summary: string;
+	/** The set in progress has games, which won't count. */
+	unfinished: boolean;
+}
+
+/** The result ending `view` now would give; null when the engine can't say. */
+export function endPreview(view: MatchView, replay: Replay | null): EndPreview | null {
+	if (!replay) return null;
+	let out: ReplayResult;
+	try {
+		out = replay(view.format, view.start, [...view.events.map((e) => e.event), 'time_up']);
+	} catch {
+		// The engine isn't loaded.
+		return null;
+	}
+	if (!('ok' in out)) return null;
+	const model = fenceModel({ ...view, score: out.ok });
+	const winner = model.finished?.winner;
+	const last = model.a.setDetails.at(-1);
+	return {
+		result: winner ? strings.fence.wins(model[winner].name) : strings.fence.draw,
+		summary: setsSummary(model),
+		unfinished: last?.won === null && model.a.games + model.b.games > 0
+	};
 }
 
 /** The team's own label on a tap button: "Point Ana". */
@@ -139,12 +217,11 @@ export function shareLinks(
 // ---- optimistic taps ---------------------------------------------------------------------
 
 /**
- * The pending points to lay over `view`. A tap not yet sent can't be in any server view, so it
- * always shows. A sent one (the head, in flight) may already be in a view the stream delivered
- * before its HTTP answer: it shows only while the view is no newer than the one it was made on.
+ * The pending points and ends to lay over `view`, in order. A tap not yet sent can't be in any
+ * server view, so it always shows. A sent one (the head, in flight) may already be in a view the
+ * stream delivered before its HTTP answer: it shows only while the view is no newer than the one
+ * it was made on.
  */
-export function overlayTaps(view: MatchView, pending: Pending[]): Team[] {
-	return pending.flatMap((p) =>
-		p.intent.kind === 'point' && (!p.sent || p.base >= view.revision) ? [p.intent.team] : []
-	);
+export function overlayTaps(view: MatchView, pending: Pending[]): Exclude<Intent, { kind: 'undo' }>[] {
+	return pending.flatMap((p) => (p.intent.kind !== 'undo' && (!p.sent || p.base >= view.revision) ? [p.intent] : []));
 }

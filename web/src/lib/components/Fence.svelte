@@ -17,6 +17,7 @@
 		latestView,
 		loadLayout,
 		nextLayout,
+		offersEnd,
 		saveLayout,
 		setsSummary,
 		shareLinks,
@@ -36,6 +37,7 @@
 	import BoardView from '#lib/components/BoardView.svelte';
 	import ConflictSheet from '#lib/components/ConflictSheet.svelte';
 	import CourtView from '#lib/components/CourtView.svelte';
+	import EndMatchSheet from '#lib/components/EndMatchSheet.svelte';
 	import HomeTool from '#lib/components/HomeTool.svelte';
 	import LayoutGlyph from '#lib/components/LayoutGlyph.svelte';
 	import ShareSheet from '#lib/components/ShareSheet.svelte';
@@ -83,6 +85,7 @@
 	let layoutPref = $state<Layout>('auto');
 	let landscape = $state(false);
 	let shareOpen = $state(false);
+	let endOpen = $state(false);
 	const signedIn = $derived($session.status === 'signed_in');
 	let spectator = $state<string | null>(null);
 	let origin = $state('');
@@ -106,9 +109,14 @@
 	const canUndo = $derived(
 		!locked &&
 			((!!shown && shown.events.length > 0) ||
-				sending.pending.some((p) => p.intent.kind === 'point') ||
-				sending.queued.some((p) => p.kind === 'point'))
+				sending.pending.some((p) => p.intent.kind !== 'undo') ||
+				sending.queued.some((p) => p.kind !== 'undo'))
 	);
+	const canEnd = $derived(!!shown && offersEnd(shown));
+	// The match finished or locked while the sheet was asking: close it, and don't bring it back.
+	$effect(() => {
+		if (!canEnd) endOpen = false;
+	});
 	const problemText = $derived(sending.problem ? problemLine(sending.problem) : null);
 
 	function accept(incoming: MatchView) {
@@ -294,6 +302,12 @@
 		sender?.undo();
 	}
 
+	function endMatch() {
+		gesture();
+		endOpen = false;
+		if (canEnd) sender?.end();
+	}
+
 	function keepServer() {
 		sender?.keepServer();
 	}
@@ -336,6 +350,12 @@
 		{#if pending}<span class="dot" aria-hidden="true"></span><span class="visually-hidden">{f.sending}</span>{/if}
 		{syncLabel}
 	</span>
+{/snippet}
+
+{#snippet end(tone: Tone)}
+	{#if canEnd}
+		<button type="button" class="tool {tone} end" onclick={() => (endOpen = true)}>{strings.endMatch.open}</button>
+	{/if}
 {/snippet}
 
 {#snippet tools(tone: Tone)}
@@ -398,7 +418,10 @@
 					{#if back && signedIn}<HomeTool tone="court" />{/if}
 					<UndoButton onundo={undoLast} disabled={!canUndo} tone="court" />
 				</div>
-				{@render sync('court')}
+				<div class="court-centre">
+					{@render end('court')}
+					{@render sync('court')}
+				</div>
 				<div class="court-right">{@render tools('court')}</div>
 			{/snippet}
 		</CourtView>
@@ -407,6 +430,7 @@
 			{#snippet meta()}
 				{@render sync('board')}
 				{@render tools('board')}
+				{@render end('board')}
 			{/snippet}
 			{#snippet undo()}
 				<UndoButton onundo={undoLast} disabled={!canUndo} tone="board" />
@@ -424,6 +448,14 @@
 	<p class="visually-hidden" aria-live="polite">{announce}</p>
 </main>
 
+{#if endOpen && shown}
+	<EndMatchSheet
+		view={shown}
+		replay={engine ? replayLocal : null}
+		onconfirm={endMatch}
+		onclose={() => (endOpen = false)}
+	/>
+{/if}
 <ShareSheet bind:open={shareOpen} scoring={links.scoring} viewing={links.viewing} />
 <ConflictSheet
 	conflict={sending.conflict}
@@ -511,6 +543,25 @@
 	}
 	.court-left {
 		justify-content: flex-end;
+	}
+	/* End match floats above the sync state: on a small phone the row of buttons has no room for it. */
+	.court-centre {
+		position: relative;
+		align-self: stretch;
+		display: flex;
+		align-items: center;
+	}
+	.court-centre .end {
+		position: absolute;
+		bottom: calc(100% + 8px);
+		left: 50%;
+		transform: translateX(-50%);
+	}
+	.tool.end {
+		padding: 0 14px;
+		font-size: 14px;
+		font-weight: 650;
+		white-space: nowrap;
 	}
 	.finished {
 		display: flex;

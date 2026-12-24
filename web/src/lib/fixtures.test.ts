@@ -13,7 +13,7 @@ const views = Object.keys(all).filter((p) => /\/view-.*\.json$/.test(p));
 
 describe('fixtures match the wire types', () => {
 	it('has the recorded views', () => {
-		expect(views.length).toBeGreaterThanOrEqual(19);
+		expect(views.length).toBeGreaterThanOrEqual(21);
 	});
 
 	it.each(views)('%s is a MatchView', (path) => {
@@ -62,6 +62,12 @@ describe('guards', () => {
 		expect(isFormat({ timed: { deuce: 'star_point', draws_allowed: true } }, STRICT)).toBe(true);
 		expect(isFormat({ timed: { deuce: 'star_point' } }, STRICT)).toBe(false);
 		expect(isFormat({ sets: { deuce: 'advantage', sets: 'best_of_5', deciding: 'full_set' } }, STRICT)).toBe(false);
+	});
+
+	it('knows the unlimited sets format', () => {
+		for (const name of ['view-unlimited', 'view-unlimited-ended']) {
+			expect(isFormat((fixture(name) as { format: unknown }).format, STRICT)).toBe(true);
+		}
 	});
 
 	it('view events require an integer at', () => {

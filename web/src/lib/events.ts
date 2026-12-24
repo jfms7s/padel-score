@@ -371,7 +371,7 @@ export function rulesText(format: Format): string {
 		return [t.timed, strings.deuceInLine[deuce], draws_allowed ? t.drawsAllowed : t.noDraws].join(', ');
 	}
 	const { deuce, sets, deciding } = format.sets;
-	const parts: string[] = [strings.setup.setsOptions[sets]];
+	const parts: string[] = [sets === 'unlimited' ? t.unlimitedSets : strings.setup.setsOptions[sets]];
 	if (sets === 'best_of_3') parts.push(t.rulesDeciding[deciding]);
 	parts.push(strings.deuceInLine[deuce]);
 	return parts.join(', ');

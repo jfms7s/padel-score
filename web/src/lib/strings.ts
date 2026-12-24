@@ -23,6 +23,8 @@ export const strings = {
 	nonStopName: 'Non-stop',
 	overtime: 'Overtime',
 	matchOver: 'Match over',
+	/** A set the end of the match cut short: "3–2 unfinished". */
+	unfinishedSet: (score: string) => `${score} unfinished`,
 
 	teamName: (first: string, second: string) => `${first}${TEAM_NAME_SEPARATOR}${second}`,
 	/** Between a team's two names, as in `teamName`. */
@@ -47,7 +49,8 @@ export const strings = {
 		deuce: 'At 40–40',
 		deuceOptions: { advantage: 'Advantage', golden_point: 'Golden point', star_point: 'Star point' },
 		sets: 'Sets',
-		setsOptions: { one: '1 set', best_of_3: 'Best of 3' },
+		setsOptions: { one: '1 set', best_of_3: 'Best of 3', unlimited: 'Unlimited' },
+		unlimitedHint: 'Play as many sets as you like, then tap End match. The team with more sets wins; level is a draw.',
 		deciding: 'Deciding set',
 		decidingOptions: { full_set: 'Full set', super_tie_break: 'Super tie-break' },
 		decidingHint: 'Only for best of 3',
@@ -134,6 +137,15 @@ export const strings = {
 		nothingToUndo: 'Nothing to undo.',
 		failed: (message: string) => `Couldn't send that. ${message}`,
 		lockedDropped: (n: number) => `The coordinator entered the result. ${n} queued ${n === 1 ? 'tap' : 'taps'} dropped.`
+	},
+
+	// Ending a match with unlimited sets.
+	endMatch: {
+		open: 'End match',
+		title: 'End the match?',
+		unfinished: 'The set in progress doesn’t count.',
+		undoHint: 'Undo takes it back.',
+		cancel: 'Keep playing'
 	},
 
 	// Taps made offline, and the choice when the server moved meanwhile.
@@ -575,6 +587,7 @@ export const strings = {
 		creating: 'Creating…',
 
 		// The rules line: "Best of 3, super tie-break, golden point", "Timed, golden point, no draws".
+		unlimitedSets: 'Unlimited sets',
 		rulesDeciding: { full_set: 'full deciding set', super_tie_break: 'super tie-break' },
 		timed: 'Timed',
 		drawsAllowed: 'draws allowed',
@@ -687,6 +700,7 @@ export const strings = {
 		},
 		invalidScore: {
 			super_tie_break_needs_multiple_sets: 'A super tie-break needs best of 3. Check the event’s rules.',
+			super_tie_break_needs_last_set: 'Unlimited sets have no last set for a super tie-break. Check the match’s rules.',
 			invalid_player_index: 'The match rules are invalid.',
 			wrong_format: 'That score doesn’t fit this match’s rules.',
 			impossible_set: (set: number) => `Set ${set} can’t end like that.`,

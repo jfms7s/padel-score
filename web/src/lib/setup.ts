@@ -50,7 +50,9 @@ export const RECENT_KEY = 'padel-score:recent';
 const MAX_RECENT = 10;
 
 export const DEUCE_RULES: DeuceRule[] = ['advantage', 'golden_point', 'star_point'];
-export const SETS_FORMATS: SetsFormat[] = ['one', 'best_of_3'];
+export const SETS_FORMATS: SetsFormat[] = ['one', 'best_of_3', 'unlimited'];
+/** A bracket needs a winner, so events have no unlimited sets. */
+export const EVENT_SETS_FORMATS: SetsFormat[] = ['one', 'best_of_3'];
 export const DECIDING_SETS: DecidingSet[] = ['full_set', 'super_tie_break'];
 
 export function defaultSetup(): Setup {
@@ -64,9 +66,13 @@ export function defaultSetup(): Setup {
 	};
 }
 
-/** Changing the number of sets; one set can only have a full deciding set. */
+/** Only best of 3 has a choice of deciding set; anything else plays it in full. */
+const decidingFor = (sets: SetsFormat, deciding: DecidingSet): DecidingSet =>
+	sets === 'best_of_3' ? deciding : 'full_set';
+
+/** Changing the number of sets. */
 export function setSets(setup: Setup, sets: SetsFormat): Setup {
-	return { ...setup, sets, deciding: sets === 'one' ? 'full_set' : setup.deciding };
+	return { ...setup, sets, deciding: decidingFor(sets, setup.deciding) };
 }
 
 /** A slot's stand-in name, "Player N" (N = 1..4 across team A then team B). */
@@ -79,13 +85,13 @@ export function nameOrSlot(teams: Teams, team: Team, index: 0 | 1): string {
 	return teams[team][index].trim() || slotName(team, index);
 }
 
-/** The rules of the setup; one set can only have a full deciding set. */
+/** The rules of the setup. */
 export function toFormat(setup: Setup): Format {
 	return {
 		sets: {
 			deuce: setup.deuce,
 			sets: setup.sets,
-			deciding: setup.sets === 'one' ? 'full_set' : setup.deciding
+			deciding: decidingFor(setup.sets, setup.deciding)
 		}
 	};
 }
@@ -138,7 +144,7 @@ function parseSetup(raw: unknown): Setup | null {
 	return {
 		deuce,
 		sets,
-		deciding: sets === 'one' ? 'full_set' : deciding,
+		deciding: decidingFor(sets, deciding),
 		teams: { a: teams.a, b: teams.b },
 		serve,
 		players: noPlayers()

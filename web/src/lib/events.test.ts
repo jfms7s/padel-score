@@ -339,6 +339,7 @@ describe('coordinator screens', () => {
 		// Every InvalidScore variant the engine can give (keep in step with types.ts).
 		const all: InvalidScore[] = [
 			{ invalid_rules: 'super_tie_break_needs_multiple_sets' },
+			{ invalid_rules: 'super_tie_break_needs_last_set' },
 			{ invalid_rules: 'invalid_player_index' },
 			'wrong_format',
 			{ impossible_set: { index: 1 } },
@@ -471,5 +472,25 @@ describe('coordinator screens', () => {
 		expect(isEventDetail({ ...detail, courts: null })).toBe(false);
 		expect(isEventDetail(null)).toBe(false);
 		expect(isEventDetail({ ...detail, event: 'x' })).toBe(false);
+	});
+});
+
+describe('unlimited sets', () => {
+	const UNLIMITED: Format = { sets: { deuce: 'golden_point', sets: 'unlimited', deciding: 'full_set' } };
+
+	it('reads as unlimited sets on the rules line', () => {
+		expect(rulesText(UNLIMITED)).toBe('Unlimited sets, golden point');
+	});
+
+	it('takes any number of typed sets, the last maybe unfinished', () => {
+		expect(parseTypedScore('6-4 4-6 6-4 3-2', UNLIMITED)).toEqual({
+			ok: { sets: [set(6, 4), set(4, 6), set(6, 4), set(3, 2)] }
+		});
+	});
+
+	it('explains a super tie-break with no last set', () => {
+		expect(invalidScoreText({ invalid_rules: 'super_tie_break_needs_last_set' })).toBe(
+			strings.events.invalidScore.super_tie_break_needs_last_set
+		);
 	});
 });

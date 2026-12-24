@@ -3,7 +3,7 @@
 	// the set scores on the left and the points as big as the screen allows. The tap buttons at
 	// the foot work as a remote.
 	import type { Snippet } from 'svelte';
-	import { ballPosition, changeEndsLine, pointButtonLabel } from '#lib/fence.ts';
+	import { ballPosition, changeEndsLine, pointButtonLabel, scoreColumns } from '#lib/fence.ts';
 	import { strings } from '#lib/strings.ts';
 	import type { Team } from '#lib/types.ts';
 	import type { FenceModel, SetDetail } from '#lib/view.ts';
@@ -25,31 +25,9 @@
 	} = $props();
 
 	const f = strings.fence;
-	const timed = $derived(model.a.sets.length === 0);
 	// The serve ball sits on the serving team's points box, at the corner of the side served from.
 	const ball = $derived(ballPosition(model));
-
-	interface Column {
-		label: string;
-		a: SetDetail;
-		b: SetDetail;
-	}
-
-	// One column per set; the super tie-break in progress has none, its points are the big
-	// figure. A timed match has one column, its games.
-	const columns = $derived.by((): Column[] => {
-		if (timed) {
-			const g = (games: number): SetDetail => ({ games, tiebreak: null, superTieBreak: false, won: null });
-			return [{ label: f.games, a: g(model.a.games), b: g(model.b.games) }];
-		}
-		const out: Column[] = [];
-		model.a.setDetails.forEach((a, i) => {
-			const b = model.b.setDetails[i];
-			if (!b || (a.superTieBreak && a.won === null)) return;
-			out.push({ label: f.set(i + 1), a, b });
-		});
-		return out;
-	});
+	const columns = $derived(scoreColumns(model));
 </script>
 
 {#snippet setCell(d: SetDetail)}

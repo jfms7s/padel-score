@@ -15,7 +15,7 @@ export interface CourtPlayer {
 }
 
 export type DeuceRule = 'advantage' | 'golden_point' | 'star_point';
-export type SetsFormat = 'one' | 'best_of_3';
+export type SetsFormat = 'one' | 'best_of_3' | 'unlimited';
 export type DecidingSet = 'full_set' | 'super_tie_break';
 
 export interface SetRules {
@@ -36,7 +36,8 @@ export interface Start {
 /** `{"point":"a"}` or the bare string `"time_up"`. */
 export type Event = { point: Team } | 'time_up';
 
-export type RulesError = 'super_tie_break_needs_multiple_sets' | 'invalid_player_index';
+export type RulesError =
+	'super_tie_break_needs_multiple_sets' | 'super_tie_break_needs_last_set' | 'invalid_player_index';
 
 /** Unit variants are strings; `InvalidRules` is `{"invalid_rules": RulesError}`. */
 export type ErrorKind = 'match_over' | 'not_timed' | 'already_time_up' | { invalid_rules: RulesError };
@@ -63,7 +64,7 @@ interface TieBreakScore {
 /** `{"game":..}`, `{"tie_break":..}`, or `"none"` once the match is over. */
 export type Current = { game: GameScore } | { tie_break: TieBreakScore } | 'none';
 
-/** `winner` is null only for a timed draw. */
+/** `winner` is null only for a draw: a timed match, or an unlimited one ended with the sets level. */
 export type Status = 'in_progress' | { finished: { winner: Team | null } };
 
 export type ServeSide = 'right' | 'left' | 'receiver_chooses';
@@ -339,7 +340,7 @@ type LinkingErrorCode =
 	| 'too_many_claims'
 	| 'history_private';
 
-/** A player's wins, losses and draws (timed draws) over finished matches. */
+/** A player's wins, losses and draws over finished matches. */
 export interface PlayerRecord {
 	wins: number;
 	losses: number;
@@ -390,7 +391,7 @@ export interface HistoryEntry {
 	/** The names as played. */
 	teams: Teams;
 	players: PlayerSlots;
-	/** Null for a timed draw. */
+	/** Null for a draw. */
 	winner: Team | null;
 	score: FinalScore;
 	/** The final view is at `/v/{spectator_token}`. */
