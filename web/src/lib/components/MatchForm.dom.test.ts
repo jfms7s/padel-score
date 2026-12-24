@@ -17,7 +17,7 @@ import MatchForm from './MatchForm.svelte';
 const t = strings.setup;
 
 describe('MatchForm sets', () => {
-	it('explains unlimited sets and keeps the deciding set for best of 3', () => {
+	it('explains an unlimited match and keeps the deciding set for best of 3', () => {
 		const root = render(MatchForm, { mode: 'now' });
 		const decider = () => button(root, t.decidingOptions.super_tie_break).disabled;
 		expect(textOf(root)).not.toContain(t.unlimitedHint);

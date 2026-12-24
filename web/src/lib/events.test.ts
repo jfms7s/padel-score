@@ -475,17 +475,17 @@ describe('coordinator screens', () => {
 	});
 });
 
-describe('unlimited sets', () => {
+describe('unlimited matches', () => {
 	const UNLIMITED: Format = { sets: { deuce: 'golden_point', sets: 'unlimited', deciding: 'full_set' } };
 
-	it('reads as unlimited sets on the rules line', () => {
-		expect(rulesText(UNLIMITED)).toBe('Unlimited sets, golden point');
+	it('reads as unlimited games on the rules line', () => {
+		expect(rulesText(UNLIMITED)).toBe('Unlimited games, golden point');
 	});
 
-	it('takes any number of typed sets, the last maybe unfinished', () => {
-		expect(parseTypedScore('6-4 4-6 6-4 3-2', UNLIMITED)).toEqual({
-			ok: { sets: [set(6, 4), set(4, 6), set(6, 4), set(3, 2)] }
-		});
+	it('takes a typed score in games, level included', () => {
+		expect(parseTypedScore('14-11', UNLIMITED)).toEqual({ ok: { timed: { a: 14, b: 11, overtime_winner: null } } });
+		expect(parseTypedScore('9-9', UNLIMITED)).toEqual({ ok: { timed: { a: 9, b: 9, overtime_winner: null } } });
+		expect(parseTypedScore('6-4 4-6', UNLIMITED)).toEqual({ error: 'syntax' });
 	});
 
 	it('explains a super tie-break with no last set', () => {

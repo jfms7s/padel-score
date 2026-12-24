@@ -1,4 +1,4 @@
-use crate::state::{SET_GAMES, leader, set_won};
+use crate::state::set_won;
 use crate::tiebreak::{SUPER_TIEBREAK_TO, TIEBREAK_TO, tiebreak_won};
 use crate::{DecidingSet, Event, Format, RulesError, SetRules, SetScore, SetsFormat, Team};
 use serde::{Deserialize, Serialize};
@@ -11,7 +11,8 @@ pub enum FinalScore {
     /// The sets in order, shaped like the engine's `Score.sets`: a 7-6 set carries its tie-break
     /// points, and a deciding super tie-break is `1-0` or `0-1` with the points in `tiebreak`.
     Sets(Vec<SetScore>),
-    /// `a` and `b` are the regulation games, counted before any overtime game.
+    /// The score of a timed or unlimited match. `a` and `b` are the regulation games, counted
+    /// before any overtime game.
     /// `overtime_winner` is who won the overtime game; it is only valid when `a == b`
     /// and the format does not allow draws.
     Timed {
@@ -46,15 +47,26 @@ pub enum InvalidScore {
 pub fn validate_final(format: &Format, score: &FinalScore) -> Result<Option<Team>, InvalidScore> {
     format.validate().map_err(InvalidScore::InvalidRules)?;
     match (format, score) {
-        (Format::Sets(rules), FinalScore::Sets(sets)) => validate_sets(rules, sets),
+        (Format::Sets(rules), FinalScore::Sets(sets)) => {
+            let to_win = rules.sets.sets_to_win().ok_or(InvalidScore::WrongFormat)?;
+            validate_sets(rules, to_win, sets).map(Some)
+        }
         (
-            Format::Timed { draws_allowed, .. },
+            _,
             FinalScore::Timed {
                 a,
                 b,
                 overtime_winner,
             },
-        ) => validate_timed(*draws_allowed, *a, *b, *overtime_winner),
+        ) => {
+            let draws_allowed = match format {
+                Format::Timed { draws_allowed, .. } => *draws_allowed,
+                // Unlimited sets are scored in games, and level is a draw.
+                Format::Sets(rules) if rules.sets.sets_to_win().is_none() => true,
+                Format::Sets(_) => return Err(InvalidScore::WrongFormat),
+            };
+            validate_timed(draws_allowed, *a, *b, *overtime_winner)
+        }
         _ => Err(InvalidScore::WrongFormat),
     }
 }
@@ -64,8 +76,8 @@ pub fn validate_final(format: &Format, score: &FinalScore) -> Result<Option<Team
 /// Within each unit (a set's games, a tie-break's points) the teams alternate, A then B, up to the
 /// loser's count, and the winner takes the rest, so no set, game or tie-break ends early. Every
 /// game is four straight points, which wins it under every deuce rule. A timed score is `a` games
-/// to A, `b` games to B, `TimeUp`, then one overtime game if there is an overtime winner.
-/// An unlimited sets score ends with `TimeUp`.
+/// to A, `b` games to B, `TimeUp`, then one overtime game if there is an overtime winner. An
+/// unlimited sets match takes a timed score.
 ///
 /// Validates first, so anything `validate_final` rejects is rejected here, including a 7-6 set
 /// without tie-break points (`MissingTieBreak`: the points cannot be made up).
@@ -107,9 +119,6 @@ fn sets_events(
     for (index, set) in sets.iter().enumerate() {
         set_events(set, index, is_deciding_super(rules, won), events)?;
         credit_set(&mut won, usize::from(set.a < set.b));
-    }
-    if rules.sets.sets_to_win().is_none() {
-        events.push(Event::TimeUp);
     }
     Ok(())
 }
@@ -194,39 +203,7 @@ fn validate_timed(
     }
 }
 
-/// The winner of a sets score, or `None` when an unlimited match ended level.
-fn validate_sets(rules: &SetRules, sets: &[SetScore]) -> Result<Option<Team>, InvalidScore> {
-    match rules.sets.sets_to_win() {
-        Some(to_win) => validate_to_win(rules, to_win, sets).map(Some),
-        None => validate_unlimited(sets),
-    }
-}
-
-/// Every set but the last must be finished; the last may also have been left unfinished.
-fn validate_unlimited(sets: &[SetScore]) -> Result<Option<Team>, InvalidScore> {
-    let (last, earlier) = sets.split_last().ok_or(InvalidScore::MatchNotFinished)?;
-    let mut won = [0u8; 2];
-    for (index, set) in earlier.iter().enumerate() {
-        let winner = regular_set_winner(index, set)?;
-        credit_set(&mut won, usize::from(winner == Team::B));
-    }
-    if !is_unfinished_set(earlier.len(), last) {
-        let winner = regular_set_winner(earlier.len(), last)?;
-        credit_set(&mut won, usize::from(winner == Team::B));
-    }
-    Ok(leader(won))
-}
-
-/// A set play could have been left at: nobody has won it, neither side is past six games and it
-/// has no tie-break points. A 0-0 set is only possible as the only set.
-fn is_unfinished_set(index: usize, set: &SetScore) -> bool {
-    set_won(set.a, set.b).is_none()
-        && set.tiebreak.is_none()
-        && set.a.max(set.b) <= SET_GAMES
-        && (index == 0 || (set.a, set.b) != (0, 0))
-}
-
-fn validate_to_win(rules: &SetRules, to_win: u8, sets: &[SetScore]) -> Result<Team, InvalidScore> {
+fn validate_sets(rules: &SetRules, to_win: u8, sets: &[SetScore]) -> Result<Team, InvalidScore> {
     let mut won = [0u8; 2];
     for (index, set) in sets.iter().enumerate() {
         if won.iter().any(|&w| w >= to_win) {

@@ -27,11 +27,11 @@ enum class SetsFormat {
     @SerialName("one") ONE,
     @SerialName("best_of_3") BEST_OF_3,
 
-    /** Set after set until someone ends the match. */
+    /** No sets or tie-breaks: games add up until someone ends the match. */
     @SerialName("unlimited") UNLIMITED,
     ;
 
-    /** The sets that win the match; null when no number of sets does. */
+    /** The sets that win the match; null for unlimited, which only counts games. */
     val setsToWin: Int? get() = when (this) {
         ONE -> 1
         BEST_OF_3 -> 2
@@ -75,13 +75,10 @@ data class SetScore(val a: Int, val b: Int, val tiebreak: List<Int>? = null)
 /** The engine's `Score` for a sets match: `overtime` is always false, and `timeUp` only marks an ended one. */
 @Serializable
 data class EngineScore(
-    /**
-     * The finished sets, then the one in progress. An ended unlimited match keeps its unfinished set last if a
-     * game was played in it or it is the only set.
-     */
+    /** The finished sets, then the one in progress. Empty for an unlimited match. */
     val sets: List<SetScore>,
     @SerialName("sets_won") val setsWon: List<Int>,
-    /** Games in the current set; once the match is over, the final set's. */
+    /** Games in the current set, or in a whole unlimited match; once a match of sets is over, the final set's. */
     val games: List<Int>,
     @SerialName("regulation_games") val regulationGames: List<Int>,
     val current: Current,

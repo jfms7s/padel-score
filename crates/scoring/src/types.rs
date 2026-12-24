@@ -41,12 +41,13 @@ pub enum SetsFormat {
     One,
     #[serde(rename = "best_of_3")]
     BestOf3,
-    /// Set after set until someone ends the match with `Event::TimeUp`.
+    /// No sets or tie-breaks: games add up until someone ends the match with `Event::TimeUp`.
+    /// It is scored as a timed match with draws allowed.
     Unlimited,
 }
 
 impl SetsFormat {
-    /// The sets that win the match; `None` when no number of sets does.
+    /// The sets that win the match; `None` for unlimited, which only counts games.
     pub fn sets_to_win(self) -> Option<u8> {
         match self {
             SetsFormat::One => Some(1),
@@ -86,7 +87,7 @@ pub enum RulesError {
     /// A one-set match has no deciding set to replace.
     #[error("a super tie-break needs a match of more than one set")]
     SuperTieBreakNeedsMultipleSets,
-    /// An unlimited match has no set known to be the deciding one.
+    /// An unlimited match has no sets, so none to replace.
     #[error("a super tie-break needs a match with a last set")]
     SuperTieBreakNeedsLastSet,
     #[error("player index must be 0 or 1")]

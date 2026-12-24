@@ -2,12 +2,14 @@ package io.github.jfms7s.padelscore.score
 
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -22,6 +24,7 @@ import io.github.jfms7s.padelscore.net.SendResult
 import io.github.jfms7s.padelscore.net.StreamItem
 import io.github.jfms7s.padelscore.net.Team
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -152,6 +155,20 @@ class ScoreScreenTest {
     fun no_end_on_an_unlimited_match_with_no_events() {
         show(fixtureView("view-unlimited.json").copy(events = emptyList()))
         compose.onNodeWithContentDescription("End match").assertDoesNotExist()
+    }
+
+    @Test
+    fun no_end_on_a_non_stop_event_match() {
+        val timed = Json.parseToJsonElement("""{"timed":{"deuce":"golden_point","draws_allowed":true}}""")
+        show(fixtureView("view-unlimited.json").copy(format = timed))
+        compose.onNodeWithText("Undo").assertExists()
+        compose.onNodeWithContentDescription("End match").assertDoesNotExist()
+    }
+
+    @Test
+    fun unlimited_match_labels_games_with_no_sets() {
+        show(fixtureView("view-unlimited.json"))
+        compose.onAllNodesWithText("G7", useUnmergedTree = true).assertCountEquals(2)
     }
 
     @Test

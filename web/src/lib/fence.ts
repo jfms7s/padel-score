@@ -2,7 +2,7 @@
 // of ends line, the layout choice and the share links.
 
 import { strings } from './strings';
-import { fenceModel, type FenceModel, type SetDetail, type TeamModel } from './view';
+import { fenceModel, type FenceModel, type TeamModel } from './view';
 import type { Event, Format, MatchView, ReplayResult, Start, Team } from './types';
 import type { StorageLike } from './setup';
 import type { Intent, Pending, Replay } from './queue';
@@ -40,8 +40,8 @@ function tieBreakEndsLine(a: TeamModel, b: TeamModel): string {
 	return pa > pb ? c.tieBreakLead(a.name, pa, pb) : c.tieBreakLead(b.name, pb, pa);
 }
 
-/** Change ends in a timed match, which has no sets: games across the whole match. */
-function timedEndsLine(a: TeamModel, b: TeamModel): string {
+/** Change ends with no sets: games across the whole match. */
+function gamesEndsLine(a: TeamModel, b: TeamModel): string {
 	if (a.games === b.games) return c.level(a.games, b.games);
 	return a.games > b.games ? c.lead(a.name, a.games, b.games) : c.lead(b.name, b.games, a.games);
 }
@@ -65,68 +65,27 @@ export function changeEndsLine(model: FenceModel): string {
 	const { a, b } = model;
 	if (model.inTieBreak) return tieBreakEndsLine(a, b);
 	const set = a.sets.length;
-	return set === 0 ? timedEndsLine(a, b) : setEndsLine(a, b, set);
+	return set === 0 ? gamesEndsLine(a, b) : setEndsLine(a, b, set);
 }
 
-/** One set's games, with a tie-break loser's points or a super tie-break's own. */
-function setText(da: SetDetail, db: SetDetail): string {
-	if (da.superTieBreak && da.tiebreak !== null && db.tiebreak !== null) return `${da.tiebreak}–${db.tiebreak}`;
-	const loser = da.tiebreak ?? db.tiebreak;
-	return loser === null ? `${da.games}–${db.games}` : `${da.games}–${db.games} (${loser})`;
-}
-
-/**
- * The sets as "7–6 (5), 6–3": games, a tie-break loser's points, a super tie-break's points. A set
- * the end of the match cut short says so.
- */
+/** The finished sets as "7–6 (5), 6–3": games, a tie-break loser's points, a super tie-break's points. */
 export function setsSummary(model: FenceModel): string {
 	const { a, b } = model;
 	return a.setDetails
 		.map((da, i) => {
 			const db = b.setDetails[i];
 			if (!db) return '';
-			const text = setText(da, db);
-			return model.finished && da.won === null ? strings.unfinishedSet(text) : text;
+			if (da.superTieBreak && da.tiebreak !== null && db.tiebreak !== null) return `${da.tiebreak}–${db.tiebreak}`;
+			const loser = da.tiebreak ?? db.tiebreak;
+			return loser === null ? `${da.games}–${db.games}` : `${da.games}–${db.games} (${loser})`;
 		})
 		.filter((s) => s !== '')
 		.join(', ');
 }
 
-interface ScoreColumn {
-	label: string;
-	a: SetDetail;
-	b: SetDetail;
-}
-
-/** More sets than this don't fit upright: the older ones give way to a tally. */
-const MAX_SET_COLUMNS = 3;
-const RECENT_SET_COLUMNS = 2;
-
-/** A column holding one plain number for each team. */
-function countColumn(label: string, a: number, b: number): ScoreColumn {
-	const cell = (games: number): SetDetail => ({ games, tiebreak: null, superTieBreak: false, won: null });
-	return { label, a: cell(a), b: cell(b) };
-}
-
-/**
- * The scoreboard's columns upright: one per set, without the super tie-break in progress (its
- * points are the big figure), or the games of a timed match. Past three sets, the sets won and
- * the last two.
- */
-export function scoreColumns({ a, b }: FenceModel): ScoreColumn[] {
-	if (a.sets.length === 0) return [countColumn(strings.fence.games, a.games, b.games)];
-	const out = a.setDetails.flatMap((da, i) => {
-		const db = b.setDetails[i];
-		if (!db || (da.superTieBreak && da.won === null)) return [];
-		return [{ label: strings.fence.set(i + 1), a: da, b: db }];
-	});
-	if (out.length <= MAX_SET_COLUMNS) return out;
-	return [countColumn(strings.fence.sets, a.setsWon, b.setsWon), ...out.slice(-RECENT_SET_COLUMNS)];
-}
-
 // ---- ending an unlimited match -------------------------------------------------------------
 
-/** Whether a scorer can end this match: unlimited sets, still going, with something to count. */
+/** Whether a scorer can end this match: an unlimited one, still going, with something to count. */
 export function offersEnd({ format, score, events, locked }: MatchView): boolean {
 	const unlimited = 'sets' in format && format.sets.sets === 'unlimited';
 	return unlimited && score.status === 'in_progress' && events.length > 0 && !locked;
@@ -135,8 +94,9 @@ export function offersEnd({ format, score, events, locked }: MatchView): boolean
 interface EndPreview {
 	/** "Ana / Rui win" or "Draw". */
 	result: string;
+	/** The games, "14–11". */
 	summary: string;
-	/** The set in progress has games, which won't count. */
+	/** The game in progress has points on the board, and won't count. */
 	unfinished: boolean;
 }
 
@@ -153,11 +113,12 @@ export function endPreview(view: MatchView, replay: Replay | null): EndPreview |
 	if (!('ok' in out)) return null;
 	const model = fenceModel({ ...view, score: out.ok });
 	const winner = model.finished?.winner;
-	const last = model.a.setDetails.at(-1);
+	const { current } = view.score;
 	return {
 		result: winner ? strings.fence.wins(model[winner].name) : strings.fence.draw,
-		summary: setsSummary(model),
-		unfinished: last?.won === null && model.a.games + model.b.games > 0
+		summary: `${model.a.games}–${model.b.games}`,
+		unfinished:
+			typeof current === 'object' && 'game' in current && (current.game.a !== 'love' || current.game.b !== 'love')
 	};
 }
 

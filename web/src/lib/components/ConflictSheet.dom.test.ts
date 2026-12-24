@@ -19,4 +19,15 @@ describe('ConflictSheet', () => {
 		expect(side(q.mine)).toContain(strings.matchOver);
 		expect(side(q.server)).not.toContain(strings.matchOver);
 	});
+
+	it('shows the games of a match without sets', () => {
+		const mine = asView(endedJson);
+		const root = render(ConflictSheet, {
+			conflict: { server: asView(unlimitedJson), mine },
+			onkeepserver: () => {},
+			onkeepmine: () => {}
+		});
+		const cells = root.querySelectorAll(`section[aria-label="${q.mine}"] .games`);
+		expect([...cells].map(textOf)).toEqual(mine.score.games.map(String));
+	});
 });

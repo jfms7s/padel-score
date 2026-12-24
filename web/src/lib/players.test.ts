@@ -127,17 +127,8 @@ describe('scoreText', () => {
 		expect(scoreText(stb)).toBe('6-4 3-6 10-7');
 	});
 
-	it('marks a set the end cut short', () => {
-		const score = final({
-			sets: [
-				{ a: 6, b: 4, tiebreak: null },
-				{ a: 3, b: 6, tiebreak: null },
-				{ a: 3, b: 2, tiebreak: null }
-			],
-			games: [3, 2],
-			regulation_games: [3, 2]
-		});
-		expect(scoreText(score)).toBe('6-4 3-6 3-2 unfinished');
+	it('shows an unlimited match as its games, like a timed one', () => {
+		expect(scoreText(final({ timed: true, sets: [], games: [14, 11], regulation_games: [14, 11] }))).toBe('14-11');
 	});
 
 	it('score_text_tiebreak_set', () => {

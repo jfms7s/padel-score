@@ -7,7 +7,7 @@
 import { accountRequest, ApiError, courtUrl, plainRequest } from './api';
 import { authMessage } from './auth';
 import { strings } from './strings';
-import { pointLabel } from './view';
+import { countsGames, pointLabel } from './view';
 import type {
 	CourtOut,
 	CourtState,
@@ -199,21 +199,23 @@ function scan(text: string): RawSet[] | null {
  *   max(7, loser + 2).
  * - Best of 3 with a super tie-break: at one set all, the third "set" is the super tie-break's
  *   points, `10-7`.
- * - A timed match is one `a-b` of games. Level with draws off needs the overtime game's winner.
+ * - A timed or unlimited match is one `a-b` of games. Level with draws off (timed only) needs the
+ *   overtime game's winner.
  */
 export function parseTypedScore(text: string, format: Format): ParsedScore {
 	const raw = scan(text);
 	if (raw === null) return { error: 'syntax' };
 	if (raw.length === 0) return { error: 'empty' };
-	return 'timed' in format ? parseTimed(raw, format.timed) : parseSets(raw, format.sets);
+	if ('timed' in format) return parseGames(raw, format.timed.draws_allowed);
+	return countsGames(format) ? parseGames(raw, true) : parseSets(raw, format.sets);
 }
 
-/** A timed match's one `a-b`; level with draws off asks for the overtime game's winner. */
-function parseTimed(raw: RawSet[], rules: Extract<Format, { timed: unknown }>['timed']): ParsedScore {
+/** One `a-b` of games; level with draws off asks for the overtime game's winner. */
+function parseGames(raw: RawSet[], drawsAllowed: boolean): ParsedScore {
 	const only = raw[0]!;
 	if (raw.length > 1 || only.loser !== null) return { error: 'syntax' };
 	const score: TypedScore = { timed: { a: only.a, b: only.b, overtime_winner: null } };
-	if (only.a === only.b && !rules.draws_allowed) return { error: 'needs_overtime_winner', score };
+	if (only.a === only.b && !drawsAllowed) return { error: 'needs_overtime_winner', score };
 	return { ok: score };
 }
 
@@ -371,13 +373,13 @@ export function rulesText(format: Format): string {
 		return [t.timed, strings.deuceInLine[deuce], draws_allowed ? t.drawsAllowed : t.noDraws].join(', ');
 	}
 	const { deuce, sets, deciding } = format.sets;
-	const parts: string[] = [sets === 'unlimited' ? t.unlimitedSets : strings.setup.setsOptions[sets]];
+	const parts: string[] = [sets === 'unlimited' ? t.unlimitedGames : strings.setup.setsOptions[sets]];
 	if (sets === 'best_of_3') parts.push(t.rulesDeciding[deciding]);
 	parts.push(strings.deuceInLine[deuce]);
 	return parts.join(', ');
 }
 
-/** A live match's score: the sets' games (or a timed match's games), then the point. */
+/** A live match's score: the sets' games (or, with no sets, the match's games), then the point. */
 export function liveScoreText(score: Score): string {
 	const games =
 		score.sets.length > 0 ? score.sets.map((s) => `${s.a}-${s.b}`).join(' ') : `${score.games[0]}-${score.games[1]}`;

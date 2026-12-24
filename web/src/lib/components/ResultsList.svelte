@@ -1,7 +1,6 @@
 <script lang="ts">
 	// Finished matches as rows: cards on a phone, a table from 700px. The winning side's names take
 	// that side's colour; a row with a link opens the final view.
-	import ScoreParts from '#lib/components/ScoreParts.svelte';
 	import type { ResultRowData } from '#lib/results.ts';
 	import { strings } from '#lib/strings.ts';
 
@@ -15,12 +14,6 @@
 
 {#snippet chip(row: ResultRowData)}
 	<span class="chip {row.chip}">{CHIPS[row.chip]}</span>
-{/snippet}
-
-{#snippet score(row: ResultRowData)}
-	<span class="num score">
-		<ScoreParts score={row.score} />
-	</span>
 {/snippet}
 
 {#snippet people(row: ResultRowData, side: 'a' | 'b')}
@@ -52,7 +45,7 @@
 				{#if row.href}<a class="cover" href={row.href} aria-label={coverLabel(row)}></a>{/if}
 			</div>
 			<div class="side">
-				{@render score(row)}
+				<span class="num score">{row.score}</span>
 				<time datetime={row.datetime}>{row.date}</time>
 				{@render chip(row)}
 			</div>
@@ -83,7 +76,7 @@
 					</td>
 					<td class="line a" class:win={row.winner === 'a'}>{@render open(row, 'a')}</td>
 					<td class="line b" class:win={row.winner === 'b'}>{@render open(row, 'b')}</td>
-					<td class="right">{@render score(row)}</td>
+					<td class="right"><span class="num score">{row.score}</span></td>
 					<td>{@render chip(row)}</td>
 				</tr>
 			{/each}
@@ -154,10 +147,8 @@
 		outline: 2px solid var(--ink);
 		outline-offset: 2px;
 	}
-	/* The score of a match with many sets wraps rather than squeezing the names. */
 	.side {
 		flex: none;
-		max-width: 60%;
 		display: flex;
 		flex-direction: column;
 		align-items: flex-end;
@@ -165,8 +156,8 @@
 	}
 	.score {
 		font-size: 24px;
-		line-height: 1.1;
-		text-align: right;
+		line-height: 1;
+		white-space: nowrap;
 		/* The condensed numerals' space is too narrow to separate sets. */
 		word-spacing: 0.35em;
 	}
@@ -227,9 +218,7 @@
 			font-size: 13px;
 			font-weight: 650;
 		}
-		/* Room for three sets on one line. */
 		.right {
-			min-width: 8.75rem;
 			text-align: right;
 		}
 		td {

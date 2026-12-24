@@ -64,7 +64,7 @@ interface TieBreakScore {
 /** `{"game":..}`, `{"tie_break":..}`, or `"none"` once the match is over. */
 export type Current = { game: GameScore } | { tie_break: TieBreakScore } | 'none';
 
-/** `winner` is null only for a draw: a timed match, or an unlimited one ended with the sets level. */
+/** `winner` is null only for a draw: a timed match, or an unlimited one ended with the games level. */
 export type Status = 'in_progress' | { finished: { winner: Team | null } };
 
 export type ServeSide = 'right' | 'left' | 'receiver_chooses';

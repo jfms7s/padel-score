@@ -33,8 +33,7 @@ const finished = asView(finishedJson);
 const undoBefore = asView(undoBeforeJson);
 const afterUndo = asView(afterUndoJson);
 const unlimited = asView(unlimitedJson);
-// The recorded ended match is a shorter one: give it a revision past the running one's.
-const unlimitedEnded = { ...asView(unlimitedEndedJson), revision: unlimited.revision + 1 };
+const unlimitedEnded = asView(unlimitedEndedJson);
 
 loadEngine();
 
@@ -199,7 +198,7 @@ describe('Fence', () => {
 		click(button(root, e.open));
 		const asked = textOf(sheet(root)!);
 		expect(asked).toContain(f.draw);
-		expect(asked).toContain('2–0 unfinished');
+		expect(asked).toContain('7–7');
 		expect(asked).toContain(e.unfinished);
 		expect(asked).toContain(e.undoHint);
 		click(button(sheet(root)!, e.open));
@@ -207,7 +206,8 @@ describe('Fence', () => {
 		expect(commands(sent)).toEqual([expect.objectContaining({ commands: [{ kind: 'time_up' }] })]);
 		expect(sheet(root)).toBeNull();
 		expect(hasButton(root, e.open)).toBe(false);
-		expect(textOf(root.querySelector('.winner')!)).toBe(f.draw);
+		// The stubbed answer is the recorded match ended at 8–7.
+		expect(textOf(root.querySelector('.winner')!)).toBe(f.wins('Ana / Rui'));
 	});
 
 	it.each([

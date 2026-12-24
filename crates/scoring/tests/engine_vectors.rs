@@ -188,34 +188,37 @@ fn hand_written_vectors() -> Vec<Value> {
 
 fn unlimited_vectors() -> Vec<Value> {
     let start = start_for(0);
-    let rules = |sets| SetRules {
-        deuce: DeuceRule::GoldenPoint,
+    let rules = |deuce, sets| SetRules {
+        deuce,
         sets,
         deciding: DecidingSet::FullSet,
     };
-    let unlimited = rules(SetsFormat::Unlimited);
-    let level_draw = format!("{}{}{}aabta", games(6, 4), games(4, 6), games(3, 2));
-    let between_sets = format!(
-        "{}{}{}{}tt",
-        games(6, 0),
-        games(6, 0),
-        games(0, 6),
-        games(6, 0)
-    );
-    let in_tiebreak = format!("{}aaabt", games(6, 6));
+    let golden = rules(DeuceRule::GoldenPoint, SetsFormat::Unlimited);
+    let advantage = rules(DeuceRule::Advantage, SetsFormat::Unlimited);
+    let star = rules(DeuceRule::StarPoint, SetsFormat::Unlimited);
+    // Past six games and through 6-6 with no tie-break, then ended level.
+    let level = format!("{}{}t", games(6, 6), games(2, 2));
+    let leader = format!("{}t", games(8, 3));
+    // A game won after a long deuce, then ended during the next.
+    let advantage_deuce = format!("aaabbb{}aaaabt", "ab".repeat(4));
+    let star_deuce = format!("aaabbb{}aaabt", "ab".repeat(2));
+    // A point and a second end after the match is over are refused.
+    let after_the_end = format!("{}tat", games(1, 0));
     let cases = [
-        ("unlimited-level-draw", unlimited, level_draw),
-        ("unlimited-end-between-sets", unlimited, between_sets),
-        ("unlimited-end-in-tiebreak", unlimited, in_tiebreak),
-        ("unlimited-end-at-love", unlimited, "t".to_owned()),
+        ("unlimited-level-past-six", golden, level),
+        ("unlimited-end-with-leader", golden, leader),
+        ("unlimited-advantage-mid-game", advantage, advantage_deuce),
+        ("unlimited-star-point", star, star_deuce),
+        ("unlimited-end-at-love", golden, "t".to_owned()),
         (
             "unlimited-end-at-change-of-ends",
-            unlimited,
+            golden,
             "aaaat".to_owned(),
         ),
+        ("unlimited-nothing-after-end", golden, after_the_end),
         (
             "best-of-3-refuses-end",
-            rules(SetsFormat::BestOf3),
+            rules(DeuceRule::GoldenPoint, SetsFormat::BestOf3),
             "atb".to_owned(),
         ),
     ];

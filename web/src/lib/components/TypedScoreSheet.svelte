@@ -20,6 +20,7 @@
 	} from '#lib/events.ts';
 	import { strings } from '#lib/strings.ts';
 	import type { Format, Team, Teams, TypedScore } from '#lib/types.ts';
+	import { countsGames } from '#lib/view.ts';
 
 	let {
 		format,
@@ -62,7 +63,7 @@
 		);
 	});
 
-	const timed = $derived('timed' in format);
+	const inGames = $derived(countsGames(format));
 	const parsed = $derived(parseTypedScore(text, format));
 	/** The score to send, or why there isn't one yet. */
 	const verdict = $derived.by(
@@ -111,7 +112,7 @@
 		bind:this={field}
 		bind:value={text}
 		oninput={typed}
-		placeholder={timed ? t.placeholderTimed : t.placeholderSets}
+		placeholder={inGames ? t.placeholderTimed : t.placeholderSets}
 		aria-describedby="{uid}-hint {uid}-feedback"
 		inputmode="text"
 		autocomplete="off"
@@ -119,7 +120,7 @@
 		spellcheck="false"
 		maxlength="60"
 	/>
-	<p class="hint" id="{uid}-hint">{timed ? t.hintTimed : t.hintSets}</p>
+	<p class="hint" id="{uid}-hint">{inGames ? t.hintTimed : t.hintSets}</p>
 
 	{#if needsOvertime}
 		<div class="overtime" role="group" aria-labelledby="{uid}-ot">

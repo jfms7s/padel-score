@@ -10,6 +10,7 @@ const t = strings.events.sheet;
 const BEST_OF_3: Format = { sets: { deuce: 'golden_point', sets: 'best_of_3', deciding: 'super_tie_break' } };
 const TIMED_DRAWS: Format = { timed: { deuce: 'golden_point', draws_allowed: true } };
 const TIMED: Format = { timed: { deuce: 'golden_point', draws_allowed: false } };
+const UNLIMITED: Format = { sets: { deuce: 'golden_point', sets: 'unlimited', deciding: 'full_set' } };
 const teams: Teams = { a: ['Ana', 'Marta'], b: ['Rui', 'Joao'] };
 
 beforeAll(loadEngine);
@@ -48,6 +49,19 @@ describe('TypedScoreSheet', () => {
 				{ a: 1, b: 0, tiebreak: [10, 7] }
 			]
 		});
+	});
+
+	it('takes an unlimited match in games, draws included', async () => {
+		const { root, onsubmit, input } = sheet(UNLIMITED);
+		expect(textOf(root.querySelector('.hint')!)).toBe(t.hintTimed);
+		expect(input.placeholder).toBe(t.placeholderTimed);
+		type(input, '14-11');
+		expect(feedback(root)).toBe(t.winner('Ana / Marta'));
+		type(input, '9-9');
+		expect(feedback(root)).toBe(t.draw);
+		submit(root);
+		await settle();
+		expect(onsubmit).toHaveBeenCalledWith({ timed: { a: 9, b: 9, overtime_winner: null } });
 	});
 
 	it("explains a score the parser or the engine won't take", () => {

@@ -51,7 +51,7 @@ const MAX_RECENT = 10;
 
 export const DEUCE_RULES: DeuceRule[] = ['advantage', 'golden_point', 'star_point'];
 export const SETS_FORMATS: SetsFormat[] = ['one', 'best_of_3', 'unlimited'];
-/** A bracket needs a winner, so events have no unlimited sets. */
+/** A bracket needs a winner, so events can't be unlimited. */
 export const EVENT_SETS_FORMATS: SetsFormat[] = ['one', 'best_of_3'];
 export const DECIDING_SETS: DecidingSet[] = ['full_set', 'super_tie_break'];
 

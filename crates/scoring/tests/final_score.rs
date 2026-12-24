@@ -441,54 +441,49 @@ fn unlimited() -> Format {
     fmt(Unlimited, FullSet)
 }
 
-#[test]
-fn unlimited_final_counts_finished_sets() {
-    let f = unlimited();
-    let winner = |sets: Vec<SetScore>| validate_final(&f, &Sets(sets));
-    assert_eq!(winner(vec![s(6, 4)]), Ok(Some(Team::A)));
-    assert_eq!(winner(vec![s(6, 4), s(4, 6)]), Ok(None));
-    assert_eq!(winner(vec![s(2, 6), s(6, 4), s(5, 7)]), Ok(Some(Team::B)));
-    assert_eq!(
-        winner(vec![s(6, 0), s(6, 0), s(0, 6), s(0, 6), s(6, 0)]),
-        Ok(Some(Team::A))
-    );
-    // The unfinished last set never counts.
-    assert_eq!(winner(vec![s(6, 4), s(4, 6), s(3, 2)]), Ok(None));
-    assert_eq!(winner(vec![s(6, 4), s(0, 5)]), Ok(Some(Team::A)));
-    assert_eq!(winner(vec![s(6, 6)]), Ok(None));
-    assert_eq!(winner(vec![s(6, 5)]), Ok(None));
-    assert_eq!(winner(vec![s(0, 0)]), Ok(None));
+fn games_score(a: u16, b: u16) -> FinalScore {
+    Timed {
+        a,
+        b,
+        overtime_winner: None,
+    }
 }
 
 #[test]
-fn unlimited_final_rejects_impossible() {
+fn unlimited_final_is_the_games_and_level_is_a_draw() {
     let f = unlimited();
-    let check = |sets: Vec<SetScore>| validate_final(&f, &Sets(sets));
-    let imp = |index| Err(InvalidScore::ImpossibleSet { index });
-    assert_eq!(check(vec![]), Err(InvalidScore::MatchNotFinished));
-    assert_eq!(check(vec![s(3, 2), s(6, 4)]), imp(0));
-    assert_eq!(check(vec![s(6, 4), s(0, 0)]), imp(1));
-    assert_eq!(check(vec![s(7, 7)]), imp(0));
-    assert_eq!(check(vec![s(8, 2)]), imp(0));
-    assert_eq!(check(vec![stb(6, 6, (3, 2))]), imp(0));
+    let winner = |a, b| validate_final(&f, &games_score(a, b));
+    assert_eq!(winner(14, 11), Ok(Some(Team::A)));
+    assert_eq!(winner(0, 1), Ok(Some(Team::B)));
+    assert_eq!(winner(7, 7), Ok(None));
+    assert_eq!(winner(0, 0), Ok(None));
+}
+
+#[test]
+fn unlimited_final_takes_no_sets_or_overtime() {
+    let f = unlimited();
     assert_eq!(
-        check(vec![s(7, 6)]),
-        Err(InvalidScore::MissingTieBreak { index: 0 })
+        validate_final(&f, &Sets(vec![s(6, 4)])),
+        Err(InvalidScore::WrongFormat)
+    );
+    let overtime = Timed {
+        a: 3,
+        b: 3,
+        overtime_winner: Some(Team::A),
+    };
+    assert_eq!(
+        validate_final(&f, &overtime),
+        Err(InvalidScore::OvertimeWinnerWhenNotLevel)
     );
 }
 
 #[test]
 fn events_for_final_unlimited_round_trips() {
-    for sets in [
-        vec![s(0, 0)],
-        vec![s(6, 4)],
-        vec![s(6, 4), s(4, 6), s(3, 2)],
-        vec![stb(7, 6, (7, 5)), s(6, 6)],
-        vec![s(6, 0), s(0, 6), s(6, 0), s(6, 5)],
-    ] {
-        let (events, score) = round_trip(&unlimited(), &Sets(sets.clone()));
+    for (a, b) in [(0, 0), (1, 0), (6, 6), (14, 11), (3, 20)] {
+        let (events, score) = round_trip(&unlimited(), &games_score(a, b));
         assert_eq!(events.last(), Some(&Event::TimeUp));
         assert!(score.time_up);
-        assert_eq!(score.sets, sets);
+        assert!(score.sets.is_empty());
+        assert_eq!(score.games, [a, b]);
     }
 }

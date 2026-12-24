@@ -1,6 +1,5 @@
 <script lang="ts">
 	// The matches being scored: signed in, the account's live matches; offline, this device's own.
-	import ScoreParts from '#lib/components/ScoreParts.svelte';
 	import type { LiveRow } from '#lib/home.ts';
 	import { strings } from '#lib/strings.ts';
 
@@ -30,7 +29,7 @@
 							<span class="label">{row.label}</span>
 							<span class="when">{row.when}</span>
 						</span>
-						{#if row.score !== null}<span class="score"><ScoreParts score={row.score} /></span>{/if}
+						{#if row.score !== null}<span class="score">{row.score}</span>{/if}
 						<span class="go">{t.resume}</span>
 					</a>
 					{#if row.deletable}
@@ -111,11 +110,9 @@
 		font-size: 13px;
 		color: var(--muted);
 	}
-	/* Shrinks and wraps only when the score of many sets is wider than the row. */
 	.score {
-		min-width: 0;
+		flex: none;
 		margin-left: auto;
-		text-align: right;
 		font-size: 20px;
 		font-weight: 800;
 		font-variation-settings: 'wdth' 75;

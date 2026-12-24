@@ -25,18 +25,21 @@ private sealed interface Playing {
     data object Over : Playing
 }
 
-/** A sets-format match in progress. Feed it points with [apply]; read it with [score]. */
+/**
+ * A sets-format match in progress. Feed it points with [apply]; read it with [score]. An unlimited match has no
+ * sets or tie-breaks: its games add up until [end].
+ */
 class SetsMatch private constructor(private val rules: SetRules, private val start: Start) {
     private val finished = mutableListOf<SetScore>()
     private val setsWon = IntArray(2)
 
-    /** Games in the current set (the final set's once the match is over). */
+    /** An unlimited match: only games count. */
+    private val gamesOnly = rules.sets == SetsFormat.UNLIMITED
+
+    /** Games in the current set (the final set's once the match is over), or in the whole match if [gamesOnly]. */
     private val games = IntArray(2)
     private var playing: Playing = Playing.Over
     private var winner: Team? = null
-
-    /** Whether [end] ended the match. */
-    private var ended = false
 
     /** Places along the service rotation (mod 4) of the current game's server, or of the current tie-break's first server. */
     private var rotation = 0
@@ -76,31 +79,19 @@ class SetsMatch private constructor(private val rules: SetRules, private val sta
     }
 
     /**
-     * End an unlimited match: discard the game or tie-break in progress, keep the set in progress if it has a
-     * game (or is the only one), and give the match to the team with more finished sets. Returns false, changing
-     * nothing, when the match is not unlimited or is already over.
+     * End an unlimited match: discard the game in progress and give the match to the team with more games.
+     * Returns false, changing nothing, when the match is not unlimited or is already over.
      */
     fun end(): Boolean {
-        if (rules.sets != SetsFormat.UNLIMITED || playing == Playing.Over) return false
+        if (!gamesOnly || playing == Playing.Over) return false
         val (a, b) = games
-        if (a > 0 || b > 0 || finished.isEmpty()) {
-            finished += SetScore(a, b)
-        } else {
-            val last = finished.last()
-            games[0] = last.a
-            games[1] = last.b
+        winner = when {
+            a > b -> Team.A
+            b > a -> Team.B
+            else -> null
         }
-        winner = leader()
-        ended = true
         playing = Playing.Over
         return true
-    }
-
-    /** The team with more sets; null when level. */
-    private fun leader(): Team? = when {
-        setsWon[0] > setsWon[1] -> Team.A
-        setsWon[1] > setsWon[0] -> Team.B
-        else -> null
     }
 
     /** [w] won a game (or a regular tie-break, which counts as the set's 13th game). */
@@ -109,12 +100,12 @@ class SetsMatch private constructor(private val rules: SetRules, private val sta
         val (a, b) = games
         gameFinished(a + b)
         val setWinner = setWon(a, b)
-        if (setWinner != null) {
-            setWon(setWinner, SetScore(a, b, tiebreak))
-        } else if (a == SET_GAMES && b == SET_GAMES) {
-            playing = Playing.InTieBreak(TieBreak(TIEBREAK_TO), superTiebreak = false)
-        } else {
-            playing = Playing.InGame(Game(rules.deuce))
+        when {
+            gamesOnly -> playing = Playing.InGame(Game(rules.deuce))
+            setWinner != null -> setWon(setWinner, SetScore(a, b, tiebreak))
+            a == SET_GAMES && b == SET_GAMES ->
+                playing = Playing.InTieBreak(TieBreak(TIEBREAK_TO), superTiebreak = false)
+            else -> playing = Playing.InGame(Game(rules.deuce))
         }
     }
 
@@ -167,7 +158,7 @@ class SetsMatch private constructor(private val rules: SetRules, private val sta
         val current = when (val u = playing) {
             Playing.Over -> Current.None
             is Playing.InGame -> {
-                sets += SetScore(a, b)
+                if (!gamesOnly) sets += SetScore(a, b)
                 Current.Game(u.game.score())
             }
             is Playing.InTieBreak -> {
@@ -187,7 +178,8 @@ class SetsMatch private constructor(private val rules: SetRules, private val sta
             // No change of ends after match point: the match is over.
             changeEnds = changeEnds && status == Status.InProgress,
             overtime = false,
-            timeUp = ended,
+            // An unlimited match is only ever over because it was ended.
+            timeUp = gamesOnly && playing == Playing.Over,
             status = status,
         )
     }

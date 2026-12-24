@@ -24,8 +24,8 @@
       "Marta"
     ]
   },
-  "revision": 69,
-  "head_seq": 69,
+  "revision": 63,
+  "head_seq": 63,
   "events": [
     {
       "seq": 1,
@@ -463,86 +463,28 @@
     },
     {
       "seq": 63,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001260
-    },
-    {
-      "seq": 64,
-      "event": {
-        "point": "b"
-      },
-      "at": 1793001280
-    },
-    {
-      "seq": 65,
-      "event": {
-        "point": "a"
-      },
-      "at": 1793001300
-    },
-    {
-      "seq": 66,
-      "event": {
-        "point": "a"
-      },
-      "at": 1793001320
-    },
-    {
-      "seq": 67,
-      "event": {
-        "point": "a"
-      },
-      "at": 1793001340
-    },
-    {
-      "seq": 68,
-      "event": {
-        "point": "a"
-      },
-      "at": 1793001360
-    },
-    {
-      "seq": 69,
       "event": "time_up",
-      "at": 1793001380
+      "at": 1793001260
     }
   ],
   "score": {
-    "sets": [
-      {
-        "a": 6,
-        "b": 0,
-        "tiebreak": null
-      },
-      {
-        "a": 0,
-        "b": 6,
-        "tiebreak": null
-      },
-      {
-        "a": 3,
-        "b": 2,
-        "tiebreak": null
-      }
-    ],
+    "sets": [],
     "sets_won": [
-      1,
-      1
+      0,
+      0
     ],
     "games": [
-      3,
-      2
+      8,
+      7
     ],
     "regulation_games": [
-      3,
-      2
+      8,
+      7
     ],
     "current": "none",
     "server": {
       "team": "b",
-      "index": 0
+      "index": 1
     },
     "side": "right",
     "change_ends": false,
@@ -550,7 +492,7 @@
     "time_up": true,
     "status": {
       "finished": {
-        "winner": null
+        "winner": "a"
       }
     }
   }
