@@ -18,7 +18,11 @@ fn deuce() -> impl Strategy<Value = DeuceRule> {
 
 /// Any `Sets` format that passes `validate()`.
 fn sets_format() -> impl Strategy<Value = Format> {
-    let sets = prop_oneof![Just(SetsFormat::One), Just(SetsFormat::BestOf3)];
+    let sets = prop_oneof![
+        Just(SetsFormat::One),
+        Just(SetsFormat::BestOf3),
+        Just(SetsFormat::Unlimited),
+    ];
     let deciding = prop_oneof![Just(DecidingSet::FullSet), Just(DecidingSet::SuperTieBreak)];
     (deuce(), sets, deciding)
         .prop_map(|(deuce, sets, deciding)| {
@@ -93,11 +97,34 @@ fn valid_prefix(format: &Format, start: &Start, events: &[Event]) -> Vec<Event> 
 fn sets_case() -> impl Strategy<Value = (Format, Vec<Event>)> {
     sets_format().prop_flat_map(|format| {
         let planned = set_plan().prop_map(move |plan| play_plan(&format, &plan));
-        (
-            Just(format),
-            prop_oneof![1 => finishing_points(), 2 => planned],
-        )
+        let points = prop_oneof![1 => finishing_points(), 2 => planned];
+        let ended = (points, any::<prop::sample::Index>())
+            .prop_map(move |(events, at)| end_if_unlimited(&format, events, at));
+        (Just(format), ended)
     })
+}
+
+fn is_unlimited(format: &Format) -> bool {
+    matches!(
+        format,
+        Format::Sets(SetRules {
+            sets: SetsFormat::Unlimited,
+            ..
+        })
+    )
+}
+
+/// An unlimited match only finishes when someone ends it: cut the points at `at` and add the end.
+fn end_if_unlimited(
+    format: &Format,
+    mut events: Vec<Event>,
+    at: prop::sample::Index,
+) -> Vec<Event> {
+    if is_unlimited(format) {
+        events.truncate(at.index(events.len() + 1));
+        events.push(Event::TimeUp);
+    }
+    events
 }
 
 /// How one set is to be played in a `SetPlan`.
@@ -243,7 +270,7 @@ proptest! {
         let events = valid_prefix(&format, &start, &events);
         let score = replay(&format, &start, &events).unwrap();
         if let Status::Finished { winner } = score.status {
-            prop_assert!(winner.is_some());
+            prop_assert!(is_unlimited(&format) || winner.is_some());
             let typed = score.final_score().unwrap();
             prop_assert!(matches!(typed, FinalScore::Sets(_)));
             prop_assert_eq!(validate_final(&format, &typed), Ok(winner));

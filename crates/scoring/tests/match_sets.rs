@@ -237,3 +237,130 @@ fn empty_replay_snapshot() {
     assert_eq!(s.sets.len(), 1);
     assert_eq!(s.status, Status::InProgress);
 }
+
+fn unlimited() -> Format {
+    sets(GoldenPoint, Unlimited, FullSet)
+}
+
+fn set(a: u8, b: u8) -> SetScore {
+    SetScore {
+        a,
+        b,
+        tiebreak: None,
+    }
+}
+
+fn finished(winner: Option<Team>) -> Status {
+    Status::Finished { winner }
+}
+
+#[test]
+fn unlimited_goes_on_past_two_and_three_sets() {
+    let s = play(&unlimited(), &games(6, 0).repeat(4));
+    assert_eq!(s.status, Status::InProgress);
+    assert_eq!(s.sets_won, [4, 0]);
+    assert_eq!(s.sets.len(), 5);
+    assert!(matches!(s.current, Current::Game(_)));
+    assert!(!s.time_up);
+
+    let s = play(&unlimited(), &(games(6, 0) + &games(0, 6) + &games(6, 6)));
+    assert_eq!(
+        s.current,
+        Current::TieBreak {
+            a: 0,
+            b: 0,
+            super_tiebreak: false
+        }
+    );
+}
+
+#[test]
+fn end_while_leading_gives_the_leader_the_match() {
+    let s = play(
+        &unlimited(),
+        &(games(6, 4) + &games(6, 0) + &games(1, 3) + "aa t"),
+    );
+    assert_eq!(s.status, finished(Some(Team::A)));
+    assert!(s.time_up);
+    assert!(!s.change_ends);
+    assert_eq!(s.current, Current::None);
+    assert_eq!(s.sets, vec![set(6, 4), set(6, 0), set(1, 3)]);
+    assert_eq!(s.sets_won, [2, 0]);
+    assert_eq!(s.games, [1, 3]);
+    assert_eq!(s.regulation_games, [1, 3]);
+}
+
+#[test]
+fn end_while_level_is_a_draw_and_ignores_the_unfinished_set() {
+    let s = play(
+        &unlimited(),
+        &(games(6, 4) + &games(4, 6) + &games(3, 2) + "t"),
+    );
+    assert_eq!(s.status, finished(None));
+    assert_eq!(s.sets, vec![set(6, 4), set(4, 6), set(3, 2)]);
+    assert_eq!(s.sets_won, [1, 1]);
+}
+
+#[test]
+fn end_between_sets_drops_the_empty_set() {
+    let s = play(&unlimited(), &(games(6, 4) + &games(0, 6) + "aaa t"));
+    assert_eq!(s.sets, vec![set(6, 4), set(0, 6)]);
+    assert_eq!(s.games, [0, 6]);
+    assert_eq!(s.regulation_games, [0, 6]);
+    assert_eq!(s.status, finished(None));
+}
+
+#[test]
+fn end_in_the_first_game_keeps_the_only_set() {
+    let s = play(&unlimited(), "ab t");
+    assert_eq!(s.sets, vec![set(0, 0)]);
+    assert_eq!(s.games, [0, 0]);
+    assert_eq!(s.status, finished(None));
+}
+
+#[test]
+fn end_mid_tiebreak_leaves_six_all() {
+    let s = play(&unlimited(), &(games(6, 6) + "aaa t"));
+    assert_eq!(s.sets, vec![set(6, 6)]);
+    assert_eq!(s.sets_won, [0, 0]);
+    assert_eq!(s.status, finished(None));
+}
+
+#[test]
+fn end_after_an_odd_game_calls_no_change_of_ends() {
+    assert!(play(&unlimited(), "aaaa").change_ends);
+    assert!(!play(&unlimited(), "aaaat").change_ends);
+}
+
+#[test]
+fn nothing_follows_the_end() {
+    let points = games(6, 0) + "t";
+    let mut m = MatchState::new(unlimited(), start_a()).unwrap();
+    for e in ev(&points) {
+        m.apply(e).unwrap();
+    }
+    let before = m.score();
+    assert_eq!(m.apply(Event::TimeUp), Err(ErrorKind::MatchOver));
+    assert_eq!(m.apply(Event::Point(Team::A)), Err(ErrorKind::MatchOver));
+    assert_eq!(m.score(), before);
+}
+
+#[test]
+fn replaying_without_the_end_reopens_the_match() {
+    let points = games(6, 0) + "aaaa a";
+    let ended = play(&unlimited(), &(points.clone() + "t"));
+    let open = play(&unlimited(), &points);
+    assert_eq!(ended.status, finished(Some(Team::A)));
+    assert_eq!(open.status, Status::InProgress);
+    assert_eq!(open.sets, vec![set(6, 0), set(1, 0)]);
+    assert!(!open.time_up);
+}
+
+#[test]
+fn only_unlimited_sets_can_be_ended() {
+    for f in [sets(GoldenPoint, One, FullSet), bo3()] {
+        let mut m = MatchState::new(f, start_a()).unwrap();
+        m.apply(Event::Point(Team::A)).unwrap();
+        assert_eq!(m.apply(Event::TimeUp), Err(ErrorKind::NotTimed));
+    }
+}

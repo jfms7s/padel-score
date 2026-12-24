@@ -186,6 +186,45 @@ fn hand_written_vectors() -> Vec<Value> {
     ]
 }
 
+fn unlimited_vectors() -> Vec<Value> {
+    let start = start_for(0);
+    let rules = |sets| SetRules {
+        deuce: DeuceRule::GoldenPoint,
+        sets,
+        deciding: DecidingSet::FullSet,
+    };
+    let unlimited = rules(SetsFormat::Unlimited);
+    let level_draw = format!("{}{}{}aabta", games(6, 4), games(4, 6), games(3, 2));
+    let between_sets = format!(
+        "{}{}{}{}tt",
+        games(6, 0),
+        games(6, 0),
+        games(0, 6),
+        games(6, 0)
+    );
+    let in_tiebreak = format!("{}aaabt", games(6, 6));
+    let cases = [
+        ("unlimited-level-draw", unlimited, level_draw),
+        ("unlimited-end-between-sets", unlimited, between_sets),
+        ("unlimited-end-in-tiebreak", unlimited, in_tiebreak),
+        ("unlimited-end-at-love", unlimited, "t".to_owned()),
+        (
+            "unlimited-end-at-change-of-ends",
+            unlimited,
+            "aaaat".to_owned(),
+        ),
+        (
+            "best-of-3-refuses-end",
+            rules(SetsFormat::BestOf3),
+            "atb".to_owned(),
+        ),
+    ];
+    cases
+        .into_iter()
+        .map(|(name, rules, events)| vector(name, rules, start, &events))
+        .collect()
+}
+
 /// Rules and starts the engine refuses, so the port must refuse them too.
 fn invalid_cases() -> Vec<Value> {
     let rules = |sets, deciding| SetRules {
@@ -214,6 +253,11 @@ fn invalid_cases() -> Vec<Value> {
         ),
         ("first-server-index-2", bo3, first_server_index_2),
         ("other-first-server-2", bo3, other_first_server_2),
+        (
+            "unlimited-super-tiebreak",
+            rules(SetsFormat::Unlimited, DecidingSet::SuperTieBreak),
+            start,
+        ),
     ]
     .into_iter()
     .map(|(name, rules, start)| {
@@ -243,6 +287,7 @@ fn build() -> String {
     let all = |with_lopsided_one_set| {
         let mut vectors = random_vectors(with_lopsided_one_set);
         vectors.extend(hand_written_vectors());
+        vectors.extend(unlimited_vectors());
         render(&vectors, &invalid_cases())
     };
     let text = all(true);

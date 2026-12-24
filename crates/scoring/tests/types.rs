@@ -71,6 +71,37 @@ fn start_rejects_bad_other_first_server() {
 
 #[test]
 fn sets_to_win_counts() {
-    assert_eq!(SetsFormat::One.sets_to_win(), 1);
-    assert_eq!(SetsFormat::BestOf3.sets_to_win(), 2);
+    assert_eq!(SetsFormat::One.sets_to_win(), Some(1));
+    assert_eq!(SetsFormat::BestOf3.sets_to_win(), Some(2));
+    assert_eq!(SetsFormat::Unlimited.sets_to_win(), None);
+}
+
+#[test]
+fn unlimited_serialises_as_snake_case() {
+    let f = sets(
+        DeuceRule::GoldenPoint,
+        SetsFormat::Unlimited,
+        DecidingSet::FullSet,
+    );
+    let json = serde_json::to_string(&f).unwrap();
+    assert_eq!(
+        json,
+        r#"{"sets":{"deuce":"golden_point","sets":"unlimited","deciding":"full_set"}}"#
+    );
+    assert_eq!(serde_json::from_str::<Format>(&json).unwrap(), f);
+    assert_eq!(f.validate(), Ok(()));
+}
+
+#[test]
+fn unlimited_with_super_tiebreak_is_invalid() {
+    let f = sets(
+        DeuceRule::Advantage,
+        SetsFormat::Unlimited,
+        DecidingSet::SuperTieBreak,
+    );
+    assert_eq!(f.validate(), Err(RulesError::SuperTieBreakNeedsLastSet));
+    assert_eq!(
+        serde_json::to_string(&RulesError::SuperTieBreakNeedsLastSet).unwrap(),
+        r#""super_tie_break_needs_last_set""#
+    );
 }

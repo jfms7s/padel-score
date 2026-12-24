@@ -41,13 +41,17 @@ pub enum SetsFormat {
     One,
     #[serde(rename = "best_of_3")]
     BestOf3,
+    /// Set after set until someone ends the match with `Event::TimeUp`.
+    Unlimited,
 }
 
 impl SetsFormat {
-    pub fn sets_to_win(self) -> u8 {
+    /// The sets that win the match; `None` when no number of sets does.
+    pub fn sets_to_win(self) -> Option<u8> {
         match self {
-            SetsFormat::One => 1,
-            SetsFormat::BestOf3 => 2,
+            SetsFormat::One => Some(1),
+            SetsFormat::BestOf3 => Some(2),
+            SetsFormat::Unlimited => None,
         }
     }
 }
@@ -82,6 +86,9 @@ pub enum RulesError {
     /// A one-set match has no deciding set to replace.
     #[error("a super tie-break needs a match of more than one set")]
     SuperTieBreakNeedsMultipleSets,
+    /// An unlimited match has no set known to be the deciding one.
+    #[error("a super tie-break needs a match with a last set")]
+    SuperTieBreakNeedsLastSet,
     #[error("player index must be 0 or 1")]
     InvalidPlayerIndex,
 }
@@ -94,6 +101,11 @@ impl Format {
                 deciding: DecidingSet::SuperTieBreak,
                 ..
             }) => Err(RulesError::SuperTieBreakNeedsMultipleSets),
+            Format::Sets(SetRules {
+                sets: SetsFormat::Unlimited,
+                deciding: DecidingSet::SuperTieBreak,
+                ..
+            }) => Err(RulesError::SuperTieBreakNeedsLastSet),
             _ => Ok(()),
         }
     }
@@ -115,7 +127,8 @@ impl Start {
     }
 }
 
-/// One thing that happened in a match. The engine only ever sees points and time-up: the server
+/// One thing that happened in a match. `TimeUp` calls time on a timed match and ends an unlimited
+/// sets match. The engine only ever sees points and time-up: the server
 /// resolves an undo by removing the target event from its log and replaying the rest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -129,7 +142,7 @@ pub enum Event {
 pub enum ErrorKind {
     #[error("the match is already over")]
     MatchOver,
-    #[error("time-up is only valid in a timed match")]
+    #[error("time-up is only valid in a timed or unlimited match")]
     NotTimed,
     #[error("time-up was already called")]
     AlreadyTimeUp,
