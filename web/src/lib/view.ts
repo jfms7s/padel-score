@@ -16,6 +16,11 @@ export function pointLabel(call: PointCall): string {
 	return CALLS[call];
 }
 
+/** Scored in games alone, with no sets: a timed (non-stop) or an unlimited match. */
+export function countsGames(format: Format): boolean {
+	return 'timed' in format || format.sets.sets === 'unlimited';
+}
+
 /** One team's side of one set. */
 export interface SetDetail {
 	games: number;
@@ -27,7 +32,7 @@ export interface SetDetail {
 	tiebreak: number | null;
 	/** The deciding set of a best of 3 played as a super tie-break (its games are 1–0). */
 	superTieBreak: boolean;
-	/** Whether this team won the set; null while it is being played, or if the match ended first. */
+	/** Whether this team won the set; null while it is being played. */
 	won: boolean | null;
 }
 
@@ -38,9 +43,9 @@ export interface TeamModel {
 	players: [string, string];
 	/** The game call ("40", "AD") or, in a tie-break, the tie-break points. Empty once the match is over. */
 	points: string;
-	/** Games in the current set; for a timed match, the whole match, any overtime game included. */
+	/** Games in the current set; with no sets, the whole match's, any overtime game included. */
 	games: number;
-	/** This team's games in each set, the one in progress last. Empty for a timed match. */
+	/** This team's games in each set, the one in progress last. Empty for a match counted in games. */
 	sets: number[];
 	/** The same sets in detail, for the scoreboard. */
 	setDetails: SetDetail[];
@@ -108,11 +113,7 @@ function teamModel(t: Team, { view, game, tieBreak, finished, servingPlayerName 
 		points: game ? pointLabel(game[t]) : tieBreak ? String(tieBreak[t]) : '',
 		games: score.games[i],
 		sets: score.sets.map((s) => s[t]),
-		setDetails: score.sets.map((s, n) => {
-			// Only the last set can still be going, or have been cut short by the end of the match.
-			const over = n < score.sets.length - 1 || (!!finished && isSetComplete(s));
-			return setDetail(s, t, n, over, format);
-		}),
+		setDetails: score.sets.map((s, n) => setDetail(s, t, n, n < score.sets.length - 1 || !!finished, format)),
 		setsWon: score.sets_won[i],
 		serving,
 		servingIndex: serving && servingPlayerName !== null ? (score.server.index === 0 ? 0 : 1) : null
@@ -156,14 +157,6 @@ function superTieBreakSet(format: Format): number | null {
 	return maxSets > 1 ? maxSets - 1 : null;
 }
 
-/** Whether the set was played out: six games and two clear, 7–6, or a super tie-break's 1–0. */
-export function isSetComplete({ a, b, tiebreak }: SetScore): boolean {
-	const hi = Math.max(a, b);
-	const lo = Math.min(a, b);
-	if (hi === 1 && lo === 0) return tiebreak !== null;
-	return (hi >= 6 && hi - lo >= 2) || (hi === 7 && lo === 6);
-}
-
 /** The tie-break points a finished set shows: both teams' in a super tie-break, else only the loser's. */
 function shownTieBreak(tb: SetScore['tiebreak'], i: number, superTieBreak: boolean, won: boolean): number | null {
 	if (!tb) return null;
@@ -198,6 +191,7 @@ function rulesLine(view: MatchView, inTieBreak: boolean, superTieBreak: boolean,
 	if ('timed' in view.format) {
 		return `${view.score.overtime ? strings.overtime : strings.nonStopName}, ${deuce}`;
 	}
+	if (countsGames(view.format)) return `${strings.setup.setsOptions.unlimited}, ${deuce}`;
 	const set = strings.setNumber(Math.max(view.score.sets.length, 1));
 	return `${set}, ${inTieBreak ? strings.tieBreak : deuce}`;
 }

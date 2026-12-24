@@ -6,7 +6,6 @@ import {
 	changeEndsLine,
 	endPreview,
 	offersEnd,
-	scoreColumns,
 	LAYOUT_KEY,
 	latestView,
 	loadLayout,
@@ -134,37 +133,9 @@ describe('setsSummary', () => {
 		expect(setsSummary(fenceModel(won))).toBe('6–7 (5), 6–2');
 	});
 
-	it('says which set was not finished', () => {
-		expect(setsSummary(fenceModel(v(unlimitedEnded)))).toBe('6–0, 0–6, 3–2 unfinished');
-	});
-
-	it('is empty for a timed match', () => {
+	it('is empty for a match counted in games', () => {
 		expect(setsSummary(fenceModel(v(timed)))).toBe('');
-	});
-});
-
-describe('scoreColumns', () => {
-	const labels = (view: unknown) => scoreColumns(fenceModel(v(view))).map((c) => [c.label, c.a.games, c.b.games]);
-
-	it('shows one column per set up to three', () => {
-		expect(labels(unlimitedEnded)).toEqual([
-			['Set 1', 6, 0],
-			['Set 2', 0, 6],
-			['Set 3', 3, 2]
-		]);
-	});
-
-	it('tallies the sets and shows the last two past three', () => {
-		expect(labels(unlimited)).toEqual([
-			['Sets', 2, 2],
-			['Set 4', 0, 6],
-			['Set 5', 2, 0]
-		]);
-	});
-
-	it('has the games alone for a timed match, and no super tie-break in progress', () => {
-		expect(labels(timed).map(([label]) => label)).toEqual(['Games']);
-		expect(labels(finished).map(([label]) => label)).toEqual(['Set 1']);
+		expect(setsSummary(fenceModel(v(unlimitedEnded)))).toBe('');
 	});
 });
 
@@ -180,12 +151,35 @@ describe('ending an unlimited match', () => {
 		expect(offersEnd(v(timed))).toBe(false);
 	});
 
-	it('previews the result the end would give', () => {
+	it('previews a draw, and says the game in progress will not count', () => {
 		expect(endPreview(running, replayLocal)).toEqual({
 			result: strings.fence.draw,
-			summary: '6–0, 0–6, 6–0, 0–6, 2–0 unfinished',
+			summary: '7–7',
 			unfinished: true
 		});
+	});
+
+	it('previews the winner and the games, warning only while a game has points', () => {
+		const ended = v(unlimitedEnded);
+		/** The recorded match as it stood after `count` of its points, before the end. */
+		const after = (count: number) => {
+			const events = ended.events.slice(0, count);
+			const out = replayLocal(
+				ended.format,
+				ended.start,
+				events.map((e) => e.event)
+			);
+			if (!('ok' in out)) throw new Error('replay');
+			return endPreview({ ...ended, events, score: out.ok }, replayLocal);
+		};
+		const points = ended.events.length - 1;
+		expect(after(points)).toEqual({ result: strings.fence.wins('Ana / Rui'), summary: '8–7', unfinished: true });
+		// Two points earlier the fifteenth game had just been won.
+		expect(after(points - 2)).toEqual({ result: strings.fence.wins('Ana / Rui'), summary: '8–7', unfinished: false });
+	});
+
+	it('says where the running count stands at a change of ends', () => {
+		expect(changeEndsLine(fenceModel(running))).toBe(strings.changeEnds.level(7, 7));
 	});
 
 	it('has no preview without an engine that can score it', () => {

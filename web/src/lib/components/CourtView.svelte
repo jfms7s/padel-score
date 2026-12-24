@@ -26,7 +26,7 @@
 	} = $props();
 
 	const ball = $derived(ballPosition(model));
-	const timed = $derived(model.a.sets.length === 0);
+	const noSets = $derived(model.a.sets.length === 0);
 	const f = strings.fence;
 
 	/**
@@ -61,7 +61,7 @@
 			<span class="pts num" aria-hidden={team.points === ''}>{team.points}</span>
 			<span class="tally">
 				{f.games} <b>{team.games}</b>
-				{#if !timed}{f.sets} <b>{team.setsWon}</b>{/if}
+				{#if !noSets}{f.sets} <b>{team.setsWon}</b>{/if}
 			</span>
 			{#if ball && ball.team === t}
 				<span class="ball" style:top={ballTop(t, ball.side)}></span>

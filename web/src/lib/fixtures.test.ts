@@ -64,7 +64,7 @@ describe('guards', () => {
 		expect(isFormat({ sets: { deuce: 'advantage', sets: 'best_of_5', deciding: 'full_set' } }, STRICT)).toBe(false);
 	});
 
-	it('knows the unlimited sets format', () => {
+	it('knows the unlimited format', () => {
 		for (const name of ['view-unlimited', 'view-unlimited-ended']) {
 			expect(isFormat((fixture(name) as { format: unknown }).format, STRICT)).toBe(true);
 		}

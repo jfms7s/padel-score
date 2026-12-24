@@ -79,12 +79,12 @@ describe('setup', () => {
 		expect(setSets(named({ deciding: 'super_tie_break' }), 'best_of_3').deciding).toBe('super_tie_break');
 	});
 
-	it('offers unlimited sets to matches but not to events', () => {
+	it('offers unlimited to matches but not to events', () => {
 		expect(SETS_FORMATS).toEqual(['one', 'best_of_3', 'unlimited']);
 		expect(EVENT_SETS_FORMATS).toEqual(['one', 'best_of_3']);
 	});
 
-	it('unlimited sets force a full deciding set', () => {
+	it('unlimited forces a full deciding set', () => {
 		const picked = setSets(named({ sets: 'best_of_3', deciding: 'super_tie_break' }), 'unlimited');
 		expect(picked.deciding).toBe('full_set');
 		const stale = named({ sets: 'unlimited', deciding: 'super_tie_break' });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fenceModel, isSetComplete, pageMode, pointLabel } from './view';
+import { countsGames, fenceModel, pageMode, pointLabel } from './view';
 import { asView as v } from './fixtures/load';
 import { strings } from './strings';
 import goldenPoint from './fixtures/view-golden-point-40-40.json';
@@ -293,31 +293,26 @@ describe('fenceModel', () => {
 	});
 });
 
-describe('unlimited sets', () => {
-	it('knows a played out set from one cut short', () => {
-		const set = (a: number, b: number, tiebreak: [number, number] | null = null) => ({ a, b, tiebreak });
-		for (const done of [set(6, 0), set(4, 6), set(7, 5), set(6, 7, [3, 7]), set(1, 0, [10, 7])]) {
-			expect(isSetComplete(done)).toBe(true);
-		}
-		for (const cut of [set(0, 0), set(1, 0), set(3, 2), set(6, 5), set(6, 6)]) {
-			expect(isSetComplete(cut)).toBe(false);
-		}
+describe('unlimited matches', () => {
+	it('are counted in games, like timed ones', () => {
+		expect(countsGames(v(unlimited).format)).toBe(true);
+		expect(countsGames(v(timed).format)).toBe(true);
+		expect(countsGames(v(onePoint).format)).toBe(false);
 	});
 
-	it('keeps counting sets while the match goes on', () => {
+	it('keep one running count of games while the match goes on', () => {
 		const m = fenceModel(v(unlimited));
 		expect(m.finished).toBeNull();
-		expect([m.a.setsWon, m.b.setsWon]).toEqual([2, 2]);
-		expect(m.a.setDetails.map((d) => d.won)).toEqual([true, false, true, false, null]);
-		expect(m.rulesLine).toBe('Set 5, golden point');
+		expect([m.a.games, m.b.games]).toEqual([7, 7]);
+		expect(m.a.sets).toEqual([]);
+		expect(m.rulesLine).toBe('Unlimited, golden point');
 	});
 
-	it('gives nobody the set the end cut short', () => {
+	it('give the win to the team with more games', () => {
 		const m = fenceModel(v(unlimitedEnded));
-		expect(m.finished).toEqual({ winner: null });
-		expect(m.a.setDetails.map((d) => d.won)).toEqual([true, false, null]);
-		expect(m.b.setDetails.map((d) => d.won)).toEqual([false, true, null]);
-		expect([m.a.games, m.b.games]).toEqual([3, 2]);
+		expect(m.finished).toEqual({ winner: 'a' });
+		expect([m.a.games, m.b.games]).toEqual([8, 7]);
+		expect(m.rulesLine).toBe(strings.matchOver);
 	});
 });
 
