@@ -283,6 +283,74 @@ class LocalMatchModelTest {
         assertEquals(Team.B, m.draft.value.firstTeam)
     }
 
+    private val unlimited = setup.copy(rules = setup.rules.copy(sets = SetsFormat.UNLIMITED))
+
+    private fun storedUnlimited(points: List<Team>, ended: Boolean = false) =
+        FakeLocalMatchStore(LocalStoreState(LocalMatch(unlimited, points, ended), unlimited))
+
+    @Test
+    fun end_is_saved_then_shown_with_accepted_haptic() {
+        val store = storedUnlimited(listOf(Team.A))
+        val m = model(store)
+        m.end()
+        scheduler.advanceUntilIdle()
+        assertEquals(listOf(LocalMatch(unlimited, listOf(Team.A), ended = true)), store.saved)
+        assertEquals(Status.Finished(null), m.ui.value.score?.status)
+        assertEquals(Feedback.Accepted, m.ui.value.feedback)
+        assertEquals(listOf("accepted"), haptics.calls)
+    }
+
+    @Test
+    fun end_is_ignored_with_no_points_on_a_fixed_format_or_when_already_ended() {
+        for (store in listOf(storedUnlimited(emptyList()), stored(listOf(Team.A)), storedUnlimited(listOf(Team.A), true))) {
+            val m = model(store)
+            m.end()
+            scheduler.advanceUntilIdle()
+            assertTrue(store.saved.isEmpty())
+        }
+        assertTrue(haptics.calls.isEmpty())
+    }
+
+    @Test
+    fun point_on_an_ended_match_is_ignored() {
+        val store = storedUnlimited(listOf(Team.A), ended = true)
+        val m = model(store)
+        m.point(Team.B)
+        scheduler.advanceUntilIdle()
+        assertTrue(store.saved.isEmpty())
+    }
+
+    @Test
+    fun undo_takes_back_the_end_before_any_point() {
+        val store = storedUnlimited(listOf(Team.A), ended = true)
+        val m = model(store)
+        m.undo()
+        scheduler.advanceUntilIdle()
+        assertEquals(LocalMatch(unlimited, listOf(Team.A)), store.saved.single())
+        assertEquals(Status.InProgress, m.ui.value.score?.status)
+        m.undo()
+        scheduler.advanceUntilIdle()
+        assertEquals(LocalMatch(unlimited, emptyList()), store.saved.last())
+    }
+
+    @Test
+    fun play_again_after_an_end_starts_a_match_that_is_not_ended() {
+        val store = storedUnlimited(listOf(Team.A), ended = true)
+        val m = model(store)
+        m.playAgain()
+        scheduler.advanceUntilIdle()
+        assertEquals(LocalMatch(unlimited, emptyList()), store.saved.single())
+        assertEquals(Status.InProgress, m.ui.value.score?.status)
+    }
+
+    @Test
+    fun unlimited_takes_a_full_set_as_the_deciding_one() {
+        val m = model(FakeLocalMatchStore())
+        m.pickDeciding(DecidingSet.SUPER_TIE_BREAK)
+        m.pickSets(SetsFormat.UNLIMITED)
+        assertEquals(DecidingSet.FULL_SET, m.draft.value.deciding)
+    }
+
     @Test
     fun draft_without_last_setup_is_incomplete_until_all_picked() {
         val m = model(FakeLocalMatchStore())

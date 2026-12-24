@@ -57,15 +57,23 @@ class EngineVectorsTest {
             val m = checkNotNull(SetsMatch.create(v.rules, v.start)) { "${v.name}: rejected rules or start" }
             assertEquals("${v.name}: one step per event", v.events.length, v.steps.size)
             v.events.forEachIndexed { i, c ->
-                val team = if (c == 'a') Team.A else Team.B
+                // `t` calls time, which ends an unlimited match.
+                val event: () -> Boolean = when (c) {
+                    'a' -> ({ m.apply(Team.A) })
+                    'b' -> ({ m.apply(Team.B) })
+                    't' -> ({ m.end() })
+                    else -> error("${v.name}[$i]: unknown event $c")
+                }
                 val step = v.steps[i]
                 if (step is JsonObject && "error" in step) {
                     val before = m.score()
-                    assertEquals("${v.name}[$i]", JsonPrimitive("match_over"), step["error"])
-                    assertFalse("${v.name}[$i]", m.apply(team))
+                    // The port only says no; which refusal it is follows from the rules and the event.
+                    val kind = if (c == 't' && v.rules.sets != SetsFormat.UNLIMITED) "not_timed" else "match_over"
+                    assertEquals("${v.name}[$i]", JsonPrimitive(kind), step["error"])
+                    assertFalse("${v.name}[$i]", event())
                     assertEquals("${v.name}[$i]", before, m.score())
                 } else {
-                    assertTrue("${v.name}[$i]", m.apply(team))
+                    assertTrue("${v.name}[$i]", event())
                     assertEquals("${v.name}[$i]", StrictJson.decodeFromJsonElement(EngineScore.serializer(), step), m.score())
                 }
             }
@@ -82,7 +90,7 @@ class EngineVectorsTest {
 
     @Test
     fun vectors_cover_every_rule_set_and_start() {
-        assertEquals(9, vectors.map { it.rules }.distinct().size)
+        assertEquals(10, vectors.map { it.rules }.distinct().size)
         assertEquals(8, vectors.map { it.start }.distinct().size)
     }
 }

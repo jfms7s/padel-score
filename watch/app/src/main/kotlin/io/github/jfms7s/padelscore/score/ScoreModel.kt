@@ -71,6 +71,13 @@ class ScoreModel(
         send(view, Command.Point(team))
     }
 
+    /** Ends an unlimited match; the server refuses it for any other. */
+    fun end() {
+        val view = readyView() ?: return
+        if (view.score.status is Status.Finished) return
+        send(view, Command.TimeUp)
+    }
+
     fun undo() {
         val view = readyView() ?: return
         val seq = view.lastEffectiveSeq

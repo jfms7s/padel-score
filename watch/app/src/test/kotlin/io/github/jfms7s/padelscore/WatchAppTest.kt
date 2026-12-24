@@ -383,6 +383,17 @@ class WatchAppTest {
     }
 
     @Test
+    fun local_setup_unlimited_skips_deciding() {
+        val store = FakeLocalMatchStore()
+        launch(signedOut(), store)
+        tap("Local match")
+        tap("Golden point")
+        compose.onNodeWithText("Unlimited").performScrollTo()
+        tap("Unlimited")
+        assertEquals("local/serve", nav.currentDestination?.route)
+    }
+
+    @Test
     fun local_setup_best_of_three_asks_deciding() {
         val store = FakeLocalMatchStore()
         launch(signedOut(), store)

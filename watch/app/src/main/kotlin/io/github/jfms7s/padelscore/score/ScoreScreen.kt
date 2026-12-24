@@ -78,10 +78,13 @@ private val Scrim = Color.Black.copy(alpha = 0.72f)
 private val PillColor = Color.Black.copy(alpha = 0.45f)
 private val HoldFill = Color.White.copy(alpha = 0.3f)
 
-private const val UNDO_HOLD_MS = 600
+private const val HOLD_MS = 600
 private const val ACCEPTED_FLASH_MS = 400L
 private const val NOTICE_MS = 3_000L
-private val UndoBarHeight = 48.dp
+private val BottomBarHeight = 48.dp
+
+/** Keeps the labels of a split bar by the centre line, inside the chord a round screen leaves at the bottom. */
+private val SplitLabelPadding = 16.dp
 
 /** The stream runs only while the screen is started: the screen going off stops it, wrist raise reconnects. */
 @Composable
@@ -91,7 +94,8 @@ fun ScoreScreen(model: ScoreModel, onDone: () -> Unit) {
         onStopOrDispose { model.stopStream() }
     }
     val ui by model.ui.collectAsState()
-    ScoreContent(ui, onPoint = model::point, onUndo = model::undo, onDone = onDone)
+    val onEnd: (() -> Unit)? = if (ui.view?.let(::canEnd) == true) model::end else null
+    ScoreContent(ui, onPoint = model::point, onUndo = model::undo, onDone = onDone, onEnd = onEnd)
 }
 
 @Composable
@@ -102,6 +106,7 @@ internal fun ScoreContent(
     onDone: () -> Unit,
     chip: String = stringResource(R.string.quick_match),
     onPlayAgain: (() -> Unit)? = null,
+    onEnd: (() -> Unit)? = null,
 ) {
     val feedback = visibleFeedback(ui)
     val screenShape = if (LocalConfiguration.current.isScreenRound) CircleShape else RectangleShape
@@ -122,20 +127,20 @@ internal fun ScoreContent(
             }
             TopBar(ui, view, chip, Modifier.align(Alignment.TopCenter))
             if (finished != null) {
-                // Anchored just above the undo bar and growing upward, so a taller notice never pushes into it.
+                // Anchored just above the bottom bar and growing upward, so a taller notice never pushes into it.
                 FinishedBanner(
                     view,
                     finished,
                     feedback,
                     onDone,
                     onPlayAgain,
-                    Modifier.align(Alignment.BottomCenter).padding(bottom = UndoBarHeight + 8.dp),
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = BottomBarHeight + 8.dp),
                 )
             } else {
                 Notice(feedback, Modifier.align(Alignment.Center).padding(horizontal = 28.dp))
             }
             // Undo stays on a finished match too: it takes back the winning point and reopens the match.
-            UndoBar(onUndo, Modifier.align(Alignment.BottomCenter))
+            BottomBar(onUndo, onEnd, Modifier.align(Alignment.BottomCenter))
         }
     }
 }
@@ -283,24 +288,47 @@ private fun CrossedOutCloud(modifier: Modifier) {
     }
 }
 
-/** Fires once the press has been held for [UNDO_HOLD_MS]; releasing earlier does nothing. */
+/** Undo across the full width; with [onEnd], Undo on the left and End on the right. */
 @Composable
-private fun UndoBar(onUndo: () -> Unit, modifier: Modifier) {
+private fun BottomBar(onUndo: () -> Unit, onEnd: (() -> Unit)?, modifier: Modifier) {
+    val undo = stringResource(R.string.score_undo)
+    Row(
+        modifier.fillMaxWidth().height(BottomBarHeight).background(Scrim),
+        horizontalArrangement = Arrangement.spacedBy(1.dp),
+    ) {
+        HoldButton(undo, undo, onUndo, if (onEnd == null) Alignment.Center else Alignment.CenterEnd, Modifier.weight(1f))
+        if (onEnd != null) {
+            val end = stringResource(R.string.score_end)
+            val endMatch = stringResource(R.string.score_end_match)
+            HoldButton(end, endMatch, onEnd, Alignment.CenterStart, Modifier.weight(1f))
+        }
+    }
+}
+
+/**
+ * Fires once the press has been held for [HOLD_MS]; releasing earlier does nothing. [description] names the
+ * action for accessibility services when [text] alone would not.
+ */
+@Composable
+private fun HoldButton(
+    text: String,
+    description: String,
+    onHeld: () -> Unit,
+    alignment: Alignment,
+    modifier: Modifier,
+) {
     val fill = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    val undo by rememberUpdatedState(onUndo)
-    val label = stringResource(R.string.score_undo)
+    val held by rememberUpdatedState(onHeld)
     Box(
         modifier
-            .fillMaxWidth()
-            .height(UndoBarHeight)
-            .background(Scrim)
+            .fillMaxHeight()
             .drawBehind { drawRect(HoldFill, size = Size(size.width * fill.value, size.height)) }
             .pointerInput(Unit) {
                 detectTapGestures(onPress = {
                     val hold = scope.launch {
-                        fill.animateTo(1f, tween(UNDO_HOLD_MS, easing = LinearEasing))
-                        undo()
+                        fill.animateTo(1f, tween(HOLD_MS, easing = LinearEasing))
+                        held()
                     }
                     tryAwaitRelease()
                     hold.cancel()
@@ -309,14 +337,15 @@ private fun UndoBar(onUndo: () -> Unit, modifier: Modifier) {
             }
             .semantics(mergeDescendants = true) {
                 role = Role.Button
-                onLongClick(label) {
-                    undo()
+                if (description != text) contentDescription = description
+                onLongClick(description) {
+                    held()
                     true
                 }
             },
-        contentAlignment = Alignment.Center,
+        contentAlignment = alignment,
     ) {
-        Text(label, color = Color.White, fontSize = 13.sp)
+        Text(text, Modifier.padding(horizontal = SplitLabelPadding), color = Color.White, fontSize = 13.sp)
     }
 }
 

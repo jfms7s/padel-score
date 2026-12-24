@@ -469,6 +469,26 @@ class ScoreModelTest {
     }
 
     @Test
+    fun end_sends_time_up_and_a_retry_reuses_the_client_id() {
+        val model = model()
+        api.result = SendResult.NotSent("timeout")
+        model.end()
+        scheduler.runCurrent()
+        model.end()
+        scheduler.runCurrent()
+        val expected = CommandRequest("id-1", false, onePoint.revision, listOf(Command.TimeUp))
+        assertEquals(listOf(expected, expected), api.requests.map { it.second })
+    }
+
+    @Test
+    fun finished_match_ignores_end() {
+        val model = model(fixtureView("view-finished.json"))
+        model.end()
+        scheduler.runCurrent()
+        assertTrue(api.requests.isEmpty())
+    }
+
+    @Test
     fun feedback_id_increments_on_each_feedback() {
         val model = model()
         api.result = SendResult.NotSent("network error")

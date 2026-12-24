@@ -26,11 +26,16 @@ internal const val STAR_POINT_DEUCE = 3
 enum class SetsFormat {
     @SerialName("one") ONE,
     @SerialName("best_of_3") BEST_OF_3,
+
+    /** Set after set until someone ends the match. */
+    @SerialName("unlimited") UNLIMITED,
     ;
 
-    val setsToWin: Int get() = when (this) {
+    /** The sets that win the match; null when no number of sets does. */
+    val setsToWin: Int? get() = when (this) {
         ONE -> 1
         BEST_OF_3 -> 2
+        UNLIMITED -> null
     }
 }
 
@@ -42,8 +47,8 @@ enum class DecidingSet {
 
 @Serializable
 data class SetRules(val deuce: DeuceRule, val sets: SetsFormat, val deciding: DecidingSet) {
-    /** A one-set match has no deciding set to replace with a super tie-break. */
-    val valid: Boolean get() = !(sets == SetsFormat.ONE && deciding == DecidingSet.SUPER_TIE_BREAK)
+    /** Only a best of three has a deciding set to replace with a super tie-break. */
+    val valid: Boolean get() = sets == SetsFormat.BEST_OF_3 || deciding == DecidingSet.FULL_SET
 }
 
 @Serializable
@@ -67,10 +72,13 @@ enum class ServeSide {
 @Serializable
 data class SetScore(val a: Int, val b: Int, val tiebreak: List<Int>? = null)
 
-/** The engine's `Score` for a sets match: `overtime` and `timeUp` are always false. */
+/** The engine's `Score` for a sets match: `overtime` is always false, and `timeUp` only marks an ended one. */
 @Serializable
 data class EngineScore(
-    /** The finished sets, then the one in progress. */
+    /**
+     * The finished sets, then the one in progress. An ended unlimited match keeps its unfinished set last if a
+     * game was played in it or it is the only set.
+     */
     val sets: List<SetScore>,
     @SerialName("sets_won") val setsWon: List<Int>,
     /** Games in the current set; once the match is over, the final set's. */

@@ -35,6 +35,9 @@ class SetsMatch private constructor(private val rules: SetRules, private val sta
     private var playing: Playing = Playing.Over
     private var winner: Team? = null
 
+    /** Whether [end] ended the match. */
+    private var ended = false
+
     /** Places along the service rotation (mod 4) of the current game's server, or of the current tie-break's first server. */
     private var rotation = 0
 
@@ -72,6 +75,34 @@ class SetsMatch private constructor(private val rules: SetRules, private val sta
         return true
     }
 
+    /**
+     * End an unlimited match: discard the game or tie-break in progress, keep the set in progress if it has a
+     * game (or is the only one), and give the match to the team with more finished sets. Returns false, changing
+     * nothing, when the match is not unlimited or is already over.
+     */
+    fun end(): Boolean {
+        if (rules.sets != SetsFormat.UNLIMITED || playing == Playing.Over) return false
+        val (a, b) = games
+        if (a > 0 || b > 0 || finished.isEmpty()) {
+            finished += SetScore(a, b)
+        } else {
+            val last = finished.last()
+            games[0] = last.a
+            games[1] = last.b
+        }
+        winner = leader()
+        ended = true
+        playing = Playing.Over
+        return true
+    }
+
+    /** The team with more sets; null when level. */
+    private fun leader(): Team? = when {
+        setsWon[0] > setsWon[1] -> Team.A
+        setsWon[1] > setsWon[0] -> Team.B
+        else -> null
+    }
+
     /** [w] won a game (or a regular tie-break, which counts as the set's 13th game). */
     private fun gameWon(w: Team, tiebreak: List<Int>?) {
         games[w.slot]++
@@ -102,7 +133,8 @@ class SetsMatch private constructor(private val rules: SetRules, private val sta
         games[1] = set.b
         finished += set
         setsWon[w.slot]++
-        if (setsWon[w.slot] >= rules.sets.setsToWin) {
+        val toWin = rules.sets.setsToWin
+        if (toWin != null && setsWon[w.slot] >= toWin) {
             winner = w
             playing = Playing.Over
         } else {
@@ -113,8 +145,8 @@ class SetsMatch private constructor(private val rules: SetRules, private val sta
 
     /** A game, or a super tie-break when this is the deciding set and the rules call for one. */
     private fun firstOfSet(): Playing {
-        val oneShort = rules.sets.setsToWin - 1
-        val deciding = setsWon[0] == oneShort && setsWon[1] == oneShort
+        // Only a best of three is valid with a super tie-break, and its deciding set comes at one set all.
+        val deciding = setsWon[0] == 1 && setsWon[1] == 1
         return if (deciding && rules.deciding == DecidingSet.SUPER_TIE_BREAK) {
             Playing.InTieBreak(TieBreak(SUPER_TIEBREAK_TO), superTiebreak = true)
         } else {
@@ -143,7 +175,7 @@ class SetsMatch private constructor(private val rules: SetRules, private val sta
                 Current.TieBreak(TieBreakScore(u.tb.a, u.tb.b, u.superTiebreak))
             }
         }
-        val status = winner?.let { Status.Finished(it) } ?: Status.InProgress
+        val status = if (playing == Playing.Over) Status.Finished(winner) else Status.InProgress
         return EngineScore(
             sets = sets,
             setsWon = setsWon.toList(),
@@ -155,7 +187,7 @@ class SetsMatch private constructor(private val rules: SetRules, private val sta
             // No change of ends after match point: the match is over.
             changeEnds = changeEnds && status == Status.InProgress,
             overtime = false,
-            timeUp = false,
+            timeUp = ended,
             status = status,
         )
     }
@@ -167,10 +199,14 @@ class SetsMatch private constructor(private val rules: SetRules, private val sta
     }
 }
 
-/** The score after [points], or null when the rules or start are invalid or any point is refused. */
-fun replay(rules: SetRules, start: Start, points: List<Team>): EngineScore? {
+/**
+ * The score after [points], then the end of the match when [ended]; null when the rules or start are invalid or
+ * any of it is refused.
+ */
+fun replay(rules: SetRules, start: Start, points: List<Team>, ended: Boolean = false): EngineScore? {
     val match = SetsMatch.create(rules, start) ?: return null
-    return if (points.all(match::apply)) match.score() else null
+    val accepted = points.all(match::apply) && (!ended || match.end())
+    return if (accepted) match.score() else null
 }
 
 private val Team.slot: Int get() = when (this) {

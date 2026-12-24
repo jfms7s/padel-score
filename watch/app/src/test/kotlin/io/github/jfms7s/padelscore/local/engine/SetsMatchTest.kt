@@ -20,6 +20,12 @@ class SetsMatchTest {
     private val advantage = SetRules(DeuceRule.ADVANTAGE, SetsFormat.ONE, DecidingSet.FULL_SET)
     private val bestOf3Super = SetRules(DeuceRule.GOLDEN_POINT, SetsFormat.BEST_OF_3, DecidingSet.SUPER_TIE_BREAK)
 
+    private val unlimited = SetRules(DeuceRule.GOLDEN_POINT, SetsFormat.UNLIMITED, DecidingSet.FULL_SET)
+
+    /** A set won to love. */
+    private val setToA = "aaaa".repeat(6)
+    private val setToB = "bbbb".repeat(6)
+
     private fun points(s: String): List<Team> = s.map { if (it == 'a') Team.A else Team.B }
 
     private fun match(rules: SetRules, s: String): SetsMatch {
@@ -99,6 +105,81 @@ class SetsMatchTest {
         assertFalse(rules.valid)
         assertNull(SetsMatch.create(rules, start))
         assertNull(replay(rules, start, points("a")))
+    }
+
+    @Test
+    fun unlimited_goes_on_past_any_number_of_sets() {
+        val score = match(unlimited, setToA.repeat(4)).score()
+        assertEquals(Status.InProgress, score.status)
+        assertEquals(listOf(4, 0), score.setsWon)
+        assertFalse(score.timeUp)
+    }
+
+    @Test
+    fun ending_unlimited_gives_the_match_to_more_sets_and_keeps_the_unfinished_one() {
+        val m = match(unlimited, setToA + "bbbb" + "a")
+        assertTrue(m.end())
+        val score = m.score()
+        assertEquals(Status.Finished(Team.A), score.status)
+        assertEquals(listOf(SetScore(6, 0), SetScore(0, 1)), score.sets)
+        assertEquals(listOf(1, 0), score.setsWon)
+        assertEquals(listOf(0, 1), score.games)
+        assertEquals(Current.None, score.current)
+        assertTrue(score.timeUp)
+        assertFalse(score.changeEnds)
+    }
+
+    @Test
+    fun ending_after_an_odd_game_calls_no_change_of_ends() {
+        val m = match(unlimited, "aaaa")
+        assertTrue(m.score().changeEnds)
+        assertTrue(m.end())
+        assertFalse(m.score().changeEnds)
+    }
+
+    @Test
+    fun ending_level_between_sets_is_a_draw_without_an_empty_set() {
+        val m = match(unlimited, setToA + setToB)
+        assertTrue(m.end())
+        val score = m.score()
+        assertEquals(Status.Finished(null), score.status)
+        assertEquals(listOf(SetScore(6, 0), SetScore(0, 6)), score.sets)
+        assertEquals(listOf(0, 6), score.games)
+    }
+
+    @Test
+    fun an_ended_match_refuses_points_and_a_second_end() {
+        val m = match(unlimited, "a")
+        assertTrue(m.end())
+        val over = m.score()
+        assertEquals(listOf(SetScore(0, 0)), over.sets)
+        assertFalse(m.apply(Team.A))
+        assertFalse(m.end())
+        assertEquals(over, m.score())
+    }
+
+    @Test
+    fun only_unlimited_can_be_ended() {
+        for (rules in listOf(golden, bestOf3Super)) {
+            val m = match(rules, "a")
+            val before = m.score()
+            assertFalse(m.end())
+            assertEquals(before, m.score())
+            assertNull(replay(rules, start, points("a"), ended = true))
+        }
+    }
+
+    @Test
+    fun replay_of_an_ended_match() {
+        assertEquals(Status.Finished(null), replay(unlimited, start, points("a"), ended = true)?.status)
+        assertEquals(Status.InProgress, replay(unlimited, start, points("a"))?.status)
+    }
+
+    @Test
+    fun unlimited_super_tiebreak_is_invalid() {
+        val rules = SetRules(DeuceRule.GOLDEN_POINT, SetsFormat.UNLIMITED, DecidingSet.SUPER_TIE_BREAK)
+        assertFalse(rules.valid)
+        assertNull(SetsMatch.create(rules, start))
     }
 
     @Test
